@@ -1,0 +1,9 @@
+[submodule "src/doosan-robot2"]
+	path = src/doosan-robot2
+	url = https://github.com/ROKEY-SPARK/doosan-robot2_jazzy.git
+[submodule "src/onrobot-ros2"]
+	path = src/onrobot-ros2
+	url = https://github.com/ABC-iRobotics/onrobot-ros2
+[submodule "external/m0609_rg2_integration"]
+	path = external/m0609_rg2_integration
+	url = https://github.com/ROKEY-SPARK/m0609_rg2_integration.git

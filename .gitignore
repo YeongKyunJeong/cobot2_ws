@@ -1,0 +1,24 @@
+# ROS2
+/build/
+/install/
+/log/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+
+# AI
+datasets/
+runs/
+*.pt
+*.onnx
+*.engine
+
+# Environment
+.env
