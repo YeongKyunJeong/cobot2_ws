@@ -3,7 +3,19 @@
 Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 사용하는 팀 워크스페이스입니다.
 워크스페이스 루트가 Git 저장소입니다. **팀 패키지는 `src/` 바로 아래에 추가하고, 빌드에는 `--symlink-install`을 사용합니다.**
 
-학습 비서 개발 시 [ROS 2 통신 구조와 토픽명](docs/ros2_communication.md)과 [메시지·서비스·액션 필드 초안](docs/ros2_interfaces.md)을 함께 확인하세요. 두 문서는 팀 협의용이며 현재 브링업에서 `/assistant/*`를 제공하지 않습니다.
+## 학습 비서 프로젝트 문서
+
+| 확인할 내용 | 바로가기 |
+| --- | --- |
+| 학습 준비·문제 풀이 판서·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
+| 담당별 일일 계획과 통합 시험 기준 | [개발·통합 일정](docs/planning/학습비서_개발_통합_일정.md) · [진행 상황 기록용 Excel](docs/planning/outputs/20261224-plan/학습비서_개발_통합_일정.xlsx) |
+| 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안](docs/ros2_interfaces.md) |
+| 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
+
+**2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
+ROS 2 통신 문서 두 개는 팀 협의용 초안입니다. 현재 브링업은 `/assistant/*`를 제공하지 않습니다.
+
+### 강의 예제를 사용하던 팀원 안내
 
 기존 `src/cobot2/` 강의 코드는 [참고 자료와 예제별 빌드 방법](references/README.md)으로 옮겼습니다.
 팀 빌드는 강의 예제를 제외합니다. 예제를 사용한 터미널과 개발 터미널은 분리하세요.
@@ -136,29 +148,51 @@ backup=$(mktemp -d ../cobot2_ws-before-symlink.XXXXXX) &&
 
 ## 프로젝트 구조
 
+기존에 저장소 밖에 있던 `기획/` 폴더를 `docs/planning/`으로 옮겼습니다. 기획 자료는 이곳에서 관리하고, ROS 2 통신 설계서는 `docs/` 바로 아래에 둡니다.
+
 ```text
 cobot2_ws/
 ├── README.md
+├── LICENSE
 ├── .env.example                     # 팀이 공유하는 빈 API 키 템플릿
 ├── .env                             # 각 PC에서 생성하는 로컬 API 키 (Git 제외)
 ├── setup.sh                         # 의존성 설치, 빌드, 검증
 ├── .gitignore                       # 빌드 결과와 로컬 환경 제외
 ├── .gitmodules                      # 외부 저장소 주소와 경로
+├── docs/
+│   ├── planning/                    # 학습 비서 기획 및 일정 관리
+│   │   ├── 학습비서_로봇_프로젝트_개요서.md
+│   │   ├── 학습비서_로봇_프로젝트_개요서.pdf
+│   │   ├── 학습비서_개발_통합_일정.md
+│   │   ├── agent.md                 # 개발 에이전트 지침
+│   │   └── outputs/20261224-plan/
+│   │       └── 학습비서_개발_통합_일정.xlsx
+│   ├── ros2_communication.md        # 통신 흐름과 토픽명
+│   └── ros2_interfaces.md           # 메시지·서비스·액션 필드 초안
 ├── references/                      # 강의 자료와 예제용 워크스페이스
+│   ├── README.md                    # 예제 코드 분석과 실행 방법
+│   ├── .gitignore                   # 강의 워크스페이스의 로컬 파일 제외
 │   ├── COLCON_IGNORE                # 팀 빌드에서 이 트리 제외
-│   ├── ros2_ws/src/                 # 개별 예제와 텍스트 Pick and Place
-│   └── voice_ws/src/                # 음성 통합 예제와 공용 서비스 링크
+│   ├── ros2_ws/src/
+│   │   ├── pick_and_place_text/     # 텍스트 명령 기반 Pick and Place
+│   │   ├── robot_control/           # 좌표 변환과 파지·이송
+│   │   ├── rokey_cobot2/            # 로봇 기초 제어
+│   │   ├── voice_processing/        # 호출어 감지와 음성 처리
+│   │   └── yolo_container/          # 객체 인식과 깊이 좌표 계산
+│   └── voice_ws/src/
+│       ├── pick_and_place_voice/    # 음성 기반 통합 예제
+│       └── od_msg                   # 공용 서비스 정의 링크
 ├── external/
 │   ├── COLCON_IGNORE                # 통합 저장소 전체의 중복 탐색 방지
 │   └── m0609_rg2_integration/       # 통합 저장소 서브모듈
 │       └── src/m0609_rg2_bringup/   # 통합 Bringup 원본
-├── src/
+├── src/                             # 팀의 새 ROS 2 패키지 개발 위치
 │   ├── doosan-robot2/               # 두산 드라이버 서브모듈
 │   ├── onrobot-ros2/                # RG2 드라이버 서브모듈
 │   └── m0609_rg2_bringup            # 위 Bringup 원본을 가리키는 상대 링크
-├── build/                           # 패키지별 빌드 중간 결과
-├── install/                         # 실행 파일과 환경 설정
-└── log/                             # 빌드 로그
+├── build/                           # 빌드 중간 결과 (Git 제외)
+├── install/                         # 실행 파일과 환경 설정 (Git 제외)
+└── log/                             # 빌드 로그 (Git 제외)
 ```
 
 예를 들어 새 비전 패키지는 `src/vision/`에 만듭니다. 세 외부 저장소는 상위 저장소에 기록된 커밋으로 버전을 맞춥니다.
