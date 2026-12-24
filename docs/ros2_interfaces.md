@@ -2,7 +2,7 @@
 
 [통신 구조와 토픽명](ros2_communication.md) · v0.2 · 2026-12-24
 
-팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. 가칭은 `assistant_interfaces`이며 아직 설치된 패키지는 없다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
+팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. `assistant_interfaces`에는 RobotState.msg와 PenCommand.srv를 구현했다. 나머지는 초안이다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
 ## 1. 공통 규칙
 
@@ -304,7 +304,7 @@ string stage
 
 `check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
 
-### action/ExecuteMotion.action
+### action/ExecuteMotion.action (설계 초안, 미구현)
 
 ```text
 string task_id

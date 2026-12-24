@@ -1,0 +1,20 @@
+<package format="3">
+  <name>assistant_robot</name>
+  <version>0.1.0</version>
+  <description>Doosan study assistant whiteboard path preview</description>
+  <maintainer email="team@example.com">Cobot2 team</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <depend>assistant_interfaces</depend><depend>rclpy</depend><depend>ament_index_python</depend><depend>python3-numpy</depend><depend>python3-yaml</depend>
+  <exec_depend>dsr_msgs2</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-pymodbus</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>m0609_rg2_bringup</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>python3-tk</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

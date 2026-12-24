@@ -1,0 +1,449 @@
+# Cobot2 · M0609 + RG2
+
+## 작업 기록 · 2026-12-24
+
+### 파지 폭 필수 조건 해제
+
+- held_mm이 null이거나 없으면 판서 계획과 실기에서 파지 폭 비교를 생략한다. contact 측정 폭은 출력만 한다. 그리퍼 상태 신호와 contact, minimum, maximum, 이격 시험 검증은 유지한다.
+
+### 17:04 판서 중단 진단
+
+- 17:03:53 go_pen 완료, 17:04:15 grip_pen 닫힘 완료. 17:04:23 write_pen은 13 ms 후 contact, minimum, maximum, held_mm 누락으로 중단됐다. 이번 요청에서 상승·이송 명령은 전송되지 않았다. 16:59 상승은 이전 사이클이며 17:02에 반납 완료했다.
+
+### 최신 5단계 사이클
+
+- HOME → go_pen(개방 및 펜 위치 접근) → grip_pen(파지) → write_pen(50 mm 상승 포함, 판서 후 거치대 위 대기) → place_pen(하강, 3초 후 개방, 빈 그리퍼 상승) → home_empty(HOME 복귀). 이미 상승한 경우 write_pen은 재상승하지 않는다.
+- 한 번에 요청 시 /pen_server/write 하나만 사용한다. 전체 이격 시험은 air_write, 단계별 시험은 air_pen이다. 각 모드의 시험 기록은 별도다. 실물 판서는 실측과 검증 대기 중. 빌드와 테스트 55개 통과.
+
+### 펜 상승 후 판서 단독 서비스
+
+- 16:59:02 lift_pen 완료 확인. 새 서버에서 pick_pen → lift_pen → air_pen(이격 시험) → write_pen(접촉 판서) → return_pen 순서로 개별 요청한다.
+- air_pen과 write_pen은 거치대 50 mm 위에서 시작해 펜을 놓지 않고 같은 곳으로 돌아온다. 전용 시험 기록을 사용한다. 실측과 verified 승인 후 air_pen, 같은 문구 시험 성공 및 air_test_passed 확인 후 write_pen을 호출한다.
+- 빌드 및 테스트 54개 통과. 실물 판서는 미실행.
+
+### 픽업 중단 비교와 단독 시험 변경
+
+- 16:53 조회 포함 및 16:55~16:56 조회 생략 모두 pick_pen 닫힘 확인 시간 초과, lift_pen 폭 불일치로 상승 명령 전 차단. 당시 실제 폭은 로그에 없다.
+- 단독 pick_pen은 닫힘 동작 완료만 확인한다. success=True는 펜 파지 성공을 의미하지 않는다. 미보정 시 임의 폭 판정을 제거하고 상승 전 RG2 파지 신호와 장치 오류 검사는 유지했다. 전체 판서 보정 조건은 유지한다.
+- 빌드 및 테스트 52개 통과. 실물 조회·이동 없이 로그로만 비교했다.
+
+### 파지 신호 해제 후 단계별 복귀
+
+- 마지막 조회에서 픽업 위치, grip=0, 폭 14.9 mm. 펜이 거치대에 지지된 상태인지 육안 확인 후 진행한다.
+- pen_server 재시작 후 /pen_server/release_at_pick → /pen_server/retract_empty → /pen_server/home_empty 를 Trigger로 개별 호출한다. 각 단계 성공과 실제 상태 확인 후 진행한다. 빌드 및 테스트 50개 통과, 실기 복귀 미실행.
+
+### 16:49 상승 차단
+
+- lift_pen은 이동 전 RG2 상태 검사에서 차단됐다. 후속 조회에서 busy=0, grip=0, 폭 14.7 mm, TCP Z=169.530 mm로 픽업 높이에 머물렀다. 파지 신호가 유지되지 않은 원인은 미확인이다.
+
+### 16:47 실물 펜 픽업 성공
+
+- 사용자 확인 및 log/pen_cycle.log에서 pick_pen 완료 확인. 16:47:00 시작, 개방 → MoveJ 접근 → MoveL 하강 → 파지 → 16:47:23.743 완료. 상승과 반납은 별도 시험이다.
+
+### 16:46 픽업 진단
+
+- 실행 중인 /pen_server/pick_pen 서비스 1개와 check_pick 성공 확인. check_pick은 이동 없는 검사다. 전체 판서는 contact, minimum, maximum, held_mm 때문에 중단된다.
+- 이전 요청 이름은 기록되지 않았다. 새 요청부터 log/pen_cycle.log에 단계와 전송 시도, 오류를 기록한다. 재빌드 및 테스트 49개 통과. 실기 이동은 하지 않았다.
+
+### 16:36 실기 서비스 재점검
+
+- 새 브링업에서 dsr_controller2 활성화, /pen_server/check 성공. HOME OK, RG2 미파지 96.6 mm.
+- /pen_server/check_write는 contact, minimum, maximum, held_mm 미측정으로 실패했다. 이동 명령은 보내지 않았다.
+- RealSense 장치 미검출은 별도 문제다. 카메라 상태는 현재 check_write 실행 조건에 포함되지 않는다.
+
+### HOME 시작 픽업 시험 및 전체 사이클 (경로 버전 5)
+
+기존 브링업은 유지한다. 실행 중 작업이 없는 상태에서 터미널 2의 이전 pen_server를 종료하고 다시 시작한다.
+source ~/cobot2_ws/scripts/pen_env.bash
+ros2 run assistant_robot pen_server
+
+터미널 3에서 아래 명령을 단계마다 별도로 실행한다. 다음은 이동 없는 확인이다.
+source ~/cobot2_ws/scripts/pen_env.bash
+ros2 service call /pen_server/check_pick std_srvs/srv/Trigger '{}'
+
+실기 별도 시험. 각 단계 성공과 현장 상태 확인 후 다음 단계를 실행한다. 전체 판서 전에 별도로 실행할 필요는 없다.
+1. 빈 HOME에서 96 mm / 20 N 개방, MoveJ로 펜 위 50 mm, MoveL 수직 하강, 2초 뒤 15 mm / 40 N 파지. 파지 위치에서 멈춘다.
+ros2 service call /pen_server/pick_pen std_srvs/srv/Trigger '{}'
+2. 파지 위치와 RG2 상태를 확인하고 Base Z로 50 mm 상승한다.
+ros2 service call /pen_server/lift_pen std_srvs/srv/Trigger '{}'
+3. 펜 위 50 mm에서만 수직으로 내려가 거치대에서 3초 대기 후 개방한다. 수직 상승 후 저장한 HOME 관절각으로 복귀한다.
+ros2 service call /pen_server/return_pen std_srvs/srv/Trigger '{}'
+
+전체 write는 HOME에서 시작하며 파지와 상승, 보드 이송, 판서, 거치대 반납과 복귀까지 포함한다.
+직접 MoveJ로 낮은 파지점에 진입하면 거치대 옆 35 mm에서 여유 높이가 약 8 mm라 상단 경유 후 수직 하강한다.
+실물 check_pick 성공, 테스트 49개 통과. 관절 보간 표본 및 TCP 검사는 팔 전체 충돌이나 작업자 접근을 검출하지 않는다.
+실물 이동은 아직 시험하지 않았다. 전체 판서는 contact, held_mm, minimum, maximum 실측 및 새 이격 시험 필요.
+
+### seat_motion 환경 설정과 전체 판서
+
+기존 sod는 ws_cobot1을 로드한다. 새 터미널마다 source ~/cobot2_ws/scripts/pen_env.bash 를 사용한다.
+ROS_DOMAIN_ID=50, ROS_HOME=~/.ros_cobot_real, rmw_fastrtps_cpp. 이전 프로젝트의 좌표와 사용자 HOME 번호는 가져오지 않았다.
+
+터미널 1 · 실물 M0609와 RealSense. 이미 연결되어 있으면 중복 실행하지 않는다.
+source ~/cobot2_ws/scripts/pen_env.bash
+ros2 launch assistant_robot pen_bringup.launch.py mode:=real host:=192.168.1.100 port:=12345 camera:=true rviz:=false
+
+터미널 2 · 예전 pen_server가 대기 중이면 종료한 뒤 한 개만 실행한다.
+source ~/cobot2_ws/scripts/pen_env.bash
+ros2 run assistant_robot pen_server
+
+터미널 3 · 아래 점검은 이동하지 않는다. 전체 점검은 bash ~/cobot2_ws/scripts/pen_check.bash 로도 가능하다.
+source ~/cobot2_ws/scripts/pen_env.bash
+ros2 service call /pen_server/check std_srvs/srv/Trigger '{}'
+ros2 service call /pen_server/grip_status std_srvs/srv/Trigger '{}'
+ros2 service call /pen_server/check_camera std_srvs/srv/Trigger '{}'
+ros2 service call /pen_server/plan_write std_srvs/srv/Trigger '{}'
+ros2 service call /pen_server/check_write std_srvs/srv/Trigger '{}'
+
+- check_camera는 RGB와 정렬 깊이 영상 수신을 확인한다. 물체 인식이나 자동 좌표 보정은 수행하지 않는다. check_write는 로봇과 설정 점검이고 카메라 검사는 별도다.
+- scripts/board_lines.yaml을 우선 사용하고 없으면 src/assistant_robot/config/cycle_example.yaml을 사용한다. 기존 /assistant/pen 호출도 지원한다.
+- HOME에 잘못 기록된 contact는 rejected_home_contact로 보존했다. 내부에서 실제로 펜촉이 닿고 RG2가 펜을 잡은 정지 상태에서만 다음을 실행한다. 파지 폭도 3회 읽어 함께 저장한다.
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: record, point: contact}"
+
+- pen_real.yaml의 minimum, maximum은 현장에서 확인한 Base TCP 허용 범위다. 이동 경로와 손목, 거치대, 펜촉을 검토한 후 verified를 true로 변경한다. 설정 변경 시 기존 이격 시험은 무효다.
+- 실기 명령은 개별 실행한다. 기존 소스의 96 mm / 20 N 개방은 빈 그리퍼 HOME에서만 허용한다. 전체 사이클 자체에 개방이 포함돼 있다.
+ros2 service call /pen_server/open_grip std_srvs/srv/Trigger '{}'
+
+- MoveJ로 펜 위 50 mm 이동, 수직 하강, 2초 대기, 15 mm / 40 N 파지, 50 mm 상승, 보드 이송, 판서, 반납, HOME. P2 직선 경로 검사를 유지하도록 이송은 MoveLine으로 수행한다. 80도 자세를 임의로 계산하지 않고 contact 자세를 사용한다.
+- check_write 성공 및 현장 확인 뒤 빈 그리퍼 HOME에서 실제 펜을 집고 보드 위 5 mm로 시험한다.
+ros2 service call /pen_server/air_write std_srvs/srv/Trigger '{}'
+
+- 동일 문구와 설정으로 이격 시험 성공 확인 후 air_test_passed를 true로 설정하고 실제 접촉 판서를 요청한다. 클라이언트 Ctrl+C는 로봇을 정지시키지 않는다.
+ros2 service call /pen_server/write std_srvs/srv/Trigger '{}'
+
+- 42개 단위 테스트 통과. 실제 HOME과 RG2 96.6 mm 조회 성공. 로컬 Trigger 경로 계산 성공, 사전 검사는 미측정 4개로 차단. 실제 카메라 수신과 물리 동작은 미검증.
+
+### 팀 수식 세 줄 서비스 호출 (각 단계 개별 실행)
+
+터미널 1은 실물 브링업, 터미널 2는 pen_server, 터미널 3은 호출용이다. 모두 ROS_DOMAIN_ID=50을 사용한다.
+서버와 브링업은 중복 실행하지 않는다.
+
+이동 없는 상태 및 경로 확인
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: check}"
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: plan, lines: ['3x-2=2x+7', '3x-2x=7+2', 'x=9']}"
+
+펜촉이 보드 안쪽에 닿은 정지 자세에서만 기록
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: record, point: contact}"
+
+실측과 경로 검토 후 verified 설정, 빈 그리퍼 HOME에서 실물 이격 시험
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: air, lines: ['3x-2=2x+7', '3x-2x=7+2', 'x=9']}"
+
+동일 조건의 이격 시험 성공 확인 후 air_test_passed 설정, 실제 접촉 판서
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: write, lines: ['3x-2=2x+7', '3x-2x=7+2', 'x=9']}"
+
+### 여백이 있는 한 사이클과 P2 회피
+
+- origin/main 93678ce의 scripts/board_lines.yaml 세 줄을 사용했다. 기존 작업 파일은 유지했다.
+- HOME → 열기 → 접근 → 펜 위치에서 2초 대기 → 15 mm / 40 N 파지 확인 → 50 mm 상승 → 판서 → 반납 → HOME.
+- 네 모서리로 평면을 추정했다. 최대 잔차 0.41 mm, 기본 여백 40 mm, 페이지 약 173.6 × 138.9 mm. P2는 이동 목표에서 제외했다.
+- 필기 영역의 X는 P2보다 120 mm 이상 크다. 모든 직선 TCP 구간에서 P2 반경 60 mm + 1 mm를 검사한다. 예제 최소 거리 71.1 mm는 HOME에서 나온다. 제외 범위는 현장 검증 전이다.
+- python3 scripts/pen_cycle.py plan 으로 이동 없이 팀 예제를 확인한다. 그림은 docs/pen_cycle.png, 실기 절차는 src/assistant_robot/PEN_REAL.md를 참고한다.
+- 36개 테스트 통과. 실기 미동작. contact, minimum, maximum, open_mm, held_mm 측정과 경로 검증이 남았다. 이전 이격 시험 기록은 재사용하지 않는다.
+
+### 사용자 제공 좌표 기록 (mm, 도)
+
+pick: [442.21, 301.42, 169.53, 31.73, -179.49, 31.88]
+above: null
+via: null
+p0: [443.51, 309.44, 176.36, 5.57, 179.2, 5.01]
+p1: [688.58, 240.77, 174.45, 14.35, 170.7, 29.36]
+p2: [358.51, -50.1, 173.02, 4.49, 175.79, 48.47]
+p3: [698.88, -28.93, 172.9, 140.74, -172.34, 176.34]
+
+- pen_real.yaml에 입력했다. HOME과 같던 above는 실제 접근점이 아니므로 미등록으로 되돌렸다. 실물은 움직이지 않았다.
+- P0와 pick의 위치 차이는 10.61 mm다. P0가 실제 왼쪽 위인지, 네 점이 동일 TCP에서 펜촉 접촉 상태로 측정됐는지 확인이 필요하다.
+- 상단 254.52 mm, 하단 341.03 mm, P0 기준 최대 자세 차이 44.66도다. 현재 직사각형·고정 자세 조건을 충족하지 않아 검증 보류.
+- 미입력 항목은 above, via, minimum, maximum, open_mm, held_mm이다.
+
+### 실물 판서 재점검
+
+- 실물 제어기 TCP 연결과 직접 check 성공. HOME OK, RG2 미파지 96.6 mm. 서비스 조회 중 KeyboardInterrupt 이후 /assistant/pen 서버가 보이지 않았다.
+- pick과 above가 모두 현재 HOME과 동일해 두 점의 높이 차가 0 mm다. 실제 파지점과 그 위 20~150 mm 지점을 따로 티칭해야 한다. via, p0~p3, minimum, maximum, open_mm, held_mm 9개가 비어 있다.
+- air는 실물 펜촉을 보드 위 5 mm에 띄우며 write는 보드에 닿는다. 이번 점검에서는 이동하지 않았다.
+
+### RG2 펜 파지 설정
+
+- pen_real.yaml에 닫힘 목표 15.0 mm, 파지력 40.0 N을 적용했다. 현재 열기와 닫기는 force_n을 공유한다.
+- 모의 통신에서 닫힘 명령 [400, 150, 16]을 확인했다. 테스트 34개 통과. 실물 동작은 수행하지 않았다.
+- 남은 미측정 항목은 pick, via, p0~p3, minimum, maximum, open_mm, held_mm 총 10개다. held_mm은 파지 후 측정 폭이며 현재 검증 조건은 16 mm 초과다.
+
+### 판서 경로 최적화
+
+- 글자 순서와 보드 진입점을 유지하고, 각 글자에서 선분 순서와 방향을 계산한다. 끝점이 같은 획만 이어 쓴다. 거치대와 보드 사이의 경유점은 실측값을 사용한다.
+- 123 기준으로 12개 선분을 4획으로 연결했다. 보드 진입부터 같은 점 복귀까지 예상 이동 거리는 air 430.6 → 270.7 mm, write 550.6 → 310.7 mm다. 픽업과 반납 거리는 제외했다.
+- 패키지 빌드와 테스트 34개 통과. 원본 선분 보존과 이격·접촉 경로 순서를 검증했다. 실제 로봇은 움직이지 않았다.
+- 기존 이격 시험 기록으로 새 경로를 실행할 수 없다. 실측값 12개와 above 위치를 확인한 뒤 새 경로를 검토하고 air를 다시 수행한다.
+- 이동 없는 조회 명령은 아래와 같다. 미측정 상태에서는 예상 거리를 출력한 뒤 success=False와 누락 목록을 반환한다.
+
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: plan, lines: ['123']}"
+
+### 16:10 판서 서비스 실행 차단 원인
+
+- /assistant/pen 서버 1개 확인. check 성공, HOME OK, RG2 정지·미파지·96.6 mm. 기본 OnRobot 드라이버는 종료됐지만 직접 조회는 성공했다.
+- plan 123은 미측정 값 12개 때문에 실패했다. pick, via, p0~p3, minimum, maximum, open_mm, close_mm, force_n, held_mm이 비어 있다.
+- 유일하게 기록된 above가 현재 HOME 좌표와 일치한다. 실제 파지점 위인지 재확인한다. record는 이동 없이 현재 자세만 저장한다. 설정 변경과 실물 이동은 수행하지 않았다.
+
+
+### M0609 제어 주기 점검 (16:06)
+
+- dsr_controller2 활성화 후 해당 실행에서 REAL Skip dt 20회를 확인했다. 목표 10 ms에서 3~15 ms 범위를 벗어나면 해당 주기의 하드웨어 쓰기를 건너뛴다.
+- FIFO 실시간 스케줄링 권한 거부와 제어 주기 초과가 기록됐다. 지연 원인은 아직 확정하지 않았다. 연결 종료는 Ctrl+C 이후였다.
+- OnRobotRGControllerServer는 별도로 시작 중 종료됐다. 실물 이동 전 RViz를 끈 상태에서 주기 경고를 비교하고 /assistant/pen의 check로 직접 연결 상태를 확인한다.
+
+
+### M0609 실물 펜 판서
+
+- 기존 미리보기 액션과 전용 서버를 삭제했다. SVG와 가상 펜 GUI는 독립 실행할 수 있다.
+- 두 패키지를 새로 빌드하고 테스트 27개가 모두 통과했다. ROS 2 설치 목록에서 이전 액션과 서버가 제거된 것을 확인했다.
+- 실물 제어는 /assistant/pen 서비스(assistant_interfaces/srv/PenCommand)를 사용한다.
+- 실물 상태 조회에서 HOME 일치, TCP GripperDA_v1, RG2 미파지 및 폭 96.6 mm를 확인했다. 실물 이동과 판서는 아직 시험하지 않았다.
+- 다음 작업은 pick, above, via, p0~p3 티칭과 작업 범위, RG2 폭 및 힘 측정이다. 기존 보드 P1의 평면 오차가 약 50 mm라서 예전 좌표를 재사용하지 않는다.
+- 실측 설정은 src/assistant_robot/config/pen_real.yaml에 저장한다. 측정 및 검증 순서는 src/assistant_robot/PEN_REAL.md를 참고한다.
+
+### 서비스 실행
+
+터미널 1에서 실물 브링업을 유지한다. 터미널 2와 3에서 각각 다음 환경을 적용한다.
+
+```bash
+cd ~/cobot2_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export PYTHONPATH="$PWD/.venv-rg2:$PYTHONPATH"
+```
+
+터미널 2에서 서버를 한 번만 실행한다.
+
+```bash
+ros2 run assistant_robot pen_server
+```
+
+터미널 3에서 이동 없이 상태를 조회한다.
+
+```bash
+ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: check}"
+```
+
+record는 정지 자세를 기록하고 plan은 경로를 출력한다. air와 write는 실제로 펜을 잡고 이동한다.
+air는 펜촉을 보드 위 5 mm에 띄운다. 같은 설정과 문구로 이격 시험을 마치고 검증한 후에만 write를 사용한다.
+
+## 워크스페이스 개요
+
+Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 사용하는 팀 워크스페이스입니다.
+워크스페이스 루트가 Git 저장소입니다. **팀 패키지는 `src/` 바로 아래에 추가하고, 빌드에는 `--symlink-install`을 사용합니다.**
+
+## 학습 비서 프로젝트 문서
+
+| 확인할 내용 | 바로가기 |
+| --- | --- |
+| 학습 준비·문제 풀이 판서·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
+| 담당별 일일 계획과 통합 시험 기준 | [개발·통합 일정](docs/planning/학습비서_개발_통합_일정.md) · [진행 상황 기록용 Excel](docs/planning/outputs/20261224-plan/학습비서_개발_통합_일정.xlsx) |
+| 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안](docs/ros2_interfaces.md) |
+| 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
+
+**2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
+ROS 2 통신 문서 두 개는 팀 협의용 초안입니다. 현재 브링업은 `/assistant/*`를 제공하지 않습니다.
+
+### 강의 예제를 사용하던 팀원 안내
+
+기존 `src/cobot2/` 강의 코드는 [참고 자료와 예제별 빌드 방법](references/README.md)으로 옮겼습니다.
+팀 빌드는 강의 예제를 제외합니다. 예제를 사용한 터미널과 개발 터미널은 분리하세요.
+
+이전 버전에서 예제를 빌드했던 PC는 소스를 옮겨도 `install/`에 이전 패키지가 남을 수 있습니다.
+새 터미널에서 아래의 [기존 빌드 백업 절차](#기존-일반-빌드에서-처음-전환할-때)로 한 번 재빌드하면 정리할 수 있습니다.
+
+## 학습 비서 API 키 설정
+
+OpenAI API로 음성을 전사하거나 요청을 해석하고 풀이를 생성할 때는 **실행할 PC의 저장소 루트에 `cobot2_ws/.env` 파일 하나**를 만듭니다. 위치는 `setup.sh`와 같은 폴더입니다. 로봇 제어와 카메라 브링업만 실행하는 경우에는 키가 필요 없습니다.
+
+### 처음 한 번
+
+아래 명령은 [빈 키 템플릿](.env.example)을 복사합니다. 이미 있는 `.env`는 덮어쓰지 않습니다.
+
+```bash
+cd ~/Project/Cobot2/cobot2_ws
+test -e .env || install -m 600 .env.example .env
+nano .env
+```
+
+편집기에서 `OPENAI_API_KEY=` 뒤에 본인의 키를 입력하고 저장하세요. 등호 앞뒤에 공백을 넣지 마세요. 실제 키는 로컬 `.env`에만 적고, Git에 공유할 `.env.example`은 빈 값으로 유지합니다.
+
+### AI·음성 노드를 실행할 때
+
+현재 `setup.sh`는 `.env`를 자동으로 읽지 않습니다. 빌드를 마친 뒤 **API를 사용하는 노드를 실행할 각 Bash 터미널**에서 다음 명령을 실행하세요. 직접 작성한 `.env`만 불러오세요.
+
+```bash
+cd ~/Project/Cobot2/cobot2_ws
+source install/setup.bash
+source ./.env && export OPENAI_API_KEY
+python3 -c 'import os; print("API 키 설정됨" if os.getenv("OPENAI_API_KEY") else "API 키가 비어 있습니다")'
+```
+
+확인 명령은 키 값을 출력하거나 API를 호출하지 않습니다. 같은 터미널에서 시작한 ROS 2 노드는 환경변수 `OPENAI_API_KEY`를 상속합니다. 키를 변경하면 다시 불러오고 해당 노드를 재시작하세요.
+
+### 강의 예제와 Git 관리
+
+기존 강의 예제는 각 패키지의 `resource/.env`도 읽습니다. 위에서 환경변수를 설정했다면 아래 경로에 키를 추가로 복사할 필요가 없습니다.
+
+| 구분 | 저장소 루트 기준 경로 |
+| --- | --- |
+| 학습 비서 공통 설정 | `.env` |
+| 개별 음성 실습 | `references/ros2_ws/src/voice_processing/resource/.env` |
+| 음성 통합 실습 | `references/voice_ws/src/pick_and_place_voice/resource/.env` |
+
+Git은 하위 폴더를 포함해 `.env`와 `.env.*`를 제외하고 `.env.example`은 공유할 수 있게 둡니다. 커밋 전 아래 첫 명령에서는 제외 규칙이 표시되고, 두 번째 명령에서는 아무 파일도 나오지 않아야 합니다.
+
+```bash
+git check-ignore -v .env references/ros2_ws/src/voice_processing/resource/.env
+git ls-files -- '.env' ':(glob)**/.env'
+```
+
+실제 키 파일을 `git add -f`로 강제 추가하지 마세요. 강의 예제의 설치 폴더에도 키 파일이 포함될 수 있으므로 `build/`, `install/`, `log/`를 통째로 공유하지 마세요.
+
+## Git pull 후 작업 순서
+
+이미 설치한 팀원은 워크스페이스 루트에서 시작합니다. 처음이라면 [최초 설치](#최초-설치)를 먼저 진행하세요.
+
+```bash
+git status --short
+git pull --ff-only
+```
+
+수정 중인 파일이 있으면 먼저 커밋하거나 따로 보관하세요. pull이 실패했다면 브랜치 상태부터 확인합니다.
+성공했다면 출력된 변경 파일 목록에 따라 아래 작업을 선택하세요.
+
+| 변경 내용 | pull 후 할 일 |
+| --- | --- |
+| README 등 문서만 변경 | 추가 작업 없음 |
+| 이미 연결된 Python 코드나 launch, YAML 파일의 내용만 변경 | 해당 노드나 launch를 종료하고 다시 실행 |
+| C++ 코드, 헤더, 메시지·서비스 정의, 새 파일이나 패키지, 실행 진입점, CMake 또는 설치 규칙 변경 | 아래 **일반 빌드** 실행 |
+| 외부 드라이버 버전 또는 서브모듈 변경 | 아래 **서브모듈 동기화 및 빌드** 실행 |
+| 새 시스템 의존성 추가 | `bash setup.sh --install-deps` 실행 후 `source install/setup.bash` |
+| 변경 범위가 불분명함 | `bash setup.sh` 실행 후 `source install/setup.bash` |
+
+### 일반 빌드
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+```
+
+`--symlink-install`은 가능한 파일을 원본에 연결합니다. 이미 연결된 파일의 내용만 바뀌면 재빌드를 생략할 수 있습니다.
+일부 패키지는 파일을 복사합니다. 예를 들어 이 버전의 `dsr_common2`는 `DR_init.py`를 복사하므로 수정 후 다시 빌드합니다.
+빌드 후에는 실행 중이던 노드를 재시작하세요. 새 터미널에서는 워크스페이스 루트에서 `source install/setup.bash`를 실행합니다.
+
+### 서브모듈 동기화 및 빌드
+
+```bash
+bash setup.sh
+source install/setup.bash
+```
+
+스크립트가 고정된 서브모듈 커밋을 가져오고 의존성을 확인한 뒤 `colcon build --symlink-install --parallel-workers 3`과 검증을 실행합니다.
+따로 colcon을 실행할 필요가 없습니다. 스크립트가 종료되면 현재 터미널에 환경을 적용하기 위해 마지막 source 명령이 필요합니다.
+
+## 최초 설치
+
+Git과 ROS 2 Jazzy Desktop이 설치된 PC에서 다른 워크스페이스를 불러오지 않은 새 터미널을 사용합니다.
+
+```bash
+mkdir -p ~/Project/Cobot2
+cd ~/Project/Cobot2
+git clone --recurse-submodules https://github.com/YeongKyunJeong/cobot2_ws.git
+cd cobot2_ws
+bash setup.sh --install-deps
+source install/setup.bash
+```
+
+`--install-deps`는 sudo로 APT 의존성을 설치하고 rosdep을 초기화·갱신한 뒤 전체 빌드와 검증까지 진행합니다.
+패키지 변경 목록을 확인하고 진행하세요. 의존성이 이미 설치되어 있으면 `bash setup.sh`만 사용해도 됩니다.
+일반 clone으로 받은 경우에도 스크립트가 서브모듈을 초기화합니다. 기존 a10 설치 스크립트는 다시 실행할 필요가 없습니다.
+
+### 기존 일반 빌드에서 처음 전환할 때
+
+기존 복사본과 링크가 충돌하지 않도록 한 번만 이전 빌드 결과를 워크스페이스 밖으로 옮깁니다.
+이미 symlink 방식으로 빌드한 PC나 새로 clone한 PC에서는 생략하세요.
+실행 중인 노드를 종료하고 새 터미널에서 워크스페이스 루트로 이동한 후 실행합니다.
+
+```bash
+backup=$(mktemp -d ../cobot2_ws-before-symlink.XXXXXX) &&
+  mv build install log "$backup/" &&
+  bash setup.sh &&
+  source install/setup.bash
+```
+
+위 명령은 기존 `build/`, `install/`, `log/`가 모두 있는 경우에 사용합니다. 소스와 Git 기록은 그대로 유지됩니다.
+
+## 프로젝트 구조
+
+기존에 저장소 밖에 있던 `기획/` 폴더를 `docs/planning/`으로 옮겼습니다. 기획 자료는 이곳에서 관리하고, ROS 2 통신 설계서는 `docs/` 바로 아래에 둡니다.
+
+```text
+cobot2_ws/
+├── hseok.txt                       # 작업 기록과 실행 명령
+├── LICENSE
+├── .env.example                     # 팀이 공유하는 빈 API 키 템플릿
+├── .env                             # 각 PC에서 생성하는 로컬 API 키 (Git 제외)
+├── setup.sh                         # 의존성 설치, 빌드, 검증
+├── .gitignore                       # 빌드 결과와 로컬 환경 제외
+├── .gitmodules                      # 외부 저장소 주소와 경로
+├── docs/
+│   ├── planning/                    # 학습 비서 기획 및 일정 관리
+│   │   ├── 학습비서_로봇_프로젝트_개요서.md
+│   │   ├── 학습비서_로봇_프로젝트_개요서.pdf
+│   │   ├── 학습비서_개발_통합_일정.md
+│   │   ├── agent.md                 # 개발 에이전트 지침
+│   │   └── outputs/20261224-plan/
+│   │       └── 학습비서_개발_통합_일정.xlsx
+│   ├── ros2_communication.md        # 통신 흐름과 토픽명
+│   └── ros2_interfaces.md           # 메시지·서비스·액션 필드 초안
+├── references/                      # 강의 자료와 예제용 워크스페이스
+│   ├── README.md                    # 예제 코드 분석과 실행 방법
+│   ├── .gitignore                   # 강의 워크스페이스의 로컬 파일 제외
+│   ├── COLCON_IGNORE                # 팀 빌드에서 이 트리 제외
+│   ├── ros2_ws/src/
+│   │   ├── pick_and_place_text/     # 텍스트 명령 기반 Pick and Place
+│   │   ├── robot_control/           # 좌표 변환과 파지·이송
+│   │   ├── rokey_cobot2/            # 로봇 기초 제어
+│   │   ├── voice_processing/        # 호출어 감지와 음성 처리
+│   │   └── yolo_container/          # 객체 인식과 깊이 좌표 계산
+│   └── voice_ws/src/
+│       ├── pick_and_place_voice/    # 음성 기반 통합 예제
+│       └── od_msg                   # 공용 서비스 정의 링크
+├── external/
+│   ├── COLCON_IGNORE                # 통합 저장소 전체의 중복 탐색 방지
+│   └── m0609_rg2_integration/       # 통합 저장소 서브모듈
+│       └── src/m0609_rg2_bringup/   # 통합 Bringup 원본
+├── src/                             # 팀의 새 ROS 2 패키지 개발 위치
+│   ├── doosan-robot2/               # 두산 드라이버 서브모듈
+│   ├── onrobot-ros2/                # RG2 드라이버 서브모듈
+│   └── m0609_rg2_bringup            # 위 Bringup 원본을 가리키는 상대 링크
+├── build/                           # 빌드 중간 결과 (Git 제외)
+├── install/                         # 실행 파일과 환경 설정 (Git 제외)
+└── log/                             # 빌드 로그 (Git 제외)
+```
+
+예를 들어 새 비전 패키지는 `src/vision/`에 만듭니다. 세 외부 저장소는 상위 저장소에 기록된 커밋으로 버전을 맞춥니다.
+외부 드라이버를 교체할 때만 서브모듈 포인터를 갱신합니다. `src/m0609_rg2_bringup`은 저장소에 포함된 링크이므로
+다른 PC에서도 동일한 구조로 동작합니다. 빌드가 만드는 링크와는 별개입니다.
+
+## 환경 점검과 가상 로봇
+
+```bash
+bash setup.sh --check
+```
+
+설치나 빌드 없이 서브모듈 버전, 의존성, 패키지 경로와 launch 인자를 검사합니다. 실제 로봇과 통신하지 않습니다.
+
+가상 로봇에는 Docker 사용 권한과 그래픽 환경이 필요합니다. 아래 launch는 기존
+`dsr01_emulator` 컨테이너를 강제로 제거하고 다시 시작하므로 다른 작업에서 사용 중인지 먼저 확인하세요.
+
+```bash
+source install/setup.bash
+docker pull doosanrobot/dsr_emulator:3.0.1
+ros2 launch m0609_rg2_bringup bringup.launch.py mode:=virtual camera:=false
+```
+
+설치 스크립트는 Docker, USB 접근 규칙, DDS 설정, 사용자 셸 설정을 변경하지 않습니다.
+D435i를 함께 사용하려면 카메라 연결과 USB 권한을 확인하고 `camera:=true`를 지정합니다.

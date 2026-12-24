@@ -1,0 +1,6 @@
+# 판서 테스트용 ROS 2 토픽과 위에서 아래로 쓸 수식. 한 항목이 한 줄이다.
+topic: /assistant/test/board_lines
+board_lines:
+  - "3x-2=2x+7"
+  - "3x-2x=7+2"
+  - "x=9"

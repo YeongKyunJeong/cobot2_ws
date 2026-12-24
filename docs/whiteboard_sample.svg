@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 240">
+<rect width="300" height="240" fill="white"/>
+<g fill="none" stroke="#164c59" stroke-width="1.6" stroke-linecap="round">
+<polyline points="15,15 27,15"/>
+<polyline points="27,15 27,27"/>
+<polyline points="15,27 27,27"/>
+<polyline points="15,39 15,27"/>
+<polyline points="27,39 15,39"/>
+<polyline points="33,15 45,39"/>
+<polyline points="45,15 33,39"/>
+<polyline points="60,27 72,27"/>
+<polyline points="66,21 66,33"/>
+<polyline points="87,15 99,15"/>
+<polyline points="87,27 87,15"/>
+<polyline points="87,27 99,27"/>
+<polyline points="99,27 99,39"/>
+<polyline points="99,39 87,39"/>
+<polyline points="114,24 126,24"/>
+<polyline points="114,30 126,30"/>
+<polyline points="153,15 153,27"/>
+<polyline points="153,27 153,39"/>
+<polyline points="159,15 171,15"/>
+<polyline points="159,27 159,15"/>
+<polyline points="159,27 171,27"/>
+<polyline points="171,27 171,39"/>
+<polyline points="171,39 159,39"/>
+<polyline points="15,55 27,55"/>
+<polyline points="27,55 27,67"/>
+<polyline points="15,67 27,67"/>
+<polyline points="15,79 15,67"/>
+<polyline points="27,79 15,79"/>
+<polyline points="33,55 45,79"/>
+<polyline points="45,55 33,79"/>
+<polyline points="60,64 72,64"/>
+<polyline points="60,70 72,70"/>
+<polyline points="99,55 99,67"/>
+<polyline points="99,67 99,79"/>
+<polyline points="105,55 117,55"/>
+<polyline points="117,55 117,67"/>
+<polyline points="117,67 117,79"/>
+<polyline points="117,79 105,79"/>
+<polyline points="105,79 105,67"/>
+<polyline points="105,67 105,55"/>
+<polyline points="15,95 27,119"/>
+<polyline points="27,95 15,119"/>
+<polyline points="42,104 54,104"/>
+<polyline points="42,110 54,110"/>
+<polyline points="69,95 81,95"/>
+<polyline points="69,107 69,95"/>
+<polyline points="69,107 81,107"/>
+<polyline points="81,107 81,119"/>
+<polyline points="81,119 69,119"/>
+</g></svg>

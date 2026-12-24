@@ -1,0 +1,13 @@
+builtin_interfaces/Time stamp
+string task_id
+string step_id
+string state
+string safety_state
+string gripper_state
+string held_object_id
+bool driver_connected
+bool gripper_connected
+bool can_execute
+bool motion_inhibited
+string code
+string detail

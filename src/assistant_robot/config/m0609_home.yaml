@@ -1,0 +1,5 @@
+# M0609 /dsr01, ROS_DOMAIN_ID=50, 2026-12-24. Absolute J1-J6 in degrees.
+home_joints_deg: [-0.000395, 0.002243, 90.001823, -0.001022, 90.000046, 0.000592]
+tcp_name: GripperDA_v1
+home_tcp_base_mm_deg: [367.374115, 6.297801, 215.337982, 99.348717, 179.974686, 99.357803]
+solution_space: 2

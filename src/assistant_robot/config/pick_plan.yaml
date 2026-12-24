@@ -1,0 +1,9 @@
+# Offline targets only. Base coordinates, unchanged RG2 TCP, mm and degrees.
+home_tcp: null
+pen_pick: [442.21, 301.42, 169.53, 31.73, -179.49, 31.88]
+lift_mm: 50.0
+rg2_open_mm: null
+rg2_grip_mm: 15.0
+rg2_force_n: 40.0
+board_approach_joints_deg: null
+board_contact_frame: null

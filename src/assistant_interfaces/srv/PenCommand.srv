@@ -1,0 +1,7 @@
+# check, record, plan, air, write
+string command
+string point
+string[] lines
+---
+bool success
+string message

@@ -236,3 +236,5 @@ runs/
 *.pt
 *.onnx
 *.engine
+
+.venv-rg2/
