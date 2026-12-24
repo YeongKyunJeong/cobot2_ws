@@ -1,0 +1,340 @@
+# ROS 2 메시지·서비스·액션 정의 초안
+
+[통신 구조와 토픽명](ros2_communication.md) · v0.1 · 2026-12-24
+
+팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. 가칭은 `assistant_interfaces`이며 아직 설치된 패키지는 없다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
+
+## 1. 공통 규칙
+
+| 식별자 | 생성 주체 | 유효 범위 |
+| --- | --- | --- |
+| `request_id` | 입력 어댑터 | 한 발화 또는 한 번의 제출. 같은 요청을 재전송할 때 유지 |
+| `session_id` | 작업 관리자 | 준비에서 정리까지. 준비 없이 시작한 풀이·정리도 세션을 만들고 모르는 보관 위치는 확인 요청 |
+| `task_id` | 작업 관리자 | 한 번의 준비·풀이·정리. 접수된 요청마다 하나 |
+| `step_id` | 작업 관리자 | 하위 액션 한 번. 재관측할 때 새로 발급하고 액션의 ROS Goal UUID와 매핑 |
+| `observation_id` | AI | 한 번의 촬영·인식 결과. 같은 장면의 후보와 미리보기를 연결 |
+| `prompt_id` | 작업 관리자 | 현재 질문 한 개. 수락·취소·문항 변경 후 만료 |
+| `object_id` · `candidate_id` | AI와 작업 관리자 | 물체 ID는 세션에서 동일성 확인 후 유지하고 문항 후보 ID는 해당 관측 안에서만 사용 |
+
+- 식별자는 문자열이다. 예시의 짧은 ID는 설명용이며 실제 구현은 재시작해도 이전 요청과 충돌하지 않도록 생성한다. 선택지·물체의 배열 순서를 ID로 사용하지 않는다.
+- 상태의 `stamp`는 발행 시각, Scene의 `header.stamp`는 촬영 시각이다. ROS 시간 기준을 공유한다. 상태에서 활성 작업이 없으면 `task_id`와 `step_id`는 빈 문자열이다. 비어 있는 문자열과 배열은 값 없음이다. 확인하지 못한 상태는 `UNKNOWN`이다.
+- 공통 `code`는 정상일 때 `OK`다. 거절·실패 시 기계가 읽을 사유를 넣고 `detail`에 표시용 설명을 담는다. 실패 결과의 좌표나 판서 줄은 사용하지 않는다. 액션은 ROS 종료 상태가 SUCCEEDED이고 결과 코드가 OK일 때만 다음 단계로 넘어간다.
+- 물체 종류 예시는 `math_book`, `mechanical_pencil`, `eraser`, `board_marker`다. 구역 예시는 `bookshelf`, `shelf_03`, `pencil_cup`, `eraser_tray`, `marker_holder`, `desk`, `desk_book`, `desk_pencil`, `desk_eraser`, `board`다. 공통 설정에서 ID와 의미를 맞추고 실제 자세·작업점은 로봇 제어부에서 관리한다.
+
+## 2. 상태와 인식 메시지
+
+### msg/TaskState.msg
+
+```text
+builtin_interfaces/Time stamp
+string session_id
+string task_id
+string step_id
+string intent
+string phase
+string stage
+string current_object_id
+string[] completed_ids
+string[] unresolved_ids
+string observation_id
+string prompt_id
+string question
+assistant_interfaces/Choice[] choices
+string problem_text
+string explanation
+string[] board_lines
+string code
+string detail
+```
+
+`phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
+
+### msg/RobotState.msg
+
+```text
+builtin_interfaces/Time stamp
+string task_id
+string step_id
+string state
+string safety_state
+string gripper_state
+string held_object_id
+bool driver_connected
+bool gripper_connected
+bool can_execute
+bool motion_inhibited
+string code
+string detail
+```
+
+`safety_state`는 NORMAL / PROTECTIVE_STOP / EMERGENCY_STOP / UNKNOWN, `gripper_state`는 OPEN / MOVING / CLOSED / HOLDING / UNKNOWN / ERROR를 제안한다. 닫힘과 파지 확인은 구분한다. `can_execute`는 새 목표 수락 가능 여부이고 `motion_inhibited`는 제어부가 재시작을 차단한 상태다. 둘 다 현장 안전 확인을 대신하지 않는다. 보호 상태를 확인할 수 없으면 새 동작을 허용하지 않는다.
+
+### msg/AiState.msg
+
+```text
+builtin_interfaces/Time stamp
+string task_id
+string step_id
+string state
+bool camera_ready
+bool detector_ready
+bool solver_ready
+string target
+string observation_id
+uint32 candidate_count
+string code
+string detail
+```
+
+카메라 장애와 풀이 API 장애를 구분한다. 검출 결과가 0개여도 모델은 정상일 수 있다. `solver_ready`는 풀이 기능의 준비 상태이며 해당 문항의 검산 성공을 보장하지 않는다.
+
+### msg/InputState.msg
+
+```text
+builtin_interfaces/Time stamp
+string state
+string request_id
+string code
+string detail
+```
+
+선택 기능이다. `state`는 IDLE / LISTENING / TRANSCRIBING / SUBMITTING / ERROR를 제안한다.
+
+### msg/Choice.msg
+
+```text
+string choice_id
+string label
+```
+
+문항은 후보 ID, 책은 물체 ID, 닫기 확인은 `CONFIRM`처럼 현재 질문에서 유일한 값을 사용한다. 표시 문구가 바뀌어도 동일 ID를 사용한다.
+
+### msg/ObjectCandidate.msg
+
+```text
+string object_id
+string class_id
+string zone_id
+string label
+float32 confidence
+bool grasp_valid
+geometry_msgs/Pose grasp_pose
+```
+
+`grasp_pose`는 Scene의 좌표계와 촬영 시각을 따른다. `grasp_valid=false`면 위치와 회전을 무시한다. 파지 기준점의 축과 도구 오프셋을 합의하기 전에는 유효로 보내지 않는다. `confidence`는 0~1 범위의 인식 점수이며 파지 가능 여부와 별개다.
+
+### msg/ProblemCandidate.msg
+
+```text
+string candidate_id
+string problem_number
+string text
+string read_state
+sensor_msgs/RegionOfInterest roi
+```
+
+`read_state`는 READABLE / UNCERTAIN / UNREADABLE로 구분한다. ROI는 원본 컬러 영상의 픽셀 좌표다. 번호와 판독문은 구분한다. 번호가 같아도 서로 다른 후보일 수 있다.
+
+### msg/Scene.msg
+
+```text
+std_msgs/Header header
+string task_id
+string step_id
+string observation_id
+string zone_id
+string occupancy
+string book_state
+string board_state
+assistant_interfaces/ObjectCandidate[] objects
+assistant_interfaces/ProblemCandidate[] problems
+string verification
+string code
+string detail
+```
+
+`header.frame_id`는 촬영 영상의 실제 광학 프레임이다. `occupancy`는 요청한 구역의 FREE / OCCUPIED / UNKNOWN, `book_state`는 OPEN / CLOSED / UNKNOWN, `board_state`는 CLEAR / OCCUPIED / UNKNOWN이다. 빈 검출 목록만으로 FREE를 추정하지 않는다. `verification`은 VERIFY 요청의 MATCH / MISMATCH / UNKNOWN이다. 그 외에는 UNKNOWN을 쓴다.
+
+### msg/ProblemPreview.msg
+
+```text
+string task_id
+string observation_id
+string candidate_id
+sensor_msgs/CompressedImage crop
+```
+
+`crop.header`는 원본 영상의 시각과 프레임을 유지한다. 현재 작업·관측·후보 세 값이 일치할 때만 표시한다. 문항 크롭은 필요할 때만 발행하고 기본 로그나 녹화 대상에서 제외한다.
+
+## 3. 입력 서비스
+
+### srv/SubmitTask.srv
+
+```text
+string request_id
+string source
+string text
+---
+bool accepted
+string task_id
+string code
+string detail
+```
+
+`source`는 VOICE / TEXT / BUTTON 등 입력 경로다. 거절 시 작업 ID는 비운다. 서비스는 추론이나 로봇 이동이 끝날 때까지 기다리지 않는다.
+
+### srv/AnswerPrompt.srv
+
+```text
+string task_id
+string prompt_id
+string choice_id
+---
+bool accepted
+string code
+string detail
+```
+
+활성 질문에 포함된 선택지만 받는다. 질문이 만료되면 STALE_PROMPT, 목록 밖의 값이면 INVALID_CHOICE다. 답변이 수락되어도 장비와 현장 조건은 다시 확인한다.
+
+### srv/CancelTask.srv
+
+```text
+string task_id
+---
+bool accepted
+string code
+string detail
+```
+
+작업 ID가 다르면 현재 작업에 영향을 주지 않는다. 취소 처리 중 같은 작업에 들어온 요청은 기존 처리 상태를 반환하며 중복 동작을 만들지 않는다.
+
+## 4. 하위 액션
+
+각 블록은 목표, 결과, 피드백 순이다. 작업 관리자는 해당 목표의 UUID와 작업·단계 ID로 늦은 응답을 걸러낸다.
+
+### action/InterpretRequest.action
+
+```text
+string task_id
+string step_id
+string text
+---
+string intent
+string subject
+string problem_number
+assistant_interfaces/Choice[] choices
+string code
+string detail
+---
+string stage
+```
+
+`intent`는 PREPARE / SOLVE / CLEANUP / UNKNOWN이다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+
+### action/Observe.action
+
+```text
+string session_id
+string task_id
+string step_id
+string purpose
+string zone_id
+string[] class_ids
+string expected_object_id
+string[] expected_lines
+builtin_interfaces/Time not_before
+---
+assistant_interfaces/Scene scene
+---
+string stage
+```
+
+`purpose`는 LOCATE / INVENTORY / READ_PAGE / VERIFY다. 촬영 시각이 `not_before`보다 이른 프레임은 제외한다. AI는 같은 세션에서 물체의 동일성을 확인할 수 있을 때만 이전 ID를 유지한다. VERIFY에서는 대상 ID와 목적 구역 또는 판서 줄을 대조한다. 결과 코드는 `scene.code`를 사용한다. 관측 성공과 대상 일치는 별도 판정이다.
+
+### action/SolveProblem.action
+
+```text
+string task_id
+string step_id
+string observation_id
+assistant_interfaces/ProblemCandidate problem
+---
+string explanation
+string answer
+string[] board_lines
+string check_state
+string code
+string detail
+---
+string stage
+```
+
+`check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
+
+### action/ExecuteMotion.action
+
+```text
+string task_id
+string step_id
+string operation
+string zone_id
+string destination_id
+string observation_id
+string object_id
+string class_id
+geometry_msgs/PoseStamped grasp_pose
+string[] board_lines
+---
+string held_object_id
+string gripper_state
+bool motion_stopped
+string code
+string detail
+---
+string stage
+string object_id
+```
+
+| operation | 필수 정보 | 로봇 담당의 완료 판정 |
+| --- | --- | --- |
+| VIEW | 관측할 `zone_id` | 관측 자세 도달과 정지 확인 |
+| TRANSFER | 출발 구역, 목적지, 관측 ID, 물체 ID·종류, 시각과 프레임이 있는 파지 자세 | 파지·이송·내려놓기와 이탈 확인. 작업 관리자가 영상으로 배치를 별도 검증 |
+| WRITE | 마카 거치 구역, 판서 목적지, 마카 관측 ID·물체 ID·종류·파지 자세, 판서 줄 | 전체 판서와 마카 반납, 이탈 확인. 중단 시 보유 상태 보고 |
+| RETREAT | 사전에 정의한 대기 구역 ID | 후퇴와 정지 확인 |
+
+작업 관리자는 `grasp_valid`인 후보만 선택해 Scene의 Header와 Pose를 하나의 PoseStamped로 묶는다. 로봇 제어부는 목표를 받았을 때 시각·좌표계·자세·대상·목적지와 실행 조건을 독립적으로 검사한다. 알 수 없는 동작이나 필수값 누락은 거절한다. 좌표가 필요 없는 VIEW·RETREAT에서 기본값 자세를 목표로 해석하지 않는다.
+
+## 5. 화면 없이 맞춰 볼 예시
+
+아래는 모의 노드가 교환할 값의 예시다. 표시하지 않은 필드는 생략했다. 실제 장비를 호출하는 명령은 포함하지 않는다.
+
+```yaml
+# /assistant/task/submit 요청과 응답
+request: {request_id: req-02, source: VOICE, text: "이 문제 풀이를 써 줘"}
+response: {accepted: true, task_id: t-02, code: OK}
+---
+# /assistant/task/state
+session_id: s-01
+task_id: t-02
+intent: SOLVE
+phase: WAITING_USER
+observation_id: obs-07
+prompt_id: p-01
+question: "어떤 문제를 풀까요?"
+choices:
+  - {choice_id: q2, label: "2번"}
+  - {choice_id: q3, label: "3번"}
+---
+# /assistant/task/answer 요청
+task_id: t-02
+prompt_id: p-01
+choice_id: q3
+```
+
+| 코드 예시 | 작업 관리자 동작 |
+| --- | --- |
+| BUSY · ID_CONFLICT · STALE_PROMPT · INVALID_CHOICE | 기존 작업을 유지하고 거절 사유를 입력기에 반환 |
+| NOT_FOUND · INVALID_DEPTH · STALE_OBSERVATION · TF_UNAVAILABLE | 목표 좌표 폐기, 재관측 또는 사용자 확인 |
+| API_ERROR · CHECK_FAILED · UNSUPPORTED_GLYPH · BOARD_OCCUPIED | 판서 보류, 사유 표시 |
+| GRIP_UNCERTAIN · SAFETY_STOP · DRIVER_LOST | 후속 동작 차단, 장비와 물체 안전 상태 확인 |

@@ -149,8 +149,12 @@ activemq-data/
 # SageMath parsed files
 *.sage.py
 
-# Environments
+# Local API credentials, including resource/.env in lecture packages
 .env
+.env.*
+!.env.example
+
+# Environments
 .envrc
 .venv
 env/

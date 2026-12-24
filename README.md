@@ -3,6 +3,62 @@
 Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 사용하는 팀 워크스페이스입니다.
 워크스페이스 루트가 Git 저장소입니다. **팀 패키지는 `src/` 바로 아래에 추가하고, 빌드에는 `--symlink-install`을 사용합니다.**
 
+학습 비서 개발 시 [ROS 2 통신 구조와 토픽명](docs/ros2_communication.md)과 [메시지·서비스·액션 필드 초안](docs/ros2_interfaces.md)을 함께 확인하세요. 두 문서는 팀 협의용이며 현재 브링업에서 `/assistant/*`를 제공하지 않습니다.
+
+기존 `src/cobot2/` 강의 코드는 [참고 자료와 예제별 빌드 방법](references/README.md)으로 옮겼습니다.
+팀 빌드는 강의 예제를 제외합니다. 예제를 사용한 터미널과 개발 터미널은 분리하세요.
+
+이전 버전에서 예제를 빌드했던 PC는 소스를 옮겨도 `install/`에 이전 패키지가 남을 수 있습니다.
+새 터미널에서 아래의 [기존 빌드 백업 절차](#기존-일반-빌드에서-처음-전환할-때)로 한 번 재빌드하면 정리할 수 있습니다.
+
+## 학습 비서 API 키 설정
+
+OpenAI API로 음성을 전사하거나 요청을 해석하고 풀이를 생성할 때는 **실행할 PC의 저장소 루트에 `cobot2_ws/.env` 파일 하나**를 만듭니다. 위치는 `setup.sh`와 같은 폴더입니다. 로봇 제어와 카메라 브링업만 실행하는 경우에는 키가 필요 없습니다.
+
+### 처음 한 번
+
+아래 명령은 [빈 키 템플릿](.env.example)을 복사합니다. 이미 있는 `.env`는 덮어쓰지 않습니다.
+
+```bash
+cd ~/Project/Cobot2/cobot2_ws
+test -e .env || install -m 600 .env.example .env
+nano .env
+```
+
+편집기에서 `OPENAI_API_KEY=` 뒤에 본인의 키를 입력하고 저장하세요. 등호 앞뒤에 공백을 넣지 마세요. 실제 키는 로컬 `.env`에만 적고, Git에 공유할 `.env.example`은 빈 값으로 유지합니다.
+
+### AI·음성 노드를 실행할 때
+
+현재 `setup.sh`는 `.env`를 자동으로 읽지 않습니다. 빌드를 마친 뒤 **API를 사용하는 노드를 실행할 각 Bash 터미널**에서 다음 명령을 실행하세요. 직접 작성한 `.env`만 불러오세요.
+
+```bash
+cd ~/Project/Cobot2/cobot2_ws
+source install/setup.bash
+source ./.env && export OPENAI_API_KEY
+python3 -c 'import os; print("API 키 설정됨" if os.getenv("OPENAI_API_KEY") else "API 키가 비어 있습니다")'
+```
+
+확인 명령은 키 값을 출력하거나 API를 호출하지 않습니다. 같은 터미널에서 시작한 ROS 2 노드는 환경변수 `OPENAI_API_KEY`를 상속합니다. 키를 변경하면 다시 불러오고 해당 노드를 재시작하세요.
+
+### 강의 예제와 Git 관리
+
+기존 강의 예제는 각 패키지의 `resource/.env`도 읽습니다. 위에서 환경변수를 설정했다면 아래 경로에 키를 추가로 복사할 필요가 없습니다.
+
+| 구분 | 저장소 루트 기준 경로 |
+| --- | --- |
+| 학습 비서 공통 설정 | `.env` |
+| 개별 음성 실습 | `references/ros2_ws/src/voice_processing/resource/.env` |
+| 음성 통합 실습 | `references/voice_ws/src/pick_and_place_voice/resource/.env` |
+
+Git은 하위 폴더를 포함해 `.env`와 `.env.*`를 제외하고 `.env.example`은 공유할 수 있게 둡니다. 커밋 전 아래 첫 명령에서는 제외 규칙이 표시되고, 두 번째 명령에서는 아무 파일도 나오지 않아야 합니다.
+
+```bash
+git check-ignore -v .env references/ros2_ws/src/voice_processing/resource/.env
+git ls-files -- '.env' ':(glob)**/.env'
+```
+
+실제 키 파일을 `git add -f`로 강제 추가하지 마세요. 강의 예제의 설치 폴더에도 키 파일이 포함될 수 있으므로 `build/`, `install/`, `log/`를 통째로 공유하지 마세요.
+
 ## Git pull 후 작업 순서
 
 이미 설치한 팀원은 워크스페이스 루트에서 시작합니다. 처음이라면 [최초 설치](#최초-설치)를 먼저 진행하세요.
@@ -83,9 +139,15 @@ backup=$(mktemp -d ../cobot2_ws-before-symlink.XXXXXX) &&
 ```text
 cobot2_ws/
 ├── README.md
+├── .env.example                     # 팀이 공유하는 빈 API 키 템플릿
+├── .env                             # 각 PC에서 생성하는 로컬 API 키 (Git 제외)
 ├── setup.sh                         # 의존성 설치, 빌드, 검증
 ├── .gitignore                       # 빌드 결과와 로컬 환경 제외
 ├── .gitmodules                      # 외부 저장소 주소와 경로
+├── references/                      # 강의 자료와 예제용 워크스페이스
+│   ├── COLCON_IGNORE                # 팀 빌드에서 이 트리 제외
+│   ├── ros2_ws/src/                 # 개별 예제와 텍스트 Pick and Place
+│   └── voice_ws/src/                # 음성 통합 예제와 공용 서비스 링크
 ├── external/
 │   ├── COLCON_IGNORE                # 통합 저장소 전체의 중복 탐색 방지
 │   └── m0609_rg2_integration/       # 통합 저장소 서브모듈
