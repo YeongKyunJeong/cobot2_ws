@@ -8,6 +8,7 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 | 확인할 내용 | 바로가기 |
 | --- | --- |
 | 학습 준비·문제 풀이 판서·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
+| 학생 웹·관리자 PC, 음성 문항 지정과 학습 이력 | [HMI 1차 기획안](docs/planning/학습비서_화면_설계.md) · [학생 웹 시안](docs/planning/screens/student-web.svg) · [관리자 PC 시안](docs/planning/screens/operator-pc.svg) |
 | 담당별 일일 계획과 통합 시험 기준 | [개발·통합 일정](docs/planning/학습비서_개발_통합_일정.md) · [진행 상황 기록용 Excel](docs/planning/outputs/20261224-plan/학습비서_개발_통합_일정.xlsx) |
 | 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안](docs/ros2_interfaces.md) |
 | 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
@@ -22,6 +23,33 @@ ROS 2 통신 문서 두 개는 팀 협의용 초안입니다. 현재 브링업�
 
 이전 버전에서 예제를 빌드했던 PC는 소스를 옮겨도 `install/`에 이전 패키지가 남을 수 있습니다.
 새 터미널에서 아래의 [기존 빌드 백업 절차](#기존-일반-빌드에서-처음-전환할-때)로 한 번 재빌드하면 정리할 수 있습니다.
+
+## 판서 미리보기와 ROS 2 연동
+
+로봇 제어 담당이 공유한 버전은 `WRITE` 요청에 SVG 경로를 만들고 `PREVIEW_ONLY`를 반환합니다. 이 단계에서는 팔과 그리퍼가 움직이지 않습니다. 아래 이름은 팀 통합을 위한 **제안**이며, 현재 이 저장소에는 테스트 발행기만 있습니다.
+
+| 구분 | 통신 경로 | 역할 |
+| --- | --- | --- |
+| 단독 시험 | `/assistant/test/board_lines` → `board_preview` | 기존 문자열 발행기와 제안 수신 노드를 연결합니다. |
+| 통합 요청 | `/assistant/robot/execute` · `ExecuteMotion(WRITE)` | 작업 관리자가 제어부에 판서할 줄을 전달합니다. |
+| 관리자 PC 표시 | `/assistant/robot/board_preview` · `BoardPreview` | SVG와 생성 오류를 표시합니다. 작업 결과는 `/assistant/task/state`에서 별도로 확인합니다. |
+
+[통신 설계](docs/ros2_communication.md)와 [메시지·결과 코드](docs/ros2_interfaces.md)에 미리보기와 실제 판서를 구분하는 조건을 정리했습니다.
+
+### AI 없이 판서 입력 테스트
+
+[판서 테스트 실행파일](scripts/publish_board_lines.py)은 [설정 파일](scripts/board_lines.yaml)의 수식을 줄바꿈으로 연결해 `/assistant/test/board_lines`에 `std_msgs/msg/String` 한 건으로 발행합니다. 기본값은 `3x-2=2x+7`, `3x-2x=7+2`, `x=9` 순서입니다. ROS 2 Jazzy 환경에서 별도 빌드나 API 키 없이 실행할 수 있습니다.
+
+```bash
+cd ~/Project/Cobot2/cobot2_ws
+source /opt/ros/jazzy/setup.bash
+./scripts/publish_board_lines.py --dry-run
+./scripts/publish_board_lines.py
+```
+
+첫 실행은 콘솔에 수식만 출력합니다. SVG를 만드는 기능은 수신부에 있습니다. 두 번째는 구독자가 연결되면 한 번 발행하고 종료합니다. 대기를 취소하려면 Ctrl+C를 누르세요. **실제 판서 노드가 연결돼 있으면 수신 시 동작할 수 있습니다.** 통신만 확인할 때는 장비와 분리한 ROS 도메인에서 두 터미널을 열고, 발행 전에 다른 터미널에서 `ros2 topic echo --once /assistant/test/board_lines std_msgs/msg/String`을 실행하세요. 이때 echo도 구독자로 인식됩니다.
+
+제안한 미리보기 노드에서는 `msg.data.splitlines()`로 세 줄을 읽습니다. 수신 토픽이 다르면 `./scripts/publish_board_lines.py --topic /my_writer/input`처럼 실제 이름을 지정하세요. 이 임시 토픽은 [통신 설계](docs/ros2_communication.md)의 액션과 별개이며, 발행 성공만으로 실제 판서 완료를 알 수 없습니다.
 
 ## 학습 비서 API 키 설정
 
@@ -159,11 +187,18 @@ cobot2_ws/
 ├── setup.sh                         # 의존성 설치, 빌드, 검증
 ├── .gitignore                       # 빌드 결과와 로컬 환경 제외
 ├── .gitmodules                      # 외부 저장소 주소와 경로
+├── scripts/
+│   ├── publish_board_lines.py       # AI 없이 판서용 문자열 한 건 발행
+│   └── board_lines.yaml             # 테스트 토픽과 수식 목록
 ├── docs/
 │   ├── planning/                    # 학습 비서 기획 및 일정 관리
 │   │   ├── 학습비서_로봇_프로젝트_개요서.md
 │   │   ├── 학습비서_로봇_프로젝트_개요서.pdf
 │   │   ├── 학습비서_개발_통합_일정.md
+│   │   ├── 학습비서_화면_설계.md
+│   │   ├── screens/                 # 3번 문제 풀이와 판서 화면 시안
+│   │   │   ├── student-web.svg      # 학생 웹
+│   │   │   └── operator-pc.svg      # 관리자 PC HMI
 │   │   ├── agent.md                 # 개발 에이전트 지침
 │   │   └── outputs/20261224-plan/
 │   │       └── 학습비서_개발_통합_일정.xlsx

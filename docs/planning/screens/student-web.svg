@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="650" viewBox="0 0 1060 650" role="img" aria-labelledby="title desc" xml:lang="ko">
+<title id="title">학생 웹 · 문제 인식과 해설</title>
+<desc id="desc">음성으로 요청한 3번 문제와 검산된 풀이, 현재 판서 상태를 보여 주는 예시</desc>
+<g font-family="Noto Sans CJK KR, Malgun Gothic, Apple SD Gothic Neo, sans-serif">
+<rect x="0" y="0" width="1060" height="650" rx="0" fill="#f3f7f4" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="1060" height="75" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M0 75H1060" stroke="#d4e1da" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="38" y="19" width="38" height="38" rx="11" fill="#086553" stroke="none" stroke-width="1"/>
+<path d="M46 30Q52 28 57 33Q62 28 68 30V45Q62 44 57 48Q52 44 46 45ZM57 33V47" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="88" y="45" font-size="21" fill="#172f2a" font-weight="700" text-anchor="start">학습 비서</text>
+<text x="275" y="45" font-size="16" fill="#516961" font-weight="500" text-anchor="middle">홈</text>
+<text x="375" y="45" font-size="16" fill="#086553" font-weight="700" text-anchor="middle">학습 중</text>
+<text x="490" y="45" font-size="16" fill="#516961" font-weight="500" text-anchor="middle">내 기록</text>
+<rect x="342" y="71" width="66" height="4" rx="2" fill="#086553" stroke="none" stroke-width="1"/>
+<circle cx="810" cy="38" r="5" fill="#0b8a68"/>
+<text x="824" y="44" font-size="15" fill="#516961" font-weight="400" text-anchor="start">학습대 1 연결됨</text>
+<rect x="961" y="19" width="62" height="37" rx="18" fill="#edf3f0" stroke="none" stroke-width="1"/>
+<text x="992" y="43" font-size="14" fill="#172f2a" font-weight="600" text-anchor="middle">학생 A</text>
+<text x="48" y="123" font-size="16" fill="#086553" font-weight="700" text-anchor="start">수학   /   일차방정식</text>
+<text x="1012" y="123" font-size="16" fill="#516961" font-weight="500" text-anchor="end">학습 시간   18분</text>
+<text x="48" y="176" font-size="32" fill="#172f2a" font-weight="700" text-anchor="start">3번 문제 풀이를 쓰고 있어요</text>
+<text x="48" y="211" font-size="16" fill="#516961" font-weight="500" text-anchor="start">음성 요청</text>
+<text x="132" y="211" font-size="17" fill="#172f2a" font-weight="500" text-anchor="start">“3번 문제 풀이를 써 줘.”</text>
+<rect x="48" y="240" width="386" height="250" rx="17" fill="#ffffff" stroke="#d4e1da" stroke-width="1"/>
+<text x="75" y="281" font-size="18" fill="#172f2a" font-weight="700" text-anchor="start">교재에서 읽은 문제</text>
+<rect x="74" y="302" width="334" height="159" rx="12" fill="#faf8f1" stroke="none" stroke-width="1"/>
+<text x="94" y="344" font-size="17" fill="#5e584c" font-weight="500" text-anchor="start">3. 다음 일차방정식을 푸시오.</text>
+<text x="241" y="413" font-size="34" fill="#39372f" font-weight="600" text-anchor="middle">2x + 3 = 11</text>
+<rect x="455" y="240" width="557" height="250" rx="17" fill="#ffffff" stroke="#d4e1da" stroke-width="1"/>
+<text x="483" y="281" font-size="18" fill="#172f2a" font-weight="700" text-anchor="start">단계별 해설</text>
+<rect x="895" y="257" width="90" height="32" rx="16" fill="#e1f5eb" stroke="none" stroke-width="1"/>
+<text x="940" y="279" font-size="14" fill="#086553" font-weight="700" text-anchor="middle">검산 완료</text>
+<circle cx="498" cy="326" r="14" fill="#e1f5eb"/>
+<text x="498" y="332" font-size="15" fill="#086553" font-weight="700" text-anchor="middle">1</text>
+<text x="526" y="332" font-size="17" fill="#172f2a" font-weight="500" text-anchor="start">양변에서 3을 빼면</text>
+<text x="966" y="332" font-size="20" fill="#086553" font-weight="700" text-anchor="end">2x = 8</text>
+<circle cx="498" cy="378" r="14" fill="#e1f5eb"/>
+<text x="498" y="384" font-size="15" fill="#086553" font-weight="700" text-anchor="middle">2</text>
+<text x="526" y="384" font-size="17" fill="#172f2a" font-weight="500" text-anchor="start">양변을 2로 나누면</text>
+<text x="966" y="384" font-size="20" fill="#086553" font-weight="700" text-anchor="end">x = 4</text>
+<path d="M483 410H984" stroke="#d4e1da" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="485" y="457" font-size="16" fill="#516961" font-weight="600" text-anchor="start">확인</text>
+<text x="540" y="457" font-size="18" fill="#172f2a" font-weight="500" text-anchor="start">2 × 4 + 3 = 11</text>
+<text x="966" y="457" font-size="22" fill="#086553" font-weight="700" text-anchor="end">정답   x = 4</text>
+<rect x="48" y="514" width="964" height="96" rx="14" fill="#e2f1ea" stroke="none" stroke-width="1"/>
+<text x="74" y="552" font-size="19" fill="#086553" font-weight="700" text-anchor="start">아크릴판에 풀이 작성 중</text>
+<text x="74" y="585" font-size="16" fill="#516961" font-weight="500" text-anchor="start">판서가 끝나면 마카를 제자리에 돌려놓아요.</text>
+<rect x="850" y="537" width="136" height="50" rx="11" fill="#ffffff" stroke="#c3dcd1" stroke-width="1"/>
+<text x="918" y="569" font-size="16" fill="#172f2a" font-weight="700" text-anchor="middle">작업 취소</text>
+</g>
+</svg>

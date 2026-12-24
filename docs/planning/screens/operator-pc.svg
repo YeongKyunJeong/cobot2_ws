@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="752" viewBox="0 0 1200 752" role="img" aria-labelledby="title desc" xml:lang="ko">
+<title id="title">관리자 PC · 판서 진행 현황</title>
+<desc id="desc">음성으로 지정한 3번 문제의 판독, 검산, 판서 상태와 최근 작업 이력 예시</desc>
+<g font-family="Noto Sans CJK KR, Malgun Gothic, Apple SD Gothic Neo, sans-serif">
+<rect x="0" y="0" width="1200" height="752" rx="0" fill="#101721" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="1200" height="66" rx="0" fill="#1b2634" stroke="none" stroke-width="1"/>
+<rect x="26" y="18" width="30" height="30" rx="6" fill="#70d9e7" stroke="none" stroke-width="1"/>
+<path d="M33 27h16m-16 6h10m-10 6h13" stroke="#101721" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="70" y="41" font-size="20" fill="#eff5fc" font-weight="700" text-anchor="start">학습 비서  /  운영 콘솔</text>
+<rect x="321" y="17" width="92" height="32" rx="6" fill="#32435b" stroke="none" stroke-width="1"/>
+<text x="367" y="39" font-size="14" fill="#eff5fc" font-weight="700" text-anchor="middle">모의 환경</text>
+<text x="452" y="40" font-size="16" fill="#aec1d5" font-weight="600" text-anchor="start">학습대 1</text>
+<circle cx="798" cy="33" r="5" fill="#62e1ad"/>
+<text x="812" y="39" font-size="15" fill="#eff5fc" font-weight="400" text-anchor="start">제어부 연결</text>
+<text x="967" y="39" font-size="15" fill="#62e1ad" font-weight="600" text-anchor="start">보호 상태   정상</text>
+<text x="1171" y="39" font-size="16" fill="#eff5fc" font-weight="500" text-anchor="end">14:02:18</text>
+<rect x="0" y="66" width="184" height="686" rx="0" fill="#151f2c" stroke="none" stroke-width="1"/>
+<path d="M184 66V752" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="13" y="90" width="158" height="45" rx="7" fill="#233f50" stroke="none" stroke-width="1"/>
+<text x="30" y="120" font-size="16" fill="#70d9e7" font-weight="700" text-anchor="start">운영 현황</text>
+<text x="30" y="175" font-size="16" fill="#aec1d5" font-weight="500" text-anchor="start">비전 · 판독</text>
+<text x="30" y="230" font-size="16" fill="#aec1d5" font-weight="500" text-anchor="start">로봇 · 수동 조작</text>
+<text x="30" y="285" font-size="16" fill="#aec1d5" font-weight="500" text-anchor="start">물품 · 판서</text>
+<text x="30" y="340" font-size="16" fill="#aec1d5" font-weight="500" text-anchor="start">이벤트 · 진단</text>
+<text x="30" y="395" font-size="16" fill="#aec1d5" font-weight="500" text-anchor="start">설정</text>
+<text x="25" y="668" font-size="14" fill="#aec1d5" font-weight="400" text-anchor="start">운영자 모드</text>
+<text x="25" y="702" font-size="16" fill="#eff5fc" font-weight="600" text-anchor="start">자동 작업 중</text>
+<text x="25" y="730" font-size="14" fill="#ffc870" font-weight="400" text-anchor="start">수동 조작 잠김</text>
+<text x="211" y="113" font-size="25" fill="#eff5fc" font-weight="700" text-anchor="start">문제 풀이 판서</text>
+<rect x="396" y="85" width="146" height="36" rx="7" fill="#473b2a" stroke="none" stroke-width="1"/>
+<text x="469" y="109" font-size="16" fill="#ffc870" font-weight="700" text-anchor="middle">3번 판서 중</text>
+<text x="1171" y="110" font-size="15" fill="#aec1d5" font-weight="500" text-anchor="end">세션  S-07     /     작업  T-02     /     관측  O-12</text>
+<rect x="210" y="139" width="962" height="62" rx="9" fill="#1b2634" stroke="none" stroke-width="1"/>
+<circle cx="247" cy="170" r="11" fill="#62e1ad"/>
+<path d="M242 170l4 4 7 -8" stroke="#101721" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="269" y="176" font-size="16" fill="#62e1ad" font-weight="600" text-anchor="start">요청 접수</text>
+<path d="M353 170h51" stroke="#34455a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="437" cy="170" r="11" fill="#62e1ad"/>
+<path d="M432 170l4 4 7 -8" stroke="#101721" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="459" y="176" font-size="16" fill="#62e1ad" font-weight="600" text-anchor="start">교재 판독</text>
+<path d="M543 170h51" stroke="#34455a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="627" cy="170" r="11" fill="#62e1ad"/>
+<path d="M622 170l4 4 7 -8" stroke="#101721" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="649" y="176" font-size="16" fill="#62e1ad" font-weight="600" text-anchor="start">풀이 검산</text>
+<path d="M733 170h51" stroke="#34455a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="817" cy="170" r="11" fill="#ffc870"/>
+<text x="817" y="175" font-size="13" fill="#101721" font-weight="700" text-anchor="middle">4</text>
+<text x="839" y="176" font-size="16" fill="#ffc870" font-weight="600" text-anchor="start">판서</text>
+<path d="M923 170h51" stroke="#34455a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1007" cy="170" r="11" fill="#34455a"/>
+<text x="1007" y="175" font-size="13" fill="#eff5fc" font-weight="700" text-anchor="middle">5</text>
+<text x="1029" y="176" font-size="16" fill="#aec1d5" font-weight="600" text-anchor="start">반납 · 확인</text>
+<rect x="210" y="221" width="540" height="296" rx="10" fill="#1b2634" stroke="none" stroke-width="1"/>
+<text x="233" y="258" font-size="18" fill="#eff5fc" font-weight="700" text-anchor="start">요청 문항 판독 결과</text>
+<text x="727" y="257" font-size="14" fill="#aec1d5" font-weight="500" text-anchor="end">D435   /   관측 O-12</text>
+<rect x="232" y="278" width="496" height="101" rx="7" fill="#f5f3e9" stroke="none" stroke-width="1"/>
+<text x="254" y="312" font-size="16" fill="#576360" font-weight="500" text-anchor="start">3. 다음 일차방정식을 푸시오.</text>
+<text x="254" y="357" font-size="27" fill="#1d332f" font-weight="700" text-anchor="start">2x + 3 = 11</text>
+<text x="233" y="418" font-size="15" fill="#aec1d5" font-weight="500" text-anchor="start">판서용 수식</text>
+<rect x="233" y="436" width="154" height="53" rx="6" fill="#14202e" stroke="#34455a" stroke-width="1"/>
+<text x="310" y="469" font-size="18" fill="#eff5fc" font-weight="600" text-anchor="middle">2x + 3 = 11</text>
+<rect x="403" y="436" width="154" height="53" rx="6" fill="#14202e" stroke="#34455a" stroke-width="1"/>
+<text x="480" y="469" font-size="18" fill="#eff5fc" font-weight="600" text-anchor="middle">2x = 8</text>
+<rect x="573" y="436" width="154" height="53" rx="6" fill="#14202e" stroke="#34455a" stroke-width="1"/>
+<text x="650" y="469" font-size="18" fill="#eff5fc" font-weight="600" text-anchor="middle">x = 4</text>
+<rect x="770" y="221" width="402" height="296" rx="10" fill="#1b2634" stroke="none" stroke-width="1"/>
+<text x="794" y="258" font-size="18" fill="#eff5fc" font-weight="700" text-anchor="start">장비 및 처리 상태</text>
+<text x="794" y="304" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">M0609</text>
+<text x="1148" y="304" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="end">판서 중</text>
+<path d="M794 319h354" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="794" y="347" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">RG2</text>
+<text x="1148" y="347" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="end">마카 파지 확인</text>
+<path d="M794 362h354" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="794" y="390" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">카메라</text>
+<text x="1148" y="390" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="end">관측 완료</text>
+<path d="M794 405h354" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="794" y="433" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">문항 판독</text>
+<text x="1148" y="433" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="end">요청 3번 · 판독 3번</text>
+<path d="M794 448h354" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="794" y="476" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">풀이 검산</text>
+<text x="1148" y="476" font-size="15" fill="#62e1ad" font-weight="600" text-anchor="end">통과 · 대입 확인</text>
+<rect x="210" y="537" width="962" height="189" rx="10" fill="#1b2634" stroke="none" stroke-width="1"/>
+<text x="233" y="573" font-size="18" fill="#eff5fc" font-weight="700" text-anchor="start">작업 이력</text>
+<text x="1148" y="572" font-size="14" fill="#aec1d5" font-weight="500" text-anchor="end">T-02   /   최근 이벤트</text>
+<path d="M233 592h915" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="233" y="618" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">14:02:18</text>
+<text x="365" y="618" font-size="15" fill="#eff5fc" font-weight="400" text-anchor="start">로봇</text>
+<text x="530" y="618" font-size="15" fill="#ffc870" font-weight="600" text-anchor="start">WRITING</text>
+<text x="742" y="618" font-size="15" fill="#eff5fc" font-weight="400" text-anchor="start">마카 파지 확인 · 판서 시작</text>
+<path d="M233 633h915" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="233" y="659" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">14:02:10</text>
+<text x="365" y="659" font-size="15" fill="#eff5fc" font-weight="400" text-anchor="start">작업 관리자</text>
+<text x="530" y="659" font-size="15" fill="#70d9e7" font-weight="600" text-anchor="start">EXECUTING</text>
+<text x="742" y="659" font-size="15" fill="#eff5fc" font-weight="400" text-anchor="start">검산 통과 · 판서 동작 요청</text>
+<path d="M233 674h915" stroke="#34455a" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="233" y="700" font-size="15" fill="#aec1d5" font-weight="400" text-anchor="start">14:02:06</text>
+<text x="365" y="700" font-size="15" fill="#eff5fc" font-weight="400" text-anchor="start">비전</text>
+<text x="530" y="700" font-size="15" fill="#70d9e7" font-weight="600" text-anchor="start">READABLE</text>
+<text x="742" y="700" font-size="15" fill="#eff5fc" font-weight="400" text-anchor="start">요청한 3번 문제 판독 완료</text>
+</g>
+</svg>

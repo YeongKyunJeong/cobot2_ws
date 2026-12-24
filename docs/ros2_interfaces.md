@@ -1,6 +1,6 @@
 # ROS 2 메시지·서비스·액션 정의 초안
 
-[통신 구조와 토픽명](ros2_communication.md) · v0.1 · 2026-12-24
+[통신 구조와 토픽명](ros2_communication.md) · v0.2 · 2026-12-24
 
 팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. 가칭은 `assistant_interfaces`이며 아직 설치된 패키지는 없다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
@@ -48,6 +48,8 @@ string detail
 ```
 
 `phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
+
+판서 경로만 확인한 작업은 `phase=PREVIEWED`, `code=PREVIEW_ONLY`로 종료하는 안을 제안한다. 결과를 표시할 때까지 해당 작업과 단계 ID를 유지한다. `RobotState.state=WRITING`은 실제 판서 중일 때만 쓴다.
 
 ### msg/RobotState.msg
 
@@ -165,6 +167,36 @@ sensor_msgs/CompressedImage crop
 ```
 
 `crop.header`는 원본 영상의 시각과 프레임을 유지한다. 현재 작업·관측·후보 세 값이 일치할 때만 표시한다. 문항 크롭은 필요할 때만 발행하고 기본 로그나 녹화 대상에서 제외한다.
+
+### 판서 시험 입력 · 기존 발행 형식
+
+`/assistant/test/board_lines`의 현재 발행 타입은 `std_msgs/msg/String`이다. 아래 YAML은 세 줄을 포함한 **메시지 한 건**이다. 수신 측은 줄 순서를 보존하고 빈 입력을 거절한다.
+
+```yaml
+data: |-
+  3x-2=2x+7
+  3x-2x=7+2
+  x=9
+```
+
+### msg/BoardPreview.msg
+
+`/assistant/robot/board_preview`의 제안 타입은 `assistant_interfaces/msg/BoardPreview`다. 별도 PC에서도 열 수 있도록 로봇 PC의 파일 경로 대신 SVG 본문을 전달한다.
+
+```text
+builtin_interfaces/Time stamp
+string source
+string task_id
+string step_id
+string[] board_lines
+string svg
+string code
+string detail
+```
+
+- `stamp`는 결과 생성 시각이다. `source=TEST`는 단독 입력으로 두 ID를 비우고 PC의 시험 화면에만 표시한다. `source=WRITE`는 액션 목표의 두 ID를 그대로 복사한다. 알 수 없는 출처와 지난 작업의 결과는 표시하지 않는다.
+- `board_lines`는 입력 순서의 수식 배열이다. `svg`는 로컬 경로, URL, Base64 포장 없이 전송하는 UTF-8 SVG 문자열이다. HMI는 외부 참조와 스크립트 실행을 차단하고 정적 그림으로만 표시한다.
+- 이 토픽에서 `code=OK`는 SVG 생성 성공만 뜻한다. 실패 시 `svg`는 빈 문자열이고 `code`와 `detail`에 원인을 적는다. 이전 그림을 지운다. 로봇 동작 결과는 액션에서만 판단한다.
 
 ## 3. 입력 서비스
 
@@ -300,10 +332,34 @@ string object_id
 | --- | --- | --- |
 | VIEW | 관측할 `zone_id` | 관측 자세 도달과 정지 확인 |
 | TRANSFER | 출발 구역, 목적지, 관측 ID, 물체 ID·종류, 시각과 프레임이 있는 파지 자세 | 파지·이송·내려놓기와 이탈 확인. 작업 관리자가 영상으로 배치를 별도 검증 |
-| WRITE | 마카 거치 구역, 판서 목적지, 마카 관측 ID·물체 ID·종류·파지 자세, 판서 줄 | 전체 판서와 마카 반납, 이탈 확인. 중단 시 보유 상태 보고 |
+| WRITE · 미리보기 전용 서버 | `task_id`, `step_id`, `operation=WRITE`, 비어 있지 않은 `board_lines` | 경로만 생성하고 `code=PREVIEW_ONLY`를 반환한다. 파지 자세를 읽거나 장비를 호출하지 않는다. |
+| WRITE · 향후 실기 | 마카 거치 구역, 판서 목적지, 마카 관측 ID·물체 ID·종류·파지 자세, 판서 줄 | 전체 판서와 마카 반납, 이탈 확인. 중단 시 보유 상태 보고 |
 | RETREAT | 사전에 정의한 대기 구역 ID | 후퇴와 정지 확인 |
 
-작업 관리자는 `grasp_valid`인 후보만 선택해 Scene의 Header와 Pose를 하나의 PoseStamped로 묶는다. 로봇 제어부는 목표를 받았을 때 시각·좌표계·자세·대상·목적지와 실행 조건을 독립적으로 검사한다. 알 수 없는 동작이나 필수값 누락은 거절한다. 좌표가 필요 없는 VIEW·RETREAT에서 기본값 자세를 목표로 해석하지 않는다.
+**인수인계와 제안의 경계** — 팀원이 명시한 내용은 SVG 미리보기, `WRITE`의 `PREVIEW_ONLY` 반환, 실기 미동작이다. 아래 예시의 필수 필드, ROS 액션 종료 상태와 결과 코드 매핑은 협의용 제안이다. 기존 액션에 중복 명령 토픽을 추가하지 않는다.
+
+```yaml
+# 미리보기 전용 서버에 보낼 목표 예시
+task_id: t-02
+step_id: write-01
+operation: WRITE
+board_lines: ["3x-2=2x+7", "3x-2x=7+2", "x=9"]
+---
+# 같은 목표의 ExecuteMotion 결과 예시
+code: PREVIEW_ONLY
+detail: "SVG 경로 생성 완료 · 실기 미실행"
+```
+
+| 현재 목표의 종료 조건 | 작업 관리자 처리 |
+| --- | --- |
+| 미리보기 전용 서버에서 ROS 종료 상태 `SUCCEEDED`와 결과 `PREVIEW_ONLY` | `TaskState.phase=PREVIEWED`로 종료하고 결과 코드를 보존한다. 다음 동작이나 자동 재시도를 요청하지 않는다. |
+| 실기 요청에 `PREVIEW_ONLY`가 오거나 미리보기에서 예상 밖의 `OK`가 옴 | 모드 불일치로 보류한다. 장비 상태를 확인하기 전 후속 실행을 막는다. |
+| 취소·실패·이전 목표의 결과 | 해당 취소·실패 처리를 우선한다. 늦은 결과와 SVG로 상태를 덮어쓰지 않는다. |
+| 향후 실기에서 `SUCCEEDED`와 `OK` | 마카 반납과 판서 결과 검증으로 진행한다. 검증을 통과한 뒤에만 전체 작업을 성공으로 처리한다. |
+
+시험과 실기 서버는 동시에 같은 액션 이름으로 실행하지 않는다. 배포 시 서버의 동작 모드를 명시적으로 맞춘다. 모드를 확인할 수 없으면 목표를 보내지 않는다. 누락된 파지 정보만으로 미리보기 모드를 추론하지 않는다. 미리보기의 미관측 장비 필드는 실제 정지·파지 상태의 근거로 쓰지 않는다.
+
+실기에서 작업 관리자는 `grasp_valid`인 후보만 선택해 Scene의 Header와 Pose를 하나의 PoseStamped로 묶는다. 로봇 제어부는 목표를 받았을 때 시각·좌표계·자세·대상·목적지와 실행 조건을 독립적으로 검사한다. 알 수 없는 동작이나 필수값 누락은 거절한다. 좌표가 필요 없는 VIEW·RETREAT에서 기본값 자세를 목표로 해석하지 않는다.
 
 ## 5. 화면 없이 맞춰 볼 예시
 
@@ -337,4 +393,5 @@ choice_id: q3
 | BUSY · ID_CONFLICT · STALE_PROMPT · INVALID_CHOICE | 기존 작업을 유지하고 거절 사유를 입력기에 반환 |
 | NOT_FOUND · INVALID_DEPTH · STALE_OBSERVATION · TF_UNAVAILABLE | 목표 좌표 폐기, 재관측 또는 사용자 확인 |
 | API_ERROR · CHECK_FAILED · UNSUPPORTED_GLYPH · BOARD_OCCUPIED | 판서 보류, 사유 표시 |
+| EMPTY_BOARD_LINES · BOARD_BOUNDS_EXCEEDED · SVG_ERROR | 각각 빈 수식, 판서 영역 초과, SVG 생성 실패를 표시한다. 실기 명령을 보내지 않는다. |
 | GRIP_UNCERTAIN · SAFETY_STOP · DRIVER_LOST | 후속 동작 차단, 장비와 물체 안전 상태 확인 |
