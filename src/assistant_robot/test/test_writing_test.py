@@ -46,3 +46,12 @@ def test_quadratic():
                for s, (x,y,z) in sequence(eq) if s == 'WRITE')
     with pytest.raises(ValueError):
         plan(['^2'])
+
+
+def test_cube():
+    from assistant_robot.writing_planner import plan
+    assert plan(['r^3 = 125']) == plan(['r³ = 125'])
+    assert len(plan(['r^3'])) == len(plan(['r'])) + len(plan(['3']))
+    for bad in ('^3', 'x^2^3', '+^3', 'x^4'):
+        with pytest.raises(ValueError, match='UNSUPPORTED_GLYPH'):
+            plan([bad])

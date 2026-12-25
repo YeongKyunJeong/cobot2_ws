@@ -23,6 +23,37 @@ def angle(a, b):
     return np.degrees((r.inv()*s).magnitude())
 
 
+def writing_angle(cfg, pose, normal):
+    """보드 표면과 펜 축 사이 각도(도). 거치대에서 펜이 Base Z로 곧게 서 있다고 가정한다."""
+    pick, now = (Rotation.from_euler('ZYZ', vector(p, 6)[3:], degrees=True)
+                 for p in (cfg['pick'], pose))
+    axis = (now*pick.inv()).apply([0, 0, 1])
+    return float(np.degrees(np.arcsin(np.clip(axis @ normal, -1, 1))))
+
+
+def check_writing_angle(cfg, pose, normal):
+    """contact 기록과 경로 생성 전에 필기 각도를 검사하고 측정 각도(도)를 반환한다."""
+    actual = writing_angle(cfg, pose, normal)
+    target = cfg.get('writing_angle_deg')
+    if target is not None:
+        tolerance = cfg['writing_angle_tolerance_deg']
+        require(abs(actual-target) <= tolerance,
+                f'필기 각도 {actual:.1f}도, 허용 {target:g}±{tolerance:g}도')
+    return actual
+
+
+def board_ready_pose(cfg, board):
+    """페이지 중앙의 추정 보드면 위 50 mm. 파지 자세에서 펜 윗부분을 로봇 쪽(-X)으로 기울인다."""
+    tilt = 90-float(cfg['writing_angle_deg'])
+    pick = Rotation.from_euler('ZYZ', vector(cfg['pick'], 6)[3:], degrees=True)
+    # 보드 법선에 펜을 맞춘 뒤 Base Y축으로 기울인다.
+    cross = np.cross([0, 0, 1], board.normal)
+    size = np.linalg.norm(cross)
+    level = Rotation.from_rotvec(cross/max(size, 1e-12)*np.arctan2(size, board.normal[2]))
+    abc = (Rotation.from_euler('y', -tilt, degrees=True)*level*pick).as_euler('ZYZ', degrees=True)
+    return np.r_[board.point((150, 120), 50), abc]
+
+
 def pickup_top(cfg):
     top = vector(cfg['pick'], 6).copy()
     top[2] += 50.
@@ -54,6 +85,7 @@ def generate(cfg, home, lines, contact=False, preview=False):
     if cfg.get('contact') is not None:
         anchor = vector(cfg['contact'], 6)
         board.calibrate(anchor)
+        check_writing_angle(cfg, anchor, board.normal)
         orientation = anchor[3:]
     else:
         orientation = corners[0, 3:]  # display only

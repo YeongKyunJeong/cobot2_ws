@@ -1,10 +1,16 @@
 tcp: GripperDA_v1
 open_mm: 96.0
-close_mm: 15.0
+close_mm: 13.0
 force_n: 40.0
 held_mm: null
-minimum: null
-maximum: null
+minimum:
+- 355.0
+- -5.0
+- 165.0
+maximum:
+- 665.0
+- 315.0
+- 240.0
 pick:
 - 442.21
 - 301.42
@@ -44,11 +50,41 @@ p3:
 - 176.34
 verified: false
 air_test_passed: false
+joint_speed_deg_s: 50.0
+joint_acc_deg_s2: 50.0
+line_speed_mm_s: 50.0
+line_acc_mm_s2: 100.0
+touch_speed_mm_s: 5.0
 margin_mm: 40.0
+writing_angle_deg: 80.0
+contact_height_tolerance_mm: 15.0
+probe_stiffness:
+- 3000.0
+- 3000.0
+- 3000.0
+- 200.0
+- 200.0
+- 200.0
+probe_force_n: 4.0
+probe_step_mm: 0.5
+writing_angle_tolerance_deg: 3.0
 p2_board_clearance_mm: 120.0
 p2_path_radius_mm: 60.0
 pick_wait_s: 2.0
-contact: null
+contact:
+- 564.2576890746388
+- 76.90384688598793
+- 173.82347100217638
+- 1.3289724588394165
+- 170.3914031982422
+- 1.6506131887435913
+rejected_hover_contact:
+- 565.4506225585938
+- 77.27796936035156
+- 223.8036346435547
+- 1.2940555810928345
+- 170.57252502441406
+- 1.4230823516845703
 rejected_home_contact:
 - 367.36431884765625
 - 6.295028209686279

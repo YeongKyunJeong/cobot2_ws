@@ -51,6 +51,10 @@ config/pen_real.yaml에 오프셋 적용 폭 open_mm, close_mm, 선택 사항인
 held_mm이 null이면 파지 폭 비교를 생략한다. contact 기록 시 측정 폭은 출력만 하며 RG2 파지 신호 검사는 유지한다.
 설정 또는 펜이 바뀌면 두 검증 표시를 false로 되돌리고 재측정한다.
 
+contact의 필기 각도는 보드 표면 기준 80±3도여야 한다. writing_angle_deg와 writing_angle_tolerance_deg로 설정한다.
+거치대의 펜이 수직이라고 가정해 계산하며, 벗어나면 기록과 경로 생성을 거부한다.
+grip_pen과 pick_pen은 닫힌 뒤 RG2 파지 신호가 없으면 실패를 반환한다. 이때 그리퍼를 자동으로 열지 않는다.
+
 ## 경로 검토와 시험
 
 1. `ros2 run assistant_robot pen_real --plan '1'`로 접촉 목표와 순서를 검토한다.
@@ -138,3 +142,27 @@ ros2 service call /pen_server/return_pen std_srvs/srv/Trigger '{}'
 직접 MoveJ로 낮은 파지점에 진입하면 거치대 옆 35 mm에서 여유 높이가 약 8 mm라 상단 경유 후 수직 하강한다.
 실물 check_pick 성공, 테스트 49개 통과. 관절 보간 표본 및 TCP 검사는 팔 전체 충돌이나 작업자 접근을 검출하지 않는다.
 실물 이동은 아직 시험하지 않았다. 전체 판서는 contact, held_mm, minimum, maximum 실측 및 새 이격 시험 필요.
+
+### contact 기록을 포함한 첫 사이클
+
+펜을 잡고 거치대 위 50 mm에 있을 때 board_ready는 추정 보드면 중앙 위 50 mm로 80도 자세를 만들어 이동한다.
+수동으로 천천히 내려 펜촉을 살짝 대고 record contact를 실행한 뒤 board_back으로 보드에서 띄워 거치대 위로 돌아온다.
+두 이동은 P2, TCP 범위, 역기구학 연속성을 표본 검사한다. 팔 전체 충돌은 검사하지 않는다.
+속도는 pen_real.yaml의 joint_speed_deg_s, line_speed_mm_s, touch_speed_mm_s로 설정한다.
+
+touch_contact는 보드 위 20~80 mm에서 순응 제어로 내려가 접촉 힘을 확인하고 contact를 자동 저장한 뒤 시작 높이로 돌아온다.
+probe_force_n(N), probe_step_mm(mm), probe_stiffness로 조정한다. 전체 순서는 `bash scripts/pen_real_cycle.bash 123`으로 실행한다.
+
+## 실물 없이 개발하기
+
+ROS 2 Jazzy, 이 저장소의 빌드 결과와 Docker 이미지 doosanrobot/dsr_emulator:3.0.1이 필요하다. 저장소는 ~/cobot2_ws에 둔다.
+
+- 터미널 1: `bash scripts/pen_virtual.bash start`
+- 터미널 2: `bash scripts/pen_virtual.bash 'x^2 = 9' 'x = 3'`
+
+도메인 197과 가상 시스템인지 확인한 뒤에만 이동한다. 도달한 획은 build/virtual_board.svg에 저장한다.
+그리퍼는 항상 성공하는 모의 동작이다. 파지, 필압, 충돌과 contact는 실물에서만 검증한다.
+
+실물에 돌아오면 펜과 거치대를 확인하고 contact를 다시 측정한 뒤 이격 연습부터 진행한다.
+2026-12-24 18:34에 반납 하강 중 충돌이 감지되어 verified와 air_test_passed를 false로 되돌렸다.
+거치대 위에서 멈췄으면 `ros2 run assistant_robot pen_real --lift_clear`로 곧게 올린다.

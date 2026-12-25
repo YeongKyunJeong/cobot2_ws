@@ -49,7 +49,8 @@ def test_status_bits():
 
 
 @pytest.mark.parametrize('lines', [['123'], ['0123456789'], ['8'], ['x^2 +3x = 42'],
-                                    ['2x + 5 = 15', '2x = 10', 'x = 5'], ['-1']])
+                                    ['2x + 5 = 15', '2x = 10', 'x = 5'], ['-1'],
+                                    ['one-shot', 'cycle', 'script']])
 def test_shorter_route_preserves_edges(lines):
     from collections import Counter
     from assistant_robot.pen_route import optimize, travel
@@ -276,3 +277,204 @@ def test_optional_pen_width_for_board():
     for field in ('contact', 'minimum', 'maximum'):
         with pytest.raises(ValueError, match=field):
             generate({**cfg, field: None}, HOME, ['1'], contact=True)
+
+
+@pytest.mark.parametrize('tilt,ok', [(10, True), (12.9, True), (0, False), (14, False)])
+def test_writing_angle(tilt, ok):
+    from assistant_robot.pen_path import writing_angle
+    cfg = dict(CFG, via=None, writing_angle_deg=80, writing_angle_tolerance_deg=3,
+               contact=[530, 20, 100, 0, 180-tilt, 0])
+    assert writing_angle(cfg, cfg['contact'], [0, 0, 1]) == pytest.approx(90-tilt)
+    if ok:
+        assert generate(cfg, HOME, ['1'], contact=True)
+    else:
+        with pytest.raises(ValueError, match='필기 각도'):
+            generate(cfg, HOME, ['1'], contact=True)
+
+
+@pytest.mark.parametrize('stage', ['pick_pen', 'grip_pen'])
+def test_grip_without_signal_fails(stage, monkeypatch):
+    from assistant_robot.pen_real import stage_steps
+    monkeypatch.setattr('assistant_robot.pen_real.time.sleep', lambda _: None)
+    arm, hand = Mock(), Mock()
+
+    def verify(held, initial=False):
+        if held:
+            raise ValueError('grip signal')
+    hand.verify.side_effect = verify
+    with pytest.raises(ValueError, match='grip signal'):
+        execute(arm, hand, CFG, HOME, stage_steps(stage, CFG, HOME), stage=stage, joints=[0]*6)
+    assert False not in [c.args[0] for c in hand.command.call_args_list[-1:]]
+
+
+def test_configured_speeds_and_slow_touch():
+    from assistant_robot.pen_real import Arm
+    import numpy as np
+    cfg = dict(CFG, joint_speed_deg_s=50, joint_acc_deg_s2=50, line_speed_mm_s=50,
+               line_acc_mm_s2=100, touch_speed_mm_s=5)
+    arm = Arm(Mock(), cfg)
+    arm.motion, arm.check_pose, arm.check_joints = Mock(), Mock(), Mock()
+    arm.line(np.zeros(6), False)
+    assert arm.motion.call_args.kwargs['vel'] == [50., 30.]
+    arm.line(np.zeros(6), True)
+    assert arm.motion.call_args.kwargs['vel'] == [5., 5.]
+    arm.joint(np.zeros(6), np.zeros(6))
+    assert arm.motion.call_args.kwargs['vel'] == 50.
+
+
+def test_only_board_descent_is_slow():
+    from assistant_robot.pen_real import board_only
+    steps = board_only(generate(CFG, HOME, ['123'], True))
+    arm = Mock()
+    execute(arm, Mock(), CFG, HOME, steps, stage='board', joints=[0]*6)
+    for i, c in enumerate(arm.line.call_args_list):
+        assert c.args[1] == (steps[i][0] == 'stroke' and steps[i-1][0] == 'clear')
+
+
+def test_release_at_pick_while_holding(monkeypatch):
+    from assistant_robot.pen_real import recover
+    monkeypatch.setattr('assistant_robot.pen_real.time.sleep', lambda _: None)
+    g = RG2.__new__(RG2)
+    g.cfg, g.node, g.client = dict(CFG), Mock(), Mock()
+    g.node.count_services.return_value = 0
+    g.client.write_registers.return_value.isError.return_value = False
+    state = [(0, 1, 15.1)]
+    g.read = lambda: state[0]
+
+    def write(**_):
+        state[0] = (0, 0, float(CFG['open_mm']))
+        return Mock(isError=lambda: False)
+    g.client.write_registers.side_effect = write
+    arm = Mock()
+    recover('release_at_pick', arm, g, CFG, HOME, [0]*6)
+    g.client.write_registers.assert_called_once()
+    arm.check_pose.assert_called_once()
+    arm.line.assert_not_called()
+    state[0] = (1, 1, 15.1)
+    with pytest.raises(ValueError, match='busy'):
+        recover('release_at_pick', arm, g, CFG, HOME, [0]*6)
+    g.client.write_registers.assert_called_once()
+
+
+def test_board_ready_and_back(monkeypatch):
+    import numpy as np
+    from assistant_robot.pen_path import pickup_top, writing_angle
+    from assistant_robot.pen_real import board_move, board_route
+    cfg = dict(CFG, writing_angle_deg=80, writing_angle_tolerance_deg=3)
+    home = dict(HOME, solution_space=2)
+    arm, hand = Mock(), Mock()
+    arm.call.return_value.conv_posj = [30, 20, 60, 0, 90, 0]
+    top = pickup_top(cfg)
+    board_move('board_ready', arm, hand, cfg, home, [0]*6, top)
+    ready = arm.line.call_args.args[0]
+    board, _ = board_route('board_ready', cfg, top)
+    assert ready[2] == pytest.approx(150)
+    assert writing_angle(cfg, ready, board.normal) == pytest.approx(80)
+    arm.line.reset_mock()
+    touch = np.r_[ready[:2], 100, ready[3:]]
+    board_move('board_back', arm, hand, cfg, home, [0]*6, touch)
+    first, last = [c.args[0] for c in arm.line.call_args_list]
+    assert np.allclose(first-touch, [0, 0, 50, 0, 0, 0]) and np.allclose(last, top)
+    hand.command.assert_not_called()
+    arm.line.reset_mock()
+    with pytest.raises(ValueError, match='not over'):
+        board_move('board_back', arm, hand, cfg, home, [0]*6, top)
+    hand.verify.side_effect = ValueError('no pen')
+    with pytest.raises(ValueError, match='no pen'):
+        board_move('board_ready', arm, hand, cfg, home, [0]*6, top)
+    arm.line.assert_not_called()
+
+
+def test_contact_rejects_hover(monkeypatch):
+    import numpy as np
+    from assistant_robot.pen_real import contact_width
+    monkeypatch.setattr('assistant_robot.pen_real.time.sleep', lambda _: None)
+    hand = Mock()
+    hand.read.return_value = (0, 1, 15.)
+    with pytest.raises(ValueError, match='떨어짐'):
+        contact_width(CFG, np.array([530, 20, 150, 0, 180, 0.]), hand)
+    assert contact_width(CFG, np.array([530, 20, 104, 0, 180, 0.]), hand) == 15.
+
+
+@pytest.mark.parametrize('surface,drift,ok', [(3, 0, True), (-4, 0, True), (12.3, 0, True),
+                                               (-30, 0, False), (-30, 5, False)])
+def test_probe_contact_with_spring_board(surface, drift, ok, monkeypatch):
+    """강성 3 N/mm인 가상 보드. drift는 접촉 없이 생긴 일정한 힘 오차다."""
+    import numpy as np
+    from types import SimpleNamespace as N
+    from assistant_robot.pen_real import probe_contact
+    monkeypatch.setattr('assistant_robot.pen_real.time.sleep', lambda _: None)
+    cfg = dict(CFG, writing_angle_deg=80, writing_angle_tolerance_deg=3, probe_force_n=4,
+               probe_step_mm=.5, probe_stiffness=[3000]*3+[200]*3)
+    start = np.array([530, 20, 150, 0, 170, 0.])
+    z, calls = [150.], []
+
+    def call(name, kind, **kw):
+        calls.append(name)
+        if name.endswith('ikin'):
+            return N(conv_posj=[0, 20, 60, 0, 90, 0])
+        depth = max(0., 100+surface-z[0])
+        return N(tool_force=[0, 0, 3*depth+1+(drift if z[0] < 140 else 0), 0, 0, 0])
+    arm, hand = Mock(), Mock()
+    arm.call.side_effect = call
+    arm.motion.side_effect = lambda *a, pos, **k: (calls.append('move'), z.__setitem__(0, pos[2]))
+    arm.pose.side_effect = lambda: np.r_[start[:2], max(z[0], 100+surface), start[3:]]
+    if ok:
+        found = probe_contact(arm, hand, cfg, dict(HOME, solution_space=2), start)
+        assert found[2] == pytest.approx(100+surface) and np.allclose(found[3:], start[3:])
+        lowest = min(c.kwargs['pos'][2] for c in arm.motion.call_args_list)
+        assert 100+surface-lowest <= 2.5
+    else:
+        with pytest.raises(ValueError, match='접촉'):
+            probe_contact(arm, hand, cfg, dict(HOME, solution_space=2), start)
+        assert min(c.kwargs['pos'][2] for c in arm.motion.call_args_list) >= 92
+    assert z[0] == 150 and calls[-2:] == ['move', 'force/release_compliance_ctrl']
+
+
+def test_probe_accepts_force_that_stops_rising_but_rejects_slip(monkeypatch):
+    """실물 로그처럼 힘이 더 커지지 않는 접촉은 받고, 두 높이가 다르면 거부한다."""
+    import numpy as np
+    from types import SimpleNamespace as N
+    from assistant_robot.pen_real import probe_contact
+    monkeypatch.setattr('assistant_robot.pen_real.time.sleep', lambda _: None)
+    cfg = dict(CFG, writing_angle_deg=80, writing_angle_tolerance_deg=3, probe_force_n=4,
+               probe_step_mm=.5, probe_stiffness=[3000]*3+[200]*3)
+    start = np.array([530, 20, 150, 0, 170, 0.])
+    for slip in (0, 3):
+        z, surface = [150.], [100.]
+
+        def move(*a, pos, **k):
+            if pos[2] > z[0] and z[0] < 110:
+                surface[0] = 100.-slip
+            z[0] = pos[2]
+
+        def call(name, kind, **kw):
+            if name.endswith('ikin'):
+                return N(conv_posj=[0, 20, 60, 0, 90, 0])
+            return N(tool_force=[0, 0, 6.3 if z[0] < surface[0]-1 else 0, 0, 0, 0])
+        arm = Mock()
+        arm.call.side_effect, arm.motion.side_effect = call, move
+        arm.pose.side_effect = lambda: np.r_[start[:2], max(z[0], surface[0]), start[3:]]
+        if slip:
+            with pytest.raises(ValueError, match='높이가 다름'):
+                probe_contact(arm, Mock(), cfg, dict(HOME, solution_space=2), start)
+        else:
+            assert probe_contact(arm, Mock(), cfg, dict(HOME, solution_space=2), start)[2] == pytest.approx(100)
+        assert z[0] == 150
+
+
+def test_lift_clear_only_above_holder():
+    import numpy as np
+    from assistant_robot.pen_path import pickup_top
+    from assistant_robot.pen_real import lift_clear
+    arm, hand = Mock(), Mock()
+    middle = np.array(CFG['pick'], dtype=float)
+    middle[2] += 25
+    lift_clear(arm, hand, CFG, [0]*6, middle)
+    assert np.allclose(arm.line.call_args.args[0], pickup_top(CFG))
+    hand.command.assert_not_called()
+    arm.line.reset_mock()
+    for shift in ([10, 0, 0, 0, 0, 0], [0, 0, 60, 0, 0, 0], [0, 0, 0, 0, 5, 0]):
+        with pytest.raises(ValueError, match='거치대'):
+            lift_clear(arm, hand, CFG, [0]*6, middle+shift)
+    arm.line.assert_not_called()

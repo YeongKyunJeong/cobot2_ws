@@ -4,6 +4,8 @@ from pathlib import Path
 
 from .stroke_font import FONT
 
+SUPERSCRIPT = {'²': '2', '³': '3'}
+
 
 def glyphs(lines):
     if not lines or any(not s.strip() for s in lines):
@@ -12,18 +14,20 @@ def glyphs(lines):
     for row, line in enumerate(lines):
         y = 15 + 40*row
         x = 15
-        line = line.replace('^2', '²')
-        baseline = y + (6 if '²' in line else 0)
+        line = line.replace('^2', '²').replace('^3', '³')
+        baseline = y + (6 if set(line) & set(SUPERSCRIPT) else 0)
         for index, ch in enumerate(line):
-            if ch == '²':
-                if not index or line[index-1] not in '0123456789x':
+            if ch in SUPERSCRIPT:
+                # 숫자나 문자 바로 뒤에만 거듭제곱을 쓴다.
+                if not index or not (line[index-1].isascii() and line[index-1].isalnum()):
                     raise ValueError('UNSUPPORTED_GLYPH')
-                glyph, size, top, advance = '2', 6, y, 12
+                glyph, size, top, advance = SUPERSCRIPT[ch], 6, y, 12
             elif ch in FONT:
                 glyph, size, top, advance = ch, 12, baseline, 6 if ch == ' ' else 18
             else:
                 raise ValueError('UNSUPPORTED_GLYPH')
-            if x + size > 285 or top + 2*size > 225:
+            depth = max([2, *(j for stroke in FONT[glyph] for _, j in stroke)])
+            if x + size > 285 or top + depth*size > 225:
                 raise ValueError('OUT_OF_BOARD')
             if FONT[glyph]:
                 groups.append([[(x+size*i, top+size*j) for i, j in stroke]
