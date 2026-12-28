@@ -30,7 +30,7 @@ ros2 action send_goal /assistant/ai/solve assistant_interfaces/action/SolveProbl
 
 ## 호출어 "선생님" 녹음
 
-기존 한국어 모델(Vosk)이 "선생님"을 알아듣는지 시험할 음성을 녹음합니다. ROS 없이 실행하며, 회차는 `1`부터 씁니다.
+한국어를 지원하는 모델(Whisper)이 "선생님"을 알아듣는지 시험할 음성을 녹음합니다. ROS 없이 실행하며, 회차는 `1`부터 씁니다.
 
 ```bash
 cd ~/cobot2_ws
@@ -41,25 +41,26 @@ python3 src/assistant_ai/wakeword/record.py noise 1      # "선생님"을 뺀 �
 
 Enter로 2초를 녹음하고 `d`로 방금 녹음한 파일을 지우며 `q`로 끝냅니다. 파일은 Git에서 제외한 `wakeword_data/`에 저장됩니다. 마이크와 경고 기준은 [wakeword.yaml](wakeword/wakeword.yaml)에서 바꿉니다.
 
-### Vosk 설치 (시험 중)
-
-```bash
-cd ~/cobot2_ws
-python3 -m pip install --target .venv-voice --no-deps vosk srt
-touch .venv-voice/COLCON_IGNORE
-mkdir -p ~/.cache/vosk && cd ~/.cache/vosk
-curl -LO https://alphacephei.com/vosk/models/vosk-model-small-ko-0.22.zip
-unzip vosk-model-small-ko-0.22.zip
-```
-
-사용할 때는 `PYTHONPATH=.venv-voice`를 지정합니다. 이 모델에는 `[unk]`가 없어 인식 단어를 "선생님" 하나로 제한하면 다른 말도 "선생님"으로 잘못 인식할 수 있습니다.
 내장 마이크는 증폭이 최대이면 소리가 깨집니다. `wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 0.46`으로 낮춘 상태에서 시험합니다.
 
-설치 후 마이크에 말하며 바로 확인합니다. 음성은 저장하거나 전송하지 않습니다.
+### Whisper 설치와 실시간 시험
+
+NVIDIA GPU가 필요합니다. 라이브러리 약 2 GB는 `.venv-voice/`에 설치하고, 모델은 처음 한 번만 내려받습니다.
 
 ```bash
 cd ~/cobot2_ws
+python3 -m pip install --target .venv-voice --no-deps faster-whisper 'ctranslate2<5' 'tokenizers<1' huggingface_hub hf-xet av nvidia-cublas-cu12 nvidia-cudnn-cu12
+touch .venv-voice/COLCON_IGNORE
+PYTHONPATH=.venv-voice python3 -c "from faster_whisper import download_model; download_model('large-v3-turbo')"
 python3 src/assistant_ai/wakeword/live_test.py
 ```
 
-`자유`는 모든 말을 받아쓰는 방식, `제한`은 [wakeword.yaml](wakeword/wakeword.yaml)에 적은 단어 중에서만 고르는 방식입니다.
+`★`는 "선생님"만 말해 깨어난 경우, `☆`는 문장 속에 "선생님"이 들어 있어 깨어나지 않은 경우입니다. 음성은 저장하거나 외부로 보내지 않습니다.
+
+| 2026-12-28 비교 (노트북 마이크, 한 명) | "선생님" 9개 인식 | 다른 말 9개 중 오인식 |
+| --- | --- | --- |
+| Vosk 소형, 단어 제한 | 5 | 3 |
+| Whisper small + 힌트 | 7 | 1 |
+| Whisper large-v3-turbo + 힌트 | 9 | 1 ("샌님") |
+
+표본이 적고 같은 녹음으로 설정을 골랐으므로 최종 인식률이 아닙니다.
