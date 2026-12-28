@@ -15,7 +15,7 @@ M0609 브링업 1개만 도메인 50에 둔다. RG2는 이 노드가 192.168.1.1
 cd ~/cobot2_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
-export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export PYTHONPATH="$PWD/.venv-rg2:$PYTHONPATH"
 ros2 run assistant_robot pen_real --check
 ```
@@ -174,8 +174,11 @@ pen_tip_clock은 위에서 본 펜촉 방향이다. 페이지 위쪽이 12시, �
 
 pen_real.yaml의 font로 고른다. math는 곡선 손글씨체, block은 기존 직선 글씨체다.
 font_size는 페이지(300 x 240) 기준 숫자 높이이며, 넘치면 font_min_size까지 줄이고 그래도 넘치면 거부한다.
-영문 대소문자, 숫자, + - = × ÷ ± ≠ < > ≤ ≥ ( ) [ ] / . , : ! ? ° π θ → ∴ 와 다음 LaTeX 표기를 쓴다.
+영문 대소문자, 숫자, 그리스 문자, 기본 연산과 부등호, 화살표, 도형(∠ △ ⊥ ∥ ∽), 집합(∈ ∪ ∩ ⊂ ∅) 기호와 다음 LaTeX 표기를 쓴다.
 `\frac{a}{b}`, `\sqrt{x}`, `x^{10}`, `a_{1}`, `\times`, `\pm`, `\leq`, `\sin` 등. 한글은 지원하지 않는다.
+`\int_0^1`, `\sum_{k=1}^{n}`, `\lim_{x \to \infty}`, `f'(x)`, `\sqrt[3]{x}`, `\vec{a}`, `\overline{AB}`, `\binom{n}{r}`, `{}_{n}C_{r}`, `\{ \}`, `\left( \right)`,
+`\begin{cases} x+y=3 \\ 2x-y=0 \end{cases}`(연립방정식), `pmatrix` `bmatrix` `vmatrix`(행렬), `aligned`(등호 맞춤)도 쓴다.
+모르는 기호는 움직이기 전에 UNSUPPORTED_GLYPH로 거부한다.
 두 글자 이상의 지수는 중괄호가 필요하다. `x^10`은 x¹ 뒤에 0을 쓴다.
 
 - 미리보기(로봇 불필요): `ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o build/preview.svg`

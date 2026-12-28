@@ -18,6 +18,37 @@ bash scripts/pen_write.bash 'x^2 - 5x + 6 = 0' 'x = 2, 3'       # 묻지 않고 
 미리보기 · 로봇 불필요
 ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o build/preview.svg
 
+### 14:43~14:50 거치대 위치 다시 맞추고 HOME 복귀
+
+- 로봇을 기존 pick 좌표로 내린 뒤 거치대를 맞췄다. release_at_pick, retract_empty, home_empty 모두 정상. pick 좌표는 그대로다.
+- 맞춘 거치대에서 집기와 반납은 아직 시험하지 않았다. contact와 surface가 비어 있어 처음 한 번은 측정이 필요하다.
+- 측정은 한 번만 한다. 저장된 뒤에는 pen_real_cycle.bash가 건너뛰고, pen_write.bash는 재지 않는다. 마카, 거치대, 보드를 바꾸면 다시 잰다.
+
+### CycloneDDS로 변경 (실물 드라이버 상태 읽기와 복귀 동작 확인)
+
+- pen_env.bash, ~/.bashrc, PEN_REAL.md의 RMW_IMPLEMENTATION을 rmw_cyclonedds_cpp로 바꿨다. sudo apt install ros-jazzy-rmw-cyclonedds-cpp 필요.
+- 단위 테스트 135개와 이 컴퓨터 안의 서비스 호출은 통과했다. 팀원 모두 같은 설정이어야 한다.
+
+### 14:25 마카를 비뚤게 잡아 중단, 거치대 위치 다시 맞추기
+
+- 집는 위치에서 폭 24.5 mm로 잡혀 들기 전에 멈췄다(정상은 14.9). 측정과 4줄 쓰기는 하지 않았다.
+- 거치대가 손상되어 위치를 다시 맞춘다. 로봇의 pick 좌표는 그대로 두고 거치대를 로봇에 맞춘다.
+
+### 4줄 시험 준비
+
+- 정지 뒤 마카를 손으로 뺐으므로 contact와 surface를 비웠다. 다시 측정하고 쓴다. 반납 때 걸린 원인은 아직 모른다.
+
+### 수식 기호 추가 (미리보기와 테스트만, 실물 시험 전)
+
+- 미적분, 수열, 그리스 문자, 도형, 벡터, 집합, 연립방정식, 행렬, 조합, % ≈ ∵ ⇒ 등을 추가했다. 한글은 쓰지 않기로 했다.
+- \sqrt[3]{x}와 \leftrightarrow를 엉뚱하게 쓰던 오류를 고쳤다. 단독 \circ는 이제 합성함수 기호이고, 각도는 ^\circ로 쓴다.
+
+### 13:59 반납 하강 중 충돌 감지로 정지 (복구 전)
+
+- 거치대 위 50 mm에서 약 17 mm 내려간 z 202.74에서 알람 7060, SAFE_STOP. 놓는 높이까지 약 32 mm 남았다. 원인 미확인.
+- 이어서 실행한 release_at_pick, retract_empty, home_empty, place_pen은 모두 not standby로 거부돼 움직이지 않았다.
+- 복구 순서: 눈으로 확인 → SAFE_STOP 해제 → lift_clear → 마카를 손으로 받치고 release_by_hand → home_empty.
+
 ### 12:50~12:56 왼손잡이 자세(1시 반) 첫 실물 쓰기, 반납 전
 
 - 폭 14.9 mm로 잡고 측정부터 쓰기까지 오류 없이 완료했다. 보드 위 약 86초. 근의 공식.
@@ -337,7 +368,7 @@ ros2 service call /assistant/pen assistant_interfaces/srv/PenCommand "{command: 
 cd ~/cobot2_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
-export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export PYTHONPATH="$PWD/.venv-rg2:$PYTHONPATH"
 ```
 

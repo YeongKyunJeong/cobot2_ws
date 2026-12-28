@@ -30,7 +30,9 @@ def test_long_text_shrinks_then_fails():
         write_math(['5'*40])
 
 
-@pytest.mark.parametrize('text', ['^2', 'x^', 'x^2^3', r'\frac{1}', '{x', 'x}', r'\unknown x', '가', '{}'])
+@pytest.mark.parametrize('text', ['^2', 'x^', 'x^2^3', r'\frac{1}', '{x', 'x}', r'\unknown x', '가', '{}', '=^2', '1 & 2',
+                                  r'\sqrt[3{x}', r'\left(x', r'x \right)', r'\begin{cases} x', r'a \\ b',
+                                  r'\begin{matrix} \end{matrix}', r'\begin{cases} x \end{matrix}'])
 def test_bad_expression(text):
     with pytest.raises(ValueError):
         write_math([text])
@@ -38,6 +40,45 @@ def test_bad_expression(text):
 
 def test_equivalent_input():
     assert write_math(['x²']) == write_math(['x^2']) == write_math(['x^{2}'])
+
+
+FORMULAS = [
+    r'\int_0^1 x^2 \, dx = \frac{1}{3}', r'\sum_{k=1}^{n} k = \frac{n(n+1)}{2}', r'\lim_{x \to \infty} \frac{1}{x} = 0',
+    "f'(x) = 3x^2", r'\alpha + \beta = \Delta', r'\triangle ABC \backsim \triangle DEF', r'\vec{a} \perp \overline{AB}',
+    r'A \cap B \subset \{x \mid x \in A\}', r'\begin{cases} x+y=3 \\ 2x-y=0 \end{cases}',
+    r'\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}', r'\binom{n}{r} = {}_{n}C_{r} = _nC_r',
+    r'\left[ \frac{x^3}{3} \right]_0^1', r'\begin{aligned} 2x+1 &= 5 \\ x &= 2 \end{aligned}', r'50\% \approx \sec x']
+
+
+@pytest.mark.parametrize('text', FORMULAS)
+def test_formulas_can_be_sent_to_robot(text):
+    p = points([text])
+    assert p.min() >= 0 and p[:, 0].max() <= 285 and p[:, 1].max() <= 240
+    steps = generate(MATH, HOME, [text])
+    assert all(len(q) < 100 for name, q in steps if name == 'curve')
+
+
+def test_root_index_and_arrow_are_not_letters():
+    # 3이 루트 안이 아니라 왼쪽 위에 있어야 한다.
+    root, body, index = write_math([r'\sqrt[3]{1}'])
+    xy = lambda stroke: np.array([p for s in stroke for p in s])
+    assert xy(index)[:, 0].max() < xy(body)[:, 0].min()
+    assert xy(index)[:, 1].max() < xy(root)[:, 1].max()
+    assert write_math([r'x \leftrightarrow y']) == write_math(['x ↔ y'])
+
+
+def test_layout_positions():
+    def box(stroke):
+        p = np.array([p for s in stroke for p in s])
+        return p.min(axis=0), p.max(axis=0)
+    total, low, high = (box(s) for s in write_math([r'\sum_{1}^{1}']))
+    assert low[0][1] > total[1][1] or high[0][1] > total[1][1]
+    assert min(low[1][1], high[1][1]) < total[0][1]
+    # 행렬 괄호는 안의 숫자를 모두 감싼다.
+    strokes = [box(s) for s in write_math([r'\begin{pmatrix} 1 \\ 1 \end{pmatrix}'])]
+    left, right, digits = strokes[0], strokes[-1], strokes[1:-1]
+    assert all(left[0][1] < d[0][1] and d[1][1] < left[1][1] for d in digits)
+    assert all(left[1][0] < d[0][0] and d[1][0] < right[0][0] for d in digits)
 
 
 def test_curves_stay_on_plane():
