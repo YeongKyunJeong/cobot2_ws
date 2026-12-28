@@ -1,0 +1,20 @@
+# 관측 이동·이송·판서·후퇴 중 한 동작 실행. /assistant/robot/execute에서 사용한다.
+string task_id
+string step_id
+string operation
+string zone_id
+string destination_id
+string observation_id
+string object_id
+string class_id
+geometry_msgs/PoseStamped grasp_pose
+string[] board_lines
+---
+string held_object_id
+string gripper_state
+bool motion_stopped
+string code
+string detail
+---
+string stage
+string object_id

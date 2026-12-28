@@ -1,0 +1,8 @@
+# 현재 질문의 선택지 응답. /assistant/task/answer에서 사용한다.
+string task_id
+string prompt_id
+string choice_id
+---
+bool accepted
+string code
+string detail
