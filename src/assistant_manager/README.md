@@ -1,0 +1,84 @@
+# assistant_manager
+
+요청 접수, 확인 질문, 취소와 작업 상태 발행을 맡는 `/assistant/task_manager` 노드입니다. HMI와 음성 노드가 같은 서비스를 사용합니다. **현재는 모의 결과로만 작업을 진행하며** 로봇, 카메라, AI, API를 사용하지 않습니다.
+
+## 실행
+
+```bash
+cd ~/Project/Cobot2/cobot2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install --packages-up-to assistant_manager
+source install/setup.bash
+# 실제 로봇이 쓰는 도메인(50)과 분리한다. 시험하는 모든 터미널에 같은 값을 적용한다.
+export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+ros2 launch assistant_manager manager.launch.py mock:=true
+```
+
+`mock`의 기본값은 `false`입니다. 이때는 요청을 접수한 뒤 `FAILED`, `NOT_IMPLEMENTED`로 끝냅니다. [fake_task_manager.py](../assistant_ai/test/fake_task_manager.py)와 이름이 겹치므로 함께 실행하지 않습니다.
+
+## 요청해 보기
+
+```bash
+# 터미널 2 · 상태 관찰
+ros2 topic echo /assistant/task/state assistant_interfaces/msg/TaskState \
+  --qos-reliability reliable --qos-durability transient_local --qos-depth 1
+
+# 터미널 3 · 요청. 응답의 task_id와 터미널 2의 prompt_id를 다음 명령에 넣는다.
+ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
+  "{request_id: 'demo-01', source: 'TEXT', text: '3번 문제 풀이를 써 줘'}"
+ros2 service call /assistant/task/answer assistant_interfaces/srv/AnswerPrompt \
+  "{task_id: '작업 ID', prompt_id: '질문 ID', choice_id: 'confirm'}"
+ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{task_id: '작업 ID'}"
+```
+
+새 작업을 시작할 때는 `request_id`를 바꿉니다. 모의 결과는 [manager.yaml](config/manager.yaml)의 `mock`에 있고 요청문이 정확히 같아야 합니다. 항목이 빠지거나 자료형이 다르면 노드가 시작하지 않고 잘못된 위치를 모두 알려 줍니다.
+
+| 요청문 | 예상 결과 |
+| --- | --- |
+| 3번 문제 풀이를 써 줘 | `INTERPRETING → OBSERVING → WAITING_USER`. `confirm`이면 `SOLVING → EXECUTING → PREVIEWED`, `retry`이면 다시 관측하고 새로 질문 |
+| 이 문제 풀어 줘 | 2·3·4번 중에서 고른 뒤 번호와 식을 다시 확인 |
+| 4번 문제 풀이를 써 줘 | 확인 후 `FAILED`, `CHECK_FAILED`. 답과 판서 줄은 비움 |
+| 수학 공부 준비해 줘 · 다 풀었어요 · 3번 힌트 주세요 · 공부 끝났어. 정리해 줘 | `FAILED`, `NOT_IMPLEMENTED` |
+
+모의 실행 중에는 `detail`이 `모의 실행`으로 시작합니다. `PREVIEWED`는 실제 판서 성공이 아닙니다.
+
+## 화면·음성 담당이 알아 둘 규칙
+
+- `stage`는 `INTERPRET`, `READ_PAGE`, `SELECT_INTENT`, `SELECT_PROBLEM`, `CONFIRM_PROBLEM`, `SOLVE`, `WRITE`입니다. 끝난 작업에는 마지막 단계가 남아 어디서 끝났는지 알 수 있습니다.
+- 접수한 요청을 같은 내용으로 다시 보내면 처음 결과를 반환합니다. 거절한 요청은 기록하지 않으므로 `BUSY`가 풀린 뒤 같은 `request_id`로 다시 보낼 수 있습니다.
+- `retry`는 같은 문항 번호로 다시 관측합니다. 번호 자체가 틀렸다면 취소하고 새로 요청합니다.
+- `BLOCKED`는 취소로 풀리지 않으며 `BUSY`를 반환합니다. 해제 절차가 정해질 때까지는 현장 확인 후 노드를 다시 시작해야 합니다.
+- 요청 기록과 세션은 메모리에만 있습니다. **노드를 다시 시작하면 사라지고**, 이전 요청을 재전송하면 새 작업이 됩니다.
+
+**통신 설계에 없어 추가를 제안하는 코드**
+
+| 코드 | 의미 |
+| --- | --- |
+| `INVALID_REQUEST` | `request_id`나 요청문이 비어 있음 |
+| `ALREADY_FINISHED` | 이미 끝난 작업을 취소하려 함 |
+| `MODE_MISMATCH` | 미리보기에서 `PREVIEW_ONLY`가 아닌 성공 결과가 옴. `BLOCKED`로 보류 |
+| `NOT_IMPLEMENTED` | 연결되지 않은 기능. AI 풀이 모듈이 이미 사용 중 |
+
+설계에 있는 `NOT_FOUND`는 없는 작업의 취소, 이해하지 못한 요청에도 사용합니다.
+
+## 코드와 시험
+
+| 파일 | 역할 |
+| --- | --- |
+| [manager_node.py](assistant_manager/manager_node.py) | 서비스, 상태 토픽, 타이머 |
+| [task_logic.py](assistant_manager/task_logic.py) | 접수·질문·취소와 단계 전환 규칙 |
+| [worker.py](assistant_manager/worker.py) | 하위 단계 결과 형식과 모의 실행기 |
+| [question.py](assistant_manager/question.py) | 질문 문장과 선택지 문구 |
+
+```bash
+colcon test --packages-select assistant_manager --event-handlers console_direct+
+colcon test-result --test-result-base build/assistant_manager --verbose
+```
+
+통신 시험은 실제 로봇과 섞이지 않도록 이 PC 전용의 별도 도메인을 사용합니다.
+
+## 다음 단계에서 연결할 곳
+
+`MockWorker`처럼 `label`, `start(step_id, kind, state, finish)`, `cancel(step_id)`를 가진 실행기를 만들어 `manager_node.py`에서 선택합니다. `kind`는 `interpret`, `observe`, `solve`, `write`이고 각각 `ai/interpret`, `robot/execute(VIEW)` 뒤 `ai/observe`, `ai/solve`, `robot/execute(WRITE)`에 대응합니다. 액션이 끝나면 `finish(step_id, Outcome)`을 부릅니다. 로봇이 멈춘 것을 확인하지 못했으면 `stopped=False`로 전달합니다.
+
+미구현 범위는 실제 액션 연결, 준비·채점·힌트·정리, 음성 안내, 실기 판서와 지우기, 학생 전환, 재시작 후 복구입니다.

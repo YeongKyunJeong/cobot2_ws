@@ -1,0 +1,46 @@
+# 작업 관리자 설정. 토픽·서비스 이름은 /assistant 네임스페이스 기준 상대 이름이다.
+# 모의 실행 여부(use_mock)는 launch 인자 mock으로 정한다.
+/**:
+  ros__parameters:
+    submit_service: task/submit
+    answer_service: task/answer
+    cancel_service: task/cancel
+    state_topic: task/state
+    state_period_seconds: 1.0   # 같은 상태를 다시 발행하는 간격(초). 요청 만료 시간이 아니다
+
+    # 아래는 mock:=true에서만 읽는 시험 입력이다.
+    mock:
+      step_seconds: 0.5         # 모의 단계 하나가 끝나거나 멈출 때까지 걸리는 시간(초)
+      page: "12"                # 모의로 읽은 교재 쪽수
+      # 모의로 읽은 페이지의 문항. check_state가 PASSED가 아니면 검산 실패를 재현한다.
+      problems:
+        q2:
+          number: "2"
+          text: "x-4=3"
+          explanation: "양변에 4를 더하면 x=7이다."
+          answer: "x=7"
+          board_lines: ["x-4=3", "x=3+4", "x=7"]
+          check_state: PASSED
+        q3:
+          number: "3"
+          text: "2x+3=11"
+          explanation: "양변에서 3을 빼면 2x=8이다. 양변을 2로 나누면 x=4이다."
+          answer: "x=4"
+          board_lines: ["2x+3=11", "2x=8", "x=4"]
+          check_state: PASSED
+        q4:
+          number: "4"
+          text: "5x-1=9"
+          explanation: "검산 실패 시험용 풀이다."
+          answer: "x=3"
+          board_lines: ["5x-1=9", "x=3"]
+          check_state: FAILED
+      # 요청문과 그 해석 결과. 요청문이 정확히 같을 때만 사용한다. number는 생략할 수 있다.
+      requests:
+        solve: {text: "3번 문제 풀이를 써 줘", intent: SOLVE, number: "3"}
+        solve_unclear: {text: "이 문제 풀어 줘", intent: SOLVE}
+        solve_check_failed: {text: "4번 문제 풀이를 써 줘", intent: SOLVE, number: "4"}
+        prepare: {text: "수학 공부 준비해 줘", intent: PREPARE}
+        grade: {text: "다 풀었어요", intent: GRADE}
+        hint: {text: "3번 힌트 주세요", intent: HINT, number: "3"}
+        cleanup: {text: "공부 끝났어. 정리해 줘", intent: CLEANUP}

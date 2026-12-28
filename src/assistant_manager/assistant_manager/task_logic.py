@@ -1,0 +1,234 @@
+"""작업 하나의 접수부터 종료까지 상태 전환 규칙을 정한다.
+
+입력은 요청·답변·취소와 하위 단계 결과이고, 출력은 접수 결과와 TaskState다.
+메시지 형식만 쓰고 ROS 통신, 타이머, 장비는 사용하지 않는다. 한 스레드에서만 호출한다.
+"""
+import uuid
+
+from assistant_interfaces.msg import Choice, TaskState
+
+from .question import confirm_question, problem_labels
+
+FINISHED = ('SUCCEEDED', 'PREVIEWED', 'CANCELED', 'FAILED')
+# 하위 단계별 (phase, stage)
+STEPS = {'interpret': ('INTERPRETING', 'INTERPRET'), 'observe': ('OBSERVING', 'READ_PAGE'),
+         'solve': ('SOLVING', 'SOLVE'), 'write': ('EXECUTING', 'WRITE')}
+
+
+def new_id():
+    """재시작해도 겹치지 않는 새 식별자를 반환한다."""
+    return str(uuid.uuid4())
+
+
+class TaskLogic:
+    """작업 관리자의 판단을 맡는 객체. 현재 상태는 state에 있고 바뀔 때마다 on_change를 부른다."""
+
+    def __init__(self, worker, on_change):
+        """worker는 하위 단계 실행기, on_change는 상태 발행 함수다. IDLE 상태로 시작한다."""
+        self.worker, self.on_change = worker, on_change
+        self.state = TaskState(phase='IDLE', code='OK', detail=worker.label)
+        self.session_id = ''
+        self.requests = {}  # 접수한 요청. request_id: (source, text, task_id)
+        self.running = None  # 진행 중인 하위 단계의 step_id
+        self.on_answer = None  # 현재 질문의 답을 받을 함수
+        self.intents = {'PREPARE': self.start_prepare, 'GRADE': self.start_grade,
+                        'HINT': self.start_hint, 'SOLVE': self.start_solve,
+                        'CLEANUP': self.start_cleanup}
+
+    # 서비스 요청 ------------------------------------------------------------
+
+    def submit(self, request_id, source, text):
+        """task/submit에서 호출한다. (접수 여부, 작업 ID, 코드, 설명)을 반환한다.
+
+        접수한 요청의 재전송은 처음 결과를 돌려준다. 거절한 요청은 기록하지 않아 같은 ID로 다시 낼 수 있다.
+        """
+        if not request_id.strip() or not text.strip():
+            return False, '', 'INVALID_REQUEST', 'request_id와 요청문이 필요합니다.'
+        if request_id in self.requests:
+            *content, task_id = self.requests[request_id]
+            if content != [source, text]:
+                return False, '', 'ID_CONFLICT', '같은 request_id로 다른 요청을 보냈습니다.'
+            return True, task_id, 'OK', ''
+        if self.state.phase not in ('IDLE', *FINISHED):
+            return False, '', 'BUSY', '진행 중인 작업이 있습니다.'
+        self.session_id = self.session_id or new_id()
+        task_id = new_id()
+        self.requests[request_id] = source, text, task_id
+        self.state = TaskState(session_id=self.session_id, task_id=task_id,
+                               request_text=text.strip(), code='OK', detail=self.worker.label)
+        self.run('interpret', self.after_interpret)
+        return True, task_id, 'OK', ''
+
+    def answer(self, task_id, prompt_id, choice_id):
+        """task/answer에서 호출한다. (접수 여부, 코드, 설명)을 반환한다. 질문마다 한 번만 받는다."""
+        state = self.state
+        current = state.task_id, state.prompt_id
+        if state.phase != 'WAITING_USER' or (task_id, prompt_id) != current:
+            return False, 'STALE_PROMPT', '이미 끝났거나 현재 질문이 아닙니다.'
+        if choice_id not in [item.choice_id for item in state.choices]:
+            return False, 'INVALID_CHOICE', '현재 질문의 선택지가 아닙니다.'
+        on_answer = self.on_answer
+        self.close_question()
+        on_answer(choice_id)
+        return True, 'OK', ''
+
+    def cancel(self, task_id):
+        """task/cancel에서 호출한다. (접수 여부, 코드, 설명)을 반환한다.
+
+        진행 중인 단계가 있으면 멈춤을 확인한 뒤에 CANCELED가 된다.
+        """
+        if task_id not in [item[-1] for item in self.requests.values()]:
+            return False, 'NOT_FOUND', '해당 작업이 없습니다.'
+        if task_id != self.state.task_id or self.state.phase in FINISHED:
+            return False, 'ALREADY_FINISHED', '이미 끝난 작업입니다.'
+        if self.state.phase == 'BLOCKED':
+            return False, 'BUSY', '현장 확인이 필요한 작업이라 취소로 해제할 수 없습니다.'
+        if self.state.phase != 'CANCELING':
+            self.close_question()
+            self.change(phase='CANCELING')
+            if self.running:
+                self.worker.cancel(self.running)
+            else:
+                self.change(phase='CANCELED')
+        return True, 'OK', ''
+
+    # 하위 단계 --------------------------------------------------------------
+
+    def run(self, kind, after):
+        """하위 단계를 새 step_id로 시작한다. 성공하면 결과를 after(outcome)로 넘긴다."""
+        phase, stage = STEPS[kind]
+        self.running, self.after = new_id(), after
+        self.change(phase=phase, stage=stage, step_id=self.running)
+        self.worker.start(self.running, kind, self.state, self.finish)
+
+    def finish(self, step_id, outcome):
+        """실행기가 단계를 끝냈을 때 호출한다. 지난 단계의 결과는 무시한다."""
+        if step_id != self.running:
+            return
+        self.running = None
+        if not outcome.stopped:
+            self.change(phase='BLOCKED', code=outcome.code,
+                        detail=outcome.detail or '정지 여부를 확인하지 못했습니다.')
+        elif self.state.phase == 'CANCELING':
+            self.change(phase='CANCELED')
+        elif outcome.status != 'SUCCEEDED':
+            self.fail(outcome.code, outcome.detail)
+        else:
+            self.after(outcome)
+
+    def after_interpret(self, outcome):
+        """해석 결과를 받아 의도별 처리로 넘긴다. 의도가 모호하면 선택지로 묻는다."""
+        if outcome.code != 'OK':
+            return self.fail(outcome.code, outcome.detail)
+        intent, choices = outcome.data['intent'], outcome.data.get('choices', [])
+        self.state.problem_number = outcome.data.get('problem_number', '')
+        if intent in self.intents:
+            self.start_intent(intent)
+        elif choices:
+            self.ask('SELECT_INTENT', '어떤 도움이 필요하세요?', choices, self.start_intent)
+        else:
+            self.fail('NOT_FOUND', '요청을 이해하지 못했습니다. 다시 요청해 주세요.')
+
+    def start_intent(self, intent):
+        """의도가 정해지면 호출한다. 해당 처리를 시작하고, 모르는 의도는 실패로 끝낸다."""
+        self.state.intent = intent
+        self.intents.get(intent, self.not_implemented)()
+
+    def not_implemented(self):
+        """아직 연결하지 않은 의도의 작업을 성공으로 기록하지 않고 끝낸다."""
+        self.fail('NOT_IMPLEMENTED', f'{self.state.intent} 기능은 아직 연결되지 않았습니다.')
+
+    def start_prepare(self):
+        """학습 준비 진입점. 관측과 물품 이송은 이후 단계에서 연결한다."""
+        self.not_implemented()
+
+    def start_grade(self):
+        """채점 진입점. 촬영과 채점, 힌트 보관은 이후 단계에서 연결한다."""
+        self.not_implemented()
+
+    def start_hint(self):
+        """힌트 진입점. 보관한 힌트 공개는 채점을 연결한 뒤 구현한다."""
+        self.not_implemented()
+
+    def start_cleanup(self):
+        """정리 진입점. 물품 복귀와 세션 종료는 이후 단계에서 연결한다."""
+        self.not_implemented()
+
+    # 풀이 ------------------------------------------------------------------
+
+    def start_solve(self):
+        """풀이 진입점이자 재관측 지점. 이전 판독을 버리고 페이지를 새로 읽는다."""
+        self.state.observation_id = self.state.page = self.state.problem_text = ''
+        self.run('observe', self.after_observe)
+
+    def after_observe(self, outcome):
+        """판독 결과를 받아 문항이 하나면 확인을, 아니면 문항 선택을 요청한다."""
+        if outcome.code != 'OK':
+            return self.fail(outcome.code, outcome.detail)
+        self.state.observation_id = outcome.data['observation_id']
+        self.state.page = outcome.data['page']
+        problems = [item for item in outcome.data['problems'] if item.read_state != 'UNREADABLE']
+        matched = [item for item in problems if item.problem_number == self.state.problem_number]
+        candidates = matched or problems
+        if not candidates:
+            return self.fail('NOT_FOUND', '읽을 수 있는 문항을 찾지 못했습니다.')
+        if len(matched) == 1 or (len(problems) == 1 and not self.state.problem_number):
+            return self.confirm(candidates[0])
+        by_id = {item.candidate_id: item for item in candidates}
+        self.ask('SELECT_PROBLEM', '몇 번 문제를 풀어 드릴까요?',
+                 [Choice(choice_id=key, label=label)
+                  for key, label in zip(by_id, problem_labels(candidates))],
+                 lambda choice: self.confirm(by_id[choice]))
+
+    def confirm(self, problem):
+        """문항이 정해지면 호출한다. 번호와 식을 보여 주고 풀이 전 동의를 묻는다."""
+        self.state.problem_number, self.state.problem_text = problem.problem_number, problem.text
+        self.ask('CONFIRM_PROBLEM', confirm_question(problem.problem_number, problem.text),
+                 [Choice(choice_id='confirm', label='맞아요'),
+                  Choice(choice_id='retry', label='아니에요')],
+                 lambda choice: self.run('solve', self.after_solve) if choice == 'confirm'
+                 else self.start_solve())
+
+    def after_solve(self, outcome):
+        """풀이 결과를 받는다. 검산을 통과한 풀이만 공개하고 판서로 넘어간다."""
+        data = outcome.data
+        self.state.check_state = data.get('check_state', 'UNKNOWN')
+        if outcome.code != 'OK' or self.state.check_state != 'PASSED':
+            return self.fail('CHECK_FAILED' if outcome.code == 'OK' else outcome.code,
+                             outcome.detail or '풀이 검산을 통과하지 못했습니다.')
+        self.state.explanation, self.state.answer = data['explanation'], data['answer']
+        self.state.board_lines = data['board_lines']
+        if not self.state.board_lines:
+            return self.fail('EMPTY_BOARD_LINES', '판서할 줄이 없습니다.')
+        self.run('write', self.after_write)
+
+    def after_write(self, outcome):
+        """판서 단계 결과를 받는다. 미리보기 완료만 정상 종료로 본다."""
+        if outcome.code == 'PREVIEW_ONLY':
+            self.change(phase='PREVIEWED', code=outcome.code, detail=outcome.detail)
+        else:
+            self.change(phase='BLOCKED', code='MODE_MISMATCH',
+                        detail=f'미리보기에서 예상하지 못한 결과 {outcome.code}을(를) 받았습니다.')
+
+    # 상태 ------------------------------------------------------------------
+
+    def ask(self, stage, question, choices, on_answer):
+        """학생에게 물을 때 호출한다. 새 prompt_id로 질문을 열고 답을 기다린다."""
+        self.on_answer = on_answer
+        self.change(phase='WAITING_USER', stage=stage, prompt_id=new_id(),
+                    question=question, choices=choices)
+
+    def close_question(self):
+        """답을 받거나 취소할 때 호출한다. 질문 필드를 비워 같은 질문에 다시 답할 수 없게 한다."""
+        self.on_answer = None
+        self.state.prompt_id, self.state.question, self.state.choices = '', '', []
+
+    def fail(self, code, detail):
+        """작업을 계속할 수 없을 때 호출한다. 사유를 담아 FAILED로 끝낸다."""
+        self.change(phase='FAILED', code=code, detail=detail)
+
+    def change(self, **fields):
+        """상태 필드를 바꾸고 발행 함수를 부른다."""
+        for name, value in fields.items():
+            setattr(self.state, name, value)
+        self.on_change(self.state)
