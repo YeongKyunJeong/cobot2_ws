@@ -1,7 +1,7 @@
 """로봇·AI 없이 작업 관리자의 응답과 상태 변화를 흉내 낸다.
 
-입력은 요청·선택·취소, 출력은 팀 문서 v0.5의 TaskState와 같은 이름의 dict다.
-실제 로봇, ROS, DB에는 접근하지 않는다. 진짜 작업 관리자가 준비되면 이 파일을 대체한다.
+입력은 요청·선택·취소, 출력은 팀 문서 v0.6의 TaskState와 같은 이름의 dict다.
+실제 로봇, ROS, DB에는 접근하지 않는다. 팀의 작업 관리자와 연결하는 코드는 ros_manager.py다.
 """
 import asyncio
 import logging
@@ -41,6 +41,7 @@ class MockTaskManager:
     """작업을 한 번에 하나씩 진행하고 상태가 바뀔 때마다 publish를 호출한다."""
 
     mode = 'MOCK'
+    can_choose_scenario = True
 
     def __init__(self, config, publish, robot):
         """예시 값, 상태를 받을 함수, 가짜 로봇을 보관한다."""
@@ -70,6 +71,11 @@ class MockTaskManager:
         return self.state is not None and self.state['phase'] not in FINAL_PHASES
 
     @property
+    def can_cancel(self):
+        """지금 취소를 요청할 수 있는지 반환한다."""
+        return self.active and self.state['phase'] != 'CANCELING'
+
+    @property
     def equipment(self):
         """현재 단계에 어울리는 가짜 로봇·AI 상태를 RobotState, AiState의 이름으로 반환한다."""
         state = self.state or {**STATE_FIELDS, 'phase': 'IDLE'}
@@ -94,7 +100,7 @@ class MockTaskManager:
                     'GRADING': 'GRADING', 'SOLVING': 'SOLVING', 'VERIFYING': 'CHECKING'}.get(phase, 'READY'),
                 'camera_ready': True, 'detector_ready': True, 'solver_ready': True}}
 
-    def submit(self, request_id, source, text, student_id):
+    async def submit(self, request_id, source, text, student_id):
         """요청을 접수하고 작업 번호를 반환한다. 같은 요청은 새 작업을 만들지 않는다."""
         content = (source, text, student_id)
         if request_id in self.requests:
@@ -116,7 +122,7 @@ class MockTaskManager:
         self.runner = asyncio.create_task(self._run(text, self.scenario))
         return {**reply, 'repeated': False}
 
-    def answer(self, task_id, prompt_id, choice_id):
+    async def answer(self, task_id, prompt_id, choice_id):
         """현재 질문의 선택지일 때만 답을 받고 멈춰 있던 작업을 이어 간다."""
         if (not self.active or task_id != self.state['task_id'] or not prompt_id
                 or prompt_id != self.state['prompt_id'] or self.choice.done()):
@@ -126,7 +132,7 @@ class MockTaskManager:
         self.choice.set_result(choice_id)
         return _reply(True)
 
-    def cancel(self, task_id):
+    async def cancel(self, task_id):
         """취소를 접수한다. 완료 여부는 이후 CANCELED 상태로 알린다."""
         if not self.active or task_id != self.state['task_id']:
             return _reply(False, 'NOT_ACTIVE')

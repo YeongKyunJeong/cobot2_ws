@@ -11,7 +11,7 @@ const MARKS = {
   CORRECT: 'M37 7C20 2 6 14 7 31c1 16 16 25 31 20 14-5 19-20 13-32C46 9 34 4 23 9',
   INCORRECT: 'M49 6C38 21 26 37 9 54', UNCERTAIN: 'M20 21c1-13 21-13 21 0 0 9-11 9-11 19M30 51v1' };
 
-/** 요소를 만들어 반환한다. 글자는 항상 textContent로 넣어 코드로 실행되지 않게 한다. */
+/** 글자를 담은 요소를 만들어 반환한다. */
 export function make(tag, text = '', className = '') {
   const element = document.createElement(tag);
   element.textContent = text;
@@ -81,7 +81,7 @@ export async function api(path, body) {
 /** 오류를 학생에게 보여 줄 문장으로 바꾼다. */
 export function reason(error) { return error.status ? error.message : '백엔드에 연결할 수 없어요'; }
 
-/** 버튼 동작을 실행하고, 실패하면 이유를 안내한다. 로그인이 풀렸으면 새로고침해 화면의 기록을 없앤다. */
+/** 버튼 동작을 실행하고, 실패하면 이유를 안내한다. 로그인이 풀렸으면 로그인 창으로 돌아간다. */
 export async function attempt(action) {
   try {
     return await action();

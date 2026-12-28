@@ -6,8 +6,7 @@ import pytest
 
 from assistant_hmi.manual import ManualControl
 from assistant_hmi.server import load_yaml
-from test_server import (OPERATOR, SOCKET, ask, course, env, login, real_store,  # noqa: F401
-                         wait)
+from helpers import OPERATOR, SOCKET, ask, login, wait
 
 URL = '/api/operator/robot/'
 
@@ -39,7 +38,7 @@ def press(client, axis, seconds, **values):
     return motion
 
 
-def test_only_operator_and_allowed_values(env):  # noqa: F811
+def test_only_operator_and_allowed_values(env):
     """학생은 로봇을 조작할 수 없고, 정해진 축과 속도만 받는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -52,7 +51,7 @@ def test_only_operator_and_allowed_values(env):  # noqa: F811
     assert manual(client)[0]['moving'] == ''
 
 
-def test_moves_only_while_held(env):  # noqa: F811
+def test_moves_only_while_held(env):
     """누르는 동안 정한 속도로 움직이고, 손을 떼면 멈춘다. 늦게 온 신호로는 다시 움직이지 않는다."""
     client, _, _ = env
     send(client, 'manual', on=True)
@@ -70,7 +69,7 @@ def test_moves_only_while_held(env):  # noqa: F811
     assert manual(client)[0]['position'] == after['position']
 
 
-def test_stops_when_signal_is_lost(env):  # noqa: F811
+def test_stops_when_signal_is_lost(env):
     """앱이나 연결이 끊겨 신호가 오지 않으면 손을 떼지 않았어도 멈춘다."""
     client, _, _ = env
     send(client, 'manual', on=True)
@@ -84,7 +83,7 @@ def test_stops_when_signal_is_lost(env):  # noqa: F811
     assert manual(client)[0]['position'] == stopped['position']
 
 
-def test_home_stops_at_home(env):  # noqa: F811
+def test_home_stops_at_home(env):
     """누르고 있으면 홈까지 가서 스스로 멈춘다."""
     client, _, _ = env
     home = manual(client)[0]['position']
@@ -105,7 +104,7 @@ def test_home_stops_at_home(env):  # noqa: F811
     assert manual(client)[0]['position'] == pytest.approx(home)
 
 
-def test_manual_and_automatic_exclude_each_other(env):  # noqa: F811
+def test_manual_and_automatic_exclude_each_other(env):
     """작업 중에는 수동 모드를 켤 수 없고, 수동 모드에서는 화면과 음성의 새 작업을 거절한다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -127,7 +126,7 @@ def test_manual_and_automatic_exclude_each_other(env):  # noqa: F811
     assert ask(client).status_code == 202
 
 
-def test_stop_during_task_needs_unlock(env):  # noqa: F811
+def test_stop_during_task_needs_unlock(env):
     """작업 중 긴급 정지하면 보류되고, 취소와 해제와 그리퍼 확인을 거쳐야 다시 쓸 수 있다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -156,7 +155,7 @@ def test_stop_during_task_needs_unlock(env):  # noqa: F811
     assert ask(client).status_code == 202
 
 
-def test_stop_while_jogging_and_physical_button(env):  # noqa: F811
+def test_stop_while_jogging_and_physical_button(env):
     """조작 중 긴급 정지하면 누르고 있어도 멈추며, 현장 비상정지는 앱에서 풀 수 없다."""
     client, _, _ = env
     send(client, 'manual', on=True)
@@ -172,7 +171,7 @@ def test_stop_while_jogging_and_physical_button(env):  # noqa: F811
     assert manual(client)[1]['safety_state'] == 'EMERGENCY_STOP'
 
 
-def test_teaching_locks_buttons_and_returns(env):  # noqa: F811
+def test_teaching_locks_buttons_and_returns(env):
     """직접교시에서는 버튼과 그리퍼가 잠기고, 손으로 움직이는 동안에는 다른 모드로 넘어가지 않는다."""
     client, _, _ = env
     assert send(client, 'method', method='TEACH').status_code == 409   # 수동 모드가 꺼져 있다.
@@ -204,7 +203,7 @@ def test_teaching_locks_buttons_and_returns(env):  # noqa: F811
     send(client, 'release', motion_id='m9')
 
 
-def test_stop_and_mode_off_leave_teaching(env):  # noqa: F811
+def test_stop_and_mode_off_leave_teaching(env):
     """긴급 정지는 직접교시 중에도 듣고, 정지하거나 수동 모드를 끄면 버튼 조작으로 돌아온다."""
     client, _, _ = env
     send(client, 'manual', on=True)

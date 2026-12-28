@@ -176,10 +176,10 @@ class OperatorWindow(QMainWindow):
 
 
 def main():
-    """설정과 관리자 열쇠를 읽고 앱을 실행한다."""
+    """설정과 접속 키를 읽고 앱을 실행한다."""
     config = yaml.safe_load(CONFIG.read_text(encoding='utf-8'))
     if not ipaddress.ip_address(config['server'].rsplit(':', 1)[0]).is_loopback:
-        raise SystemExit('안전을 위해 이 PC의 백엔드에만 연결합니다. config/operator.yaml을 확인하세요.')
+        raise SystemExit('config/operator.yaml의 server는 127.0.0.1이어야 합니다.')
     try:
         token = operator_token.load()
     except FileNotFoundError:

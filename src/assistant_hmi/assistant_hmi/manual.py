@@ -46,7 +46,7 @@ class ManualControl:
 
     def view(self):
         """관리자 화면에 보일 수동 조작 상태를 반환한다."""
-        return {'on': self.on, 'method': self.method, 'guided': self.robot.guided,
+        return {'available': True, 'on': self.on, 'method': self.method, 'guided': self.robot.guided,
                 'can_pretend': self.robot.can_pretend, 'moving': self.current[1] if self.current else '',
                 'locked': self.robot.inhibited, 'gate': self.gate(), 'speeds': self.speeds,
                 'position': dict(zip((*JOINTS, *TCP), self.robot.position))}
@@ -182,3 +182,44 @@ class ManualControl:
         self._finish('OFF')
         if self.watcher:
             await asyncio.gather(self.watcher, return_exceptions=True)
+
+
+class NoManualControl:
+    """로봇과 연결하지 않고 팀의 작업 관리자만 쓸 때 ManualControl 대신 모든 조작을 거절한다.
+
+    가짜 로봇을 움직이면 실제 로봇이 움직이거나 멈춘 것으로 잘못 알 수 있어 흉내도 내지 않는다.
+    """
+
+    def __init__(self, config, manager):
+        """화면에 보일 속도 설정과 작업 관리자를 보관한다."""
+        self.speeds, self.manager = config['speeds'], manager
+        self.canceling = None
+
+    def gate(self):
+        """새 작업을 막아야 하는 이유의 코드를 반환한다. 연결돼 있으면 빈 문자열이다."""
+        return '' if self.manager.connected else 'MANAGER_OFFLINE'
+
+    def view(self):
+        """관리자 화면이 모든 조작 버튼을 잠그도록 꺼진 상태를 반환한다."""
+        return {'available': False, 'on': False, 'method': 'JOG', 'guided': False,
+                'can_pretend': False, 'moving': '', 'locked': False, 'gate': self.gate(),
+                'speeds': self.speeds, 'position': {}}
+
+    def _refuse(self, *_):
+        """조작을 거절하고 이유를 알린다."""
+        raise ManualError('로봇 제어부와 연결돼 있지 않아 조작할 수 없습니다.')
+
+    switch = choose = hold = unlock = grip = _refuse
+
+    def release(self, motion_id):
+        """움직이는 조작이 없으므로 손을 뗐다는 신호는 할 일이 없다."""
+
+    def stop_now(self):
+        """로봇을 멈출 수 없으므로 작업 취소만 요청하고, 정지는 실패로 알린다."""
+        if self.manager.can_cancel:
+            self.canceling = asyncio.create_task(self.manager.cancel(self.manager.state['task_id']))
+        raise ManualError('로봇 제어부와 연결돼 있지 않아 정지를 전달하지 못했습니다. '
+                          '현장의 비상정지 버튼을 누르세요.')
+
+    async def close(self):
+        """멈출 로봇이 없다."""

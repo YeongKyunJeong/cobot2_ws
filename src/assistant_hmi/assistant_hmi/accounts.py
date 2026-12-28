@@ -1,7 +1,6 @@
-"""학생 계정을 만들고 확인한다. 계정은 이 PC의 Neo4j에만 저장한다.
+"""학생 계정을 만들고 확인한다. 계정은 Neo4j에 저장한다.
 
-입력은 이름·아이디·비밀번호, 출력은 비밀번호를 뺀 계정 정보다. 비밀번호는 원래 값으로
-되돌릴 수 없는 scrypt 해시로만 저장하며 로그에 남기지 않는다.
+입력은 이름·아이디·비밀번호, 출력은 계정 정보다. 비밀번호는 scrypt 해시로 저장한다.
 """
 import base64
 import hashlib
@@ -12,7 +11,7 @@ from uuid import uuid4
 
 from neo4j.exceptions import ConstraintError
 
-# OWASP가 권하는 scrypt 설정 중 하나(메모리 32MB). 해시에 함께 적어 나중에 바꿔도 확인할 수 있다.
+# scrypt 설정. 해시에 함께 적어 나중에 바꿔도 예전 비밀번호를 확인할 수 있다.
 COST, BLOCK, PARALLEL = 2 ** 15, 8, 3
 # 손으로 옮겨 적는 임시 비밀번호에서 0과 O, 1과 l처럼 헷갈리는 글자를 뺀다.
 EASY_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -28,13 +27,13 @@ def clean_id(login_id):
 
 
 def _scrypt(password, salt, cost, block, parallel):
-    """비밀번호와 소금값으로 계산한 해시 바이트를 반환한다."""
+    """비밀번호의 해시 바이트를 반환한다."""
     return hashlib.scrypt(unicodedata.normalize('NFC', password).encode(), salt=salt, n=cost,
                           r=block, p=parallel, maxmem=256 * cost * block)
 
 
 def hash_password(password):
-    """계정마다 다른 소금값을 섞어 저장할 해시 문자열을 만든다."""
+    """비밀번호를 저장할 해시 문자열로 바꾼다."""
     salt = secrets.token_bytes(16)
     parts = [base64.b64encode(value).decode()
              for value in (salt, _scrypt(password, salt, COST, BLOCK, PARALLEL))]
@@ -107,7 +106,7 @@ def temporary_password():
 
 
 def list_accounts(store):
-    """관리자 앱에 보여 줄 계정 목록을 이름순으로 반환한다. 학습 기록과 해시는 넣지 않는다."""
+    """관리자 앱에 보여 줄 계정 목록을 이름순으로 반환한다."""
     return store._read('MATCH (u:Student) WHERE u.password_hash IS NOT NULL '
                        'RETURN u.student_id AS student_id, u.name AS name, '
                        'u.login_id AS login_id, u.created_at AS created_at, '

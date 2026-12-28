@@ -1,6 +1,6 @@
 """관리자 앱과 백엔드 사이의 통신을 맡는다.
 
-상태는 WebSocket으로 받고, 목록 조회와 취소는 HTTP로 보낸다. 이 PC의 백엔드에만 접속한다.
+상태는 WebSocket으로 받고, 목록 조회와 취소는 HTTP로 보낸다.
 """
 import json
 
@@ -18,7 +18,7 @@ class StatusLink(QThread):
     lost = pyqtSignal()
 
     def __init__(self, server, token, retry_seconds):
-        """백엔드 주소, 관리자 열쇠, 재연결 간격(초)을 보관한다."""
+        """백엔드 주소, 접속 키, 재연결 간격(초)을 보관한다."""
         super().__init__()
         self.server, self.token, self.retry_seconds = server, token, retry_seconds
         self.socket = None
@@ -51,7 +51,7 @@ class Api(QObject):
     """목록 조회와 취소를 보내고, 끝나면 결과를 받은 함수에 전달한다."""
 
     def __init__(self, server, token):
-        """백엔드 주소와 관리자 열쇠를 보관한다."""
+        """백엔드 주소와 접속 키를 보관한다."""
         super().__init__()
         self.server, self.token = server, token
         self.waiting = set()
@@ -59,7 +59,7 @@ class Api(QObject):
         self.network.setProxy(QNetworkProxy(QNetworkProxy.NoProxy))
 
     def _request(self, path):
-        """관리자 열쇠를 담은 요청을 만들어 반환한다."""
+        """접속 키를 담은 요청을 만들어 반환한다."""
         request = QNetworkRequest(QUrl(f'http://{self.server}/api/operator/{path}'))
         request.setRawHeader(b'Authorization', f'Bearer {self.token}'.encode())
         request.setHeader(QNetworkRequest.ContentTypeHeader, 'application/json')

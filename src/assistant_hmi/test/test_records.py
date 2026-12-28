@@ -3,47 +3,11 @@
 시험마다 고유한 접두사를 쓰고, 끝나면 그 접두사가 붙은 데이터만 지운다.
 """
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from uuid import uuid4
+from datetime import timedelta
 
 import pytest
 
-from assistant_hmi.records import connect
-
-CONFIG = Path(__file__).parents[1] / 'config' / 'database.yaml'
-NOW = datetime(2026, 12, 28, 14, 0, tzinfo=timezone.utc)
-
-
-@pytest.fixture(scope='module')
-def store():
-    """시험 전체에서 함께 쓸 DB 창구를 제공하고 끝나면 닫는다."""
-    result = connect(CONFIG)
-    result.ensure_schema()
-    result.ensure_schema()  # 다시 시작해도 오류가 없어야 한다.
-    yield result
-    result.close()
-
-
-@pytest.fixture
-def pre(store):
-    """시험용 접두사를 제공하고, 끝나면 해당 시험 데이터만 삭제한다."""
-    prefix = f'test-{uuid4()}-'
-    yield prefix
-    with store.driver.session(database=store.database) as session:
-        session.run('MATCH (s:StudySession)-[:HAS_PROBLEM]->(p) WHERE s.session_id STARTS WITH $p '
-                    'DETACH DELETE p', p=prefix).consume()
-        session.run('MATCH (n) WHERE any(k IN [n.student_id, n.session_id, n.task_id, '
-                    'n.event_id, n.problem_id, n.attempt_id] WHERE k STARTS WITH $p) DETACH DELETE n',
-                    p=prefix).consume()
-
-
-def begin(store, pre, task='t1', student='a', minutes=0):
-    """학생의 세션과 풀이 요청을 하나 저장하고 작업 번호를 반환한다."""
-    store.start_session(pre + 's-' + student, pre + student, 'math', NOW)
-    store.save_request(pre + task, pre + 'req-' + task, pre + 's-' + student,
-                       '3번 문제 풀이를 써 줘', 'TEXT', 'MOCK', NOW + timedelta(minutes=minutes))
-    return pre + task
+from helpers import NOW, begin
 
 
 def state(task, phase, seconds, **extra):

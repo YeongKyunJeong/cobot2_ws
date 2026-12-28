@@ -194,7 +194,7 @@ class ManualPage(QWidget):
         """받은 상태로 제목, 이유, 위치, 버튼의 켜짐을 바꾼다."""
         self.view, self.online = view, online
         manual = view['manual'] if view else {
-            'on': False, 'locked': False, 'moving': '', 'position': {}, 'method': 'JOG',
+            'available': False, 'on': False, 'locked': False, 'moving': '', 'position': {}, 'method': 'JOG',
             'guided': False, 'can_pretend': False}
         robot, task = (view['equipment']['robot'], view['task']) if view else ({}, None)
         busy = bool(task and task['phase'] not in (
@@ -207,7 +207,7 @@ class ManualPage(QWidget):
         self.reason.setText(reason)
         set_tone(self.banner, tone)
         self.power.setText('수동 모드 끄기' if manual['on'] else '수동 모드 켜기')
-        self.power.setEnabled(online and (manual['on'] or not busy))
+        self.power.setEnabled(bool(online and manual['available'] and (manual['on'] or not busy)))
         self.unlock.setVisible(bool(online and manual['locked']))
         self.unlock.setEnabled(bool(manual['on'] and robot.get('safety_state')
                                     not in ('EMERGENCY_STOP', 'UNKNOWN')))
@@ -236,6 +236,9 @@ class ManualPage(QWidget):
         if not self.online:
             return ('백엔드 연결 안 됨', '로봇 상태를 알 수 없어 조작할 수 없습니다. 위험하면 현장의 '
                     '비상정지 버튼을 누르세요.', 'bad')
+        if not manual['available']:
+            return ('여기서는 로봇을 조작할 수 없습니다', '로봇 제어부와 연결돼 있지 않습니다. 위험하면 현장의 '
+                    '비상정지 버튼을 누르세요.', 'plain')
         if manual['locked']:
             if robot['safety_state'] == 'EMERGENCY_STOP':
                 return ('비상정지 버튼이 눌려 있습니다',

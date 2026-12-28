@@ -40,10 +40,14 @@ AI = {'OFFLINE': ('연결 안 됨', 'bad'), 'LOADING': ('준비 중', 'warn'), '
       'READING': ('교재 판독 중', 'info'), 'GRADING': ('채점 중', 'info'),
       'SPEAKING': ('음성 안내 중', 'info'), 'SOLVING': ('풀이 생성 중', 'info'),
       'CHECKING': ('결과 확인 중', 'info'), 'ERROR': ('오류', 'bad'), 'UNKNOWN': UNKNOWN}
-CHECKS = {'PASSED': ('통과', 'good'), 'FAILED': ('실패', 'bad'), 'UNKNOWN': ('확인 불가', 'warn'), '': ('아직 없음', 'plain')}
+CHECKS = {'PASSED': ('통과', 'good'), 'FAILED': ('실패', 'bad'), 'UNKNOWN': ('확인 불가', 'warn'),
+          '': ('아직 없음', 'plain')}
 OBJECTS = {'math_book': '수학책', 'mechanical_pencil': '샤프', 'eraser': '지우개',
            'board_marker': '마카'}
-STAGES = {'WRITING': '판서', 'VIEWING': '촬영 자세로 이동', 'RETREATING': '물러나기'}
+STAGES = {'WRITING': '판서', 'VIEWING': '촬영 자세로 이동', 'RETREATING': '물러나기',
+          'INTERPRET': '요청 확인', 'READ_PAGE': '페이지 읽기', 'SELECT_INTENT': '도움 종류 묻기',
+          'SELECT_PROBLEM': '문항 묻기', 'CONFIRM_PROBLEM': '문항 확인', 'SOLVE': '풀이 생성',
+          'WRITE': '판서'}
 INTENTS = {'GRADE': '채점', 'HINT': '힌트', 'SOLVE': '풀이', 'PREPARE': '준비', 'CLEANUP': '정리'}
 MODES = {'MOCK': '모의 환경', 'REAL': '실기 환경'}
 STEP_MARKS = {'DONE': ('✓', 'good'), 'ACTIVE': ('●', 'warn'), 'WAITING': ('○', 'plain'),

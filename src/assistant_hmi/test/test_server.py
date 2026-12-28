@@ -2,140 +2,12 @@
 
 시험마다 고유한 학생을 만들고, 끝나면 그 학생의 데이터만 지운다.
 """
-import time
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from neo4j.exceptions import ServiceUnavailable
 from starlette.websockets import WebSocketDisconnect
 
-from assistant_hmi.accounts import hash_password
-from assistant_hmi.concept_graph import read_graph, save_graph
-from assistant_hmi.problems import read_problems
-from assistant_hmi.records import connect
-from assistant_hmi.server import create_app, load_yaml
-
-CONFIG = Path(__file__).parents[1] / 'config' / 'database.yaml'
-SOCKET = 'ws://localhost/ws'
-KEY = 'test-operator-key'
-PASSWORD = '시험 비밀번호'
-HASH = hash_password(PASSWORD)
-OPERATOR = {'Authorization': 'Bearer ' + KEY}
-
-
-class BreakableStore:
-    """진짜 저장소를 감싸고 down이 True인 동안 DB가 꺼진 것처럼 동작한다."""
-
-    def __init__(self, store):
-        """감쌀 저장소를 보관한다."""
-        self.store = store
-        self.down = False
-
-    def __getattr__(self, name):
-        """저장소의 기능을 부를 때 꺼짐 여부를 먼저 확인하는 함수를 반환한다."""
-        function = getattr(self.store, name)
-
-        def call(*args, **values):
-            """꺼진 상태면 연결 오류를 내고, 아니면 원래 기능을 실행한다."""
-            if self.down:
-                raise ServiceUnavailable('시험용 DB 중단')
-            return function(*args, **values)
-        return call
-
-
-@pytest.fixture(scope='module')
-def real_store():
-    """시험 전체에서 함께 쓸 실제 DB 연결을 제공한다."""
-    store = connect(CONFIG)
-    store.ensure_schema()
-    yield store
-    store.close()
-
-
-@pytest.fixture(scope='module')
-def course(real_store):
-    """실제 개념과 문제를 시험용 교육과정으로 저장해 제공하고, 끝나면 그것만 지운다."""
-    graph = {**read_graph(CONFIG.parent / 'concepts.yaml'), 'id': f'test-{uuid4()}'}
-    rows = read_problems(CONFIG.parent / 'problems.yaml', graph)
-    save_graph(real_store, graph, rows)
-    yield graph, rows
-    real_store._write(lambda tx: tx.run(
-        'MATCH (n) WHERE any(k IN [n.curriculum_id, n.unit_id, n.concept_id, n.problem_id] '
-        'WHERE k STARTS WITH $id) DETACH DELETE n', id=graph['id']).consume())
-
-
-@pytest.fixture
-def problems(course):
-    """시험용 교육과정에 등록된 문제를 제공한다."""
-    return course[1]
-
-
-def add_student(store, student, name):
-    """시험용 계정을 만든다. 로그인 아이디와 학생 번호를 같게 해 찾기 쉽게 한다."""
-    store._write(lambda tx: tx.run(
-        'CREATE (:Student {student_id: $id, login_id: $id, name: $name, password_hash: $hash})',
-        id=student, name=name, hash=HASH).consume())
-
-
-@pytest.fixture
-def env(real_store, course):
-    """단계가 빠른 시험용 서버를 켜고 (접속 도구, 저장소, 학생 번호)를 제공한다."""
-    prefix = f'test-{uuid4()}-'
-    store = BreakableStore(real_store)
-    config = {**load_yaml('server.yaml'), 'save_retry_seconds': 0.02}
-    for name in 'ab':
-        add_student(real_store, prefix + name, name.upper())
-    app = create_app(store, config, {**load_yaml('mock.yaml'), 'step_seconds': 0.03}, KEY,
-                     *course)
-    with TestClient(app, base_url='http://localhost') as client:
-        yield client, store, prefix
-        store.down = False
-    with real_store.driver.session(database=real_store.database) as session:
-        session.run('MATCH (u:Student) WHERE u.student_id STARTS WITH $p '
-                    'OPTIONAL MATCH (u)-[:STARTED]->(s) OPTIONAL MATCH (s)-[:HAS_TASK]->(t) '
-                    'OPTIONAL MATCH (t)-[:HAS_EVENT|HAS_RESULT]->(x) '
-                    'OPTIONAL MATCH (s)-[:HAS_PROBLEM]->(b) '
-                    'OPTIONAL MATCH (u)-[:SUBMITTED]->(a) OPTIONAL MATCH (a)-[:HAS_HINT]->(h) '
-                    'DETACH DELETE u, s, t, x, b, a, h', p=prefix).consume()
-
-
-def login(client, student):
-    """시험용 학생으로 접속한다."""
-    assert client.post('/api/login', json={
-        'login_id': student, 'password': PASSWORD}).status_code == 200
-
-
-def ask(client, text='3번 문제 풀이를 써 줘', request_id=None):
-    """작업을 요청하고 HTTP 응답을 반환한다."""
-    return client.post('/api/tasks', json={'request_id': request_id or str(uuid4()), 'text': text})
-
-
-def wait(client, *phases, storage=None):
-    """원하는 상태가 될 때까지 현재 상태를 확인하고 반환한다."""
-    end = time.monotonic() + 8
-    while time.monotonic() < end:
-        view = client.get('/api/current').json()
-        if view['phase'] in phases and (storage is None or view['storage'] == storage):
-            return view
-        time.sleep(0.01)
-    pytest.fail(f'{phases} 상태가 되지 않음: {view}')
-
-
-def reply(client, choice_id):
-    """현재 질문이 나올 때까지 기다렸다가 답한다."""
-    view = wait(client, 'WAITING_USER')
-    url = f"/api/tasks/{view['task_id']}/answer"
-    assert client.post(url, json={'prompt_id': view['prompt']['prompt_id'],
-                                  'choice_id': choice_id}).status_code == 200
-
-
-def solve(client, text='3번 문제 풀이를 써 줘'):
-    """풀이를 요청하고 읽어 준 식이 맞다고 답한 뒤 작업 번호를 반환한다."""
-    task = ask(client, text).json()['task_id']
-    reply(client, 'confirm')
-    return task
+from helpers import OPERATOR, SOCKET, ask, login, reply, solve, wait
 
 
 def test_normal_flow_is_pushed_and_saved(env):
@@ -287,7 +159,7 @@ def test_prepare_and_cleanup_close_session(env):
 
 
 def test_outside_access_is_refused(env):
-    """학생 선택 없는 접근, 낯선 주소, 다른 사이트의 실시간 연결을 거절한다."""
+    """로그인하지 않은 접근과 잘못된 주소의 연결을 거절한다."""
     client, _, prefix = env
     assert client.get('/api/current').status_code == 401
     assert client.get('/api/me', headers={'host': 'evil.example'}).status_code == 400
@@ -351,7 +223,7 @@ def test_operator_sees_equipment_without_student(env):
 
 
 def test_student_cannot_use_operator_window(env):
-    """학생 쿠키나 틀린 열쇠로는 관리자 창구를 사용할 수 없다."""
+    """관리자 창구는 관리자 앱의 접속 키가 있어야 쓸 수 있다."""
     client, _, prefix = env
     login(client, prefix + 'a')
     task = ask(client, '이 문제 풀어 줘').json()['task_id']

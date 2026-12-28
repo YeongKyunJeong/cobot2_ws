@@ -1,7 +1,7 @@
 """데모 기록이 저장 규칙에 맞고, 지울 때 실제 기록은 남는지 실제 Neo4j로 시험한다."""
 from assistant_hmi.demo_data import KOREA, add, load_pages, remove
 from assistant_hmi.server import load_yaml
-from test_records import NOW, begin, pre, store  # noqa: F401
+from helpers import begin
 
 
 def test_every_problem_uses_known_concepts():
@@ -19,7 +19,7 @@ def test_every_problem_uses_known_concepts():
     assert used <= set(units) and {units[key] for key in used} == set(units.values())
 
 
-def test_adding_twice_and_removing_keeps_real_records(store, pre):  # noqa: F811
+def test_adding_twice_and_removing_keeps_real_records(store, pre):
     """두 번 넣어도 늘지 않고, 지우면 데모만 사라진다."""
     begin(store, pre, 't1')
     pages = load_pages()[:2]

@@ -7,9 +7,7 @@ import pytest
 from assistant_hmi.mock_manager import read_intent
 from assistant_hmi.server import load_yaml
 from assistant_hmi.textbook import save_grades, save_hint
-from test_records import NOW, begin, pre, store  # noqa: F401
-from test_server import (OPERATOR, SOCKET, ask, course, env, login,  # noqa: F401
-                         real_store, reply, solve, wait)
+from helpers import NOW, OPERATOR, SOCKET, ask, begin, login, reply, solve, wait
 
 DONE = '다 풀었어요'
 
@@ -48,7 +46,7 @@ def test_mock_never_gives_the_answer_away():
         assert set(''.join(problem['board_lines'])) <= set('0123456789x+-=² ')
 
 
-def test_grading_hides_hints_until_asked(env):  # noqa: F811
+def test_grading_hides_hints_until_asked(env):
     """채점 결과는 바로 보이지만 힌트와 정답은 요청하기 전까지 어디에도 나가지 않는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -79,9 +77,9 @@ def test_grading_hides_hints_until_asked(env):  # noqa: F811
     assert '힌트가 없어요' in run(client, '1번 힌트 주세요')['message']
 
 
-def test_retry_is_a_new_attempt_of_the_same_problem(env):  # noqa: F811
+def test_retry_is_a_new_attempt_of_the_same_problem(env):
     """다시 채점하면 같은 문제의 새 시도가 되고, 힌트를 본 문제만 도움 받음으로 남는다."""
-    client, store, prefix = env  # noqa: F811
+    client, store, prefix = env
     login(client, prefix + 'a')
     run(client)
     run(client, '2번 힌트 주세요')
@@ -104,7 +102,7 @@ def test_retry_is_a_new_attempt_of_the_same_problem(env):  # noqa: F811
     assert real == []                      # 모의 실행 기록은 실기 분석에 섞이지 않는다.
 
 
-def test_solution_marks_later_attempts(env):  # noqa: F811
+def test_solution_marks_later_attempts(env):
     """채점한 문제의 풀이는 다시 촬영하지 않고, 그 뒤의 시도는 풀이를 받은 것으로 남는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -118,7 +116,7 @@ def test_solution_marks_later_attempts(env):  # noqa: F811
     assert [row['help'] for row in by_number(client)['3']] == ['', 'SOLUTION']
 
 
-def test_solution_before_grading_counts_as_help(env):  # noqa: F811
+def test_solution_before_grading_counts_as_help(env):
     """채점한 적 없는 문제도 풀이를 먼저 받았으면 나중에 채점할 때 도움 받음이다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -129,7 +127,7 @@ def test_solution_before_grading_counts_as_help(env):  # noqa: F811
         '1': '', '2': '', '3': 'SOLUTION', '4': '', '5': ''}
 
 
-def test_hint_before_grading_asks_first(env):  # noqa: F811
+def test_hint_before_grading_asks_first(env):
     """채점 전에 힌트를 부탁하면 먼저 채점할지 묻고, 맞다고 하면 채점한다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -143,7 +141,7 @@ def test_hint_before_grading_asks_first(env):  # noqa: F811
     assert view['intent'] == 'GRADE' and len(view['grades']) == 5
 
 
-def test_unreadable_page_saves_nothing(env):  # noqa: F811
+def test_unreadable_page_saves_nothing(env):
     """두 번 촬영해도 못 읽으면 책을 바로 놓아 달라고 하고, 틀린 것으로 남기지 않는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -155,7 +153,7 @@ def test_unreadable_page_saves_nothing(env):  # noqa: F811
     assert client.get('/api/attempts').json() == []
 
 
-def test_voice_request_is_recorded(env):  # noqa: F811
+def test_voice_request_is_recorded(env):
     """우리 서버를 거치지 않은 음성 요청도 접속한 학생의 화면과 기록에 남는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -170,9 +168,9 @@ def test_voice_request_is_recorded(env):  # noqa: F811
     assert client.get('/api/attempts').json() == []
 
 
-def test_outage_keeps_grades_until_database_returns(env):  # noqa: F811
+def test_outage_keeps_grades_until_database_returns(env):
     """DB가 꺼진 동안의 채점과 힌트도 켜지면 순서대로 한 번씩 저장된다."""
-    client, store, prefix = env  # noqa: F811
+    client, store, prefix = env
     login(client, prefix + 'a')
     store.down = True
     ask(client, DONE)
@@ -185,7 +183,7 @@ def test_outage_keeps_grades_until_database_returns(env):  # noqa: F811
     assert {len(rows) for rows in tries.values()} == {1} and tries['3'][0]['hint']
 
 
-def grades(store, pre, name, *rows, page='', session='a', at=NOW):  # noqa: F811
+def grades(store, pre, name, *rows, page='', session='a', at=NOW):
     """(번호, 식, 결과) 문항들을 채점한 작업 하나를 저장하고 저장 함수에 넣은 상태를 반환한다."""
     task = begin(store, pre, name) if session == 'a' else None
     if not task:
@@ -203,13 +201,13 @@ def grades(store, pre, name, *rows, page='', session='a', at=NOW):  # noqa: F811
     return state
 
 
-def problem_of(store, pre):  # noqa: F811
+def problem_of(store, pre):
     """작업 이름과 문항 순서로 문제 번호를 찾는 dict를 반환한다."""
     return {row['attempt_id'].removeprefix(pre): row['problem_id']
             for row in store.get_attempts(pre + 'a')}
 
 
-def test_same_problem_rules(store, pre):  # noqa: F811
+def test_same_problem_rules(store, pre):
     """쪽수와 번호, 없으면 같은 세션의 번호와 내용으로 찾고, 그래도 다르면 새 문제다."""
     first = grades(store, pre, 't1', ('3', 'x + 1 = 2', 'INCORRECT'), page='12')
     save_grades(store, first, 'test:', 3)                                 # 다시 저장해도 하나다.
@@ -224,7 +222,7 @@ def test_same_problem_rules(store, pre):  # noqa: F811
     assert len({found[key] for key in ('t1#0', 't4#0', 't5#0', 't6#0')}) == 4
 
 
-def test_helped_problem_counts_again_after_three_days(store, pre):  # noqa: F811
+def test_helped_problem_counts_again_after_three_days(store, pre):
     """힌트를 받고 3일이 지나 혼자 맞히면 맞은 문제가 되고, 그 전에 맞히면 틀린 기록이 남는다."""
     row = ('3', 'x + 1 = 2', 'INCORRECT')
     first = grades(store, pre, 't1', row, page='12')
@@ -243,7 +241,7 @@ def test_helped_problem_counts_again_after_three_days(store, pre):  # noqa: F811
     assert result() == (False, 2)          # 나중에 다시 틀리면 틀린 문제로 돌아간다.
 
 
-def test_same_number_twice_on_a_page(store, pre):  # noqa: F811
+def test_same_number_twice_on_a_page(store, pre):
     """한 페이지에 3번이 둘이면 합치지 않고, 다시 풀어도 내용으로 각각 찾는다."""
     rows = (('3', 'x = 1', 'INCORRECT'), ('3', 'x = 2', 'CORRECT'))
     grades(store, pre, 't1', *rows, page='12')
@@ -252,7 +250,7 @@ def test_same_number_twice_on_a_page(store, pre):  # noqa: F811
     assert found['t1#0'] == found['t2#1'] != found['t1#1'] == found['t2#0']
 
 
-def test_new_login_without_cleanup_starts_own_session(env):  # noqa: F811
+def test_new_login_without_cleanup_starts_own_session(env):
     """정리하지 않고 다른 학생이 로그인했는데 작업 관리자가 같은 세션을 보내도 기록이 섞이지 않는다."""
     client, _, prefix = env
     login(client, prefix + 'a')

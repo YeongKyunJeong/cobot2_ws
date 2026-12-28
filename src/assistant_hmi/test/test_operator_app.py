@@ -20,9 +20,9 @@ from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
 from assistant_hmi.operator_app import STYLE, OperatorWindow  # noqa: E402
 from assistant_hmi.operator_link import Api, StatusLink  # noqa: E402
+from assistant_hmi.records import connect  # noqa: E402
 from assistant_hmi.server import create_app, load_yaml  # noqa: E402
-from test_server import (CONFIG, KEY, BreakableStore, add_student, connect,  # noqa: E402
-                         login)
+from helpers import CONFIG, KEY, BreakableStore, add_student, login  # noqa: E402
 
 
 @pytest.fixture
@@ -35,7 +35,8 @@ def desk():
     config = {**load_yaml('server.yaml'), 'save_retry_seconds': 0.05}
     add_student(real, student, '김시험')
     server = uvicorn.Server(uvicorn.Config(
-        create_app(store, config, {**load_yaml('mock.yaml'), 'step_seconds': 0.15}, KEY, {"id": "test", "units": [], "concepts": [], "edges": []}, {}),
+        create_app(store, config, {**load_yaml('mock.yaml'), 'step_seconds': 0.15}, KEY,
+                   {"id": "test", "units": [], "concepts": [], "edges": []}, {}),
         log_level='warning'))
     listener = socket.socket()
     listener.bind(('127.0.0.1', 0))

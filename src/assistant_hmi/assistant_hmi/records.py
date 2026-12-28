@@ -394,6 +394,15 @@ class RecordStore:
             ''', id=task_id)
         return {**rows[0], 'events': events}
 
+    def get_owner(self, task_id):
+        """작업을 요청한 학생과 세션을 조회한다. 학생이 없거나 저장하지 않은 작업이면 None이다."""
+        rows = self._read('''
+            MATCH (u:Student)-[:STARTED]->(s:StudySession)-[:HAS_TASK]->(:Task {task_id: $id})
+            RETURN u.student_id AS student_id, s.session_id AS session_id,
+                   s.started_at AS started_at
+            ''', id=task_id)
+        return rows[0] if rows else None
+
     def list_tasks(self):
         """관리자의 이벤트 화면에서 모든 작업을 최신순으로 조회한다. 학생 정보는 넣지 않는다."""
         return self._read('''

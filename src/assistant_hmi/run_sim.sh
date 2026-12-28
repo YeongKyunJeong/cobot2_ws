@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gazebo 모의 환경과 백엔드를 함께 켠다. 종료는 Ctrl+C. 관리자 앱은 다른 터미널에서 run_operator.sh로 켠다.
-# --no-window는 창 없이, --ros는 로그인한 학생이 바뀔 때 이 PC 안의 ROS 2 노드에 알린다.
-# 로봇의 움직임은 이 PC 안의 Gazebo에만 그리므로 실제 로봇에는 아무것도 보내지 않는다.
+# --no-window는 창 없이, --ros는 로그인한 학생이 바뀔 때 ROS 2 노드에 알린다.
+# 로봇의 움직임은 Gazebo에만 그리고 실제 로봇에는 보내지 않는다.
 set -eo pipefail
 cd "$(dirname "$0")"
 source /opt/ros/jazzy/setup.bash

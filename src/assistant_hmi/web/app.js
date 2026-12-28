@@ -88,7 +88,8 @@ async function ask(text) {
       await api('tasks', unsent);
       $('text').value = '';
     } catch (error) {
-      if (error.status) unsent = null;
+      // 504는 접수됐는지 알 수 없는 경우라 다시 누르면 같은 번호로 보낸다.
+      if (error.status && error.status !== 504) unsent = null;
       throw error;
     }
     unsent = null;
@@ -228,6 +229,7 @@ function render() {
   $('desk').textContent = !online ? '상태 확인 중' : (view.mode === 'MOCK' ? '모의 실행 · ' : '') + (view.notice ? '장비 확인 중' : busy ? '학습대 사용 중' : '학습대 비어 있음');
   $('desk').className = 'desk' + (!online ? ' off' : busy ? ' busy' : '');
   $('tools').hidden = view?.mode !== 'MOCK';
+  $('scenario-row').hidden = !view?.scenarios;
   document.querySelectorAll('[data-ask], #ask-form button, #voice button').forEach(button => { button.disabled = !online || busy || sending; });
   $('ask').hidden = !view || busy;
   if (view) renderStage(view);

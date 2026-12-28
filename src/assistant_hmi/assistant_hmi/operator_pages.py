@@ -129,8 +129,14 @@ class StatusPage(QWidget):
             tone = 'bad'
         manual = view['manual'] if view else None
         idle = VERDICTS.get(task['phase'], '정상 진행 중') if task else '새 요청을 기다리는 중'
+        if online and task and task['code'] == 'NOT_IMPLEMENTED':
+            idle, tone = '아직 없는 기능입니다', 'plain'
+            notes = ['작업 관리자에 아직 만들어지지 않았습니다. 고장이 아닙니다.']
         # 작업이 끝난 뒤에도 로봇이 잠겨 있으면 그것이 지금 할 일이다.
-        if online and manual['gate'] and not (task and task['can_cancel']):
+        if online and manual['gate'] == 'MANAGER_OFFLINE':
+            idle, tone = '작업 관리자 연결 안 됨', 'bad'
+            notes = ['할 일: 작업 관리자가 켜져 있는지 확인하세요. 아래 작업은 마지막으로 받은 내용입니다.']
+        elif online and manual['gate'] and not (task and task['can_cancel']):
             idle, step, tone = (
                 ('로봇이 멈춰 있습니다', '주변을 확인하고 정지를 해제하세요.', 'bad') if manual['locked']
                 else ('수동 조작 중', '점검을 마치면 수동 모드를 끄세요.', 'warn') if manual['on']
@@ -164,7 +170,8 @@ class StatusPage(QWidget):
             if robot.get('gripper_connected') else ('연결 안 됨', 'bad'),
             '잡고 있는 물건': (OBJECTS.get(held, held), 'plain') if held else
             UNKNOWN if robot.get('gripper_state') == 'UNKNOWN' else ('없음', 'plain'),
-            '카메라': ('준비됨', 'plain') if ai.get('camera_ready') else ('사용 불가', 'bad'),
+            '카메라': UNKNOWN if ai.get('camera_ready') is None else
+            ('준비됨', 'plain') if ai['camera_ready'] else ('사용 불가', 'bad'),
             'AI': AI.get(ai.get('state'), UNKNOWN),
             '풀이 검산': CHECKS.get(task['check_state'], UNKNOWN) if task else ('-', 'plain'),
             '기록 저장': ('저장 실패', 'bad') if view and (view['db_down'] or view['rejected'])

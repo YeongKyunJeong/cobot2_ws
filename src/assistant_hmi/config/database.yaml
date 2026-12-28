@@ -1,4 +1,4 @@
-# 학습 기록 DB 접속 설정. 비밀번호는 여기 적지 않고 환경변수로 받는다.
+# 학습 기록 DB 접속 설정.
 uri: bolt://localhost:7687       # docker-compose.yml에서 연 Bolt 주소
 user: neo4j                      # Neo4j 기본 사용자
 database: neo4j                  # Community 버전의 기본 DB 이름

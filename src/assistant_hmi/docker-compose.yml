@@ -10,7 +10,7 @@ services:
     stop_grace_period: 60s   # 기록을 정리하고 정상 종료할 시간
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?저장소 루트의 .env에 NEO4J_PASSWORD를 설정하세요}
-    ports:            # 이 PC에서만 접속할 수 있다.
+    ports:
       - "127.0.0.1:7474:7474"   # 브라우저 화면
       - "127.0.0.1:7687:7687"   # 백엔드 접속(Bolt)
     volumes:

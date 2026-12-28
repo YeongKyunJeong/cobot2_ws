@@ -71,12 +71,12 @@ def test_every_flow_moves_smoothly(clock, scenario, text, answers):
         manager = MockTaskManager(load('mock.yaml'), lambda state: phases.append(state), robot)
         manager.scenario = scenario
         robot.on_change = lambda: states.append(robot.snapshot())
-        manager.submit('r', 'TEXT', text, 'student')
+        await manager.submit('r', 'TEXT', text, 'student')
         waiting = iter(answers)
         while not manager.runner.done():
             await asyncio.sleep(0)
             if manager.state['phase'] == 'WAITING_USER' and not manager.choice.done():
-                manager.answer(manager.state['task_id'], manager.state['prompt_id'], next(waiting))
+                await manager.answer(manager.state['task_id'], manager.state['prompt_id'], next(waiting))
         return manager
 
     asyncio.run(run())

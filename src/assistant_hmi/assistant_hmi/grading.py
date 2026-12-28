@@ -1,7 +1,7 @@
 """학생이 적은 답을 AI 없이 정해진 규칙으로 읽어 정답과 비교한다.
 
 입력은 문제 dict와 학생 답, 출력은 맞았는지 여부다. 읽을 수 없는 답은 오답으로 치지 않고
-AnswerError를 내어 다시 적게 한다. 외부 접근은 없으며 답을 코드로 실행하지 않는다.
+AnswerError를 내어 다시 적게 한다.
 """
 import re
 from fractions import Fraction

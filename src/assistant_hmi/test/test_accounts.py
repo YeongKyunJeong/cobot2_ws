@@ -5,15 +5,15 @@ from uuid import uuid4
 import pytest
 
 from assistant_hmi import accounts
-from test_server import OPERATOR, PASSWORD, course, env, login, real_store  # noqa: F401
+from helpers import OPERATOR, PASSWORD, login
 
 
 @pytest.fixture
-def new_id(real_store):  # noqa: F811
+def new_id(store):
     """시험용 새 아이디를 제공하고, 끝나면 그 아이디로 만든 계정을 지운다."""
     login_id = f'test-{uuid4()}'
     yield login_id
-    real_store._write(lambda tx: tx.run('MATCH (u:Student {login_id: $id}) DETACH DELETE u',
+    store._write(lambda tx: tx.run('MATCH (u:Student {login_id: $id}) DETACH DELETE u',
                                         id=login_id).consume())
 
 
@@ -23,9 +23,9 @@ def sign_up(client, login_id, name='김학생', password='비밀 번호 1'):
         'name': name, 'login_id': login_id, 'password': password})
 
 
-def test_sign_up_logs_in_and_hides_password(env, new_id):  # noqa: F811
+def test_sign_up_logs_in_and_hides_password(env, new_id):
     """가입하면 바로 로그인되고, 비밀번호는 해시로만 저장되며 응답에도 나오지 않는다."""
-    client, store, _ = env  # noqa: F811
+    client, store, _ = env
     assert client.post('/api/accounts/check', json={'login_id': new_id}).json()['available']
     reply = sign_up(client, new_id)
     assert reply.status_code == 201 and set(reply.json()) == {'student_id', 'name', 'login_id'}
@@ -38,7 +38,7 @@ def test_sign_up_logs_in_and_hides_password(env, new_id):  # noqa: F811
         'login_id': new_id.upper(), 'password': '비밀 번호 1'}).status_code == 200
 
 
-def test_duplicate_id_is_refused(env, new_id):  # noqa: F811
+def test_duplicate_id_is_refused(env, new_id):
     """대소문자만 다른 아이디도 겹친 것으로 막고, 이름이 같은 것은 허용한다."""
     client, _, prefix = env
     assert sign_up(client, new_id).status_code == 201
@@ -52,19 +52,19 @@ def test_duplicate_id_is_refused(env, new_id):  # noqa: F811
     assert client.get('/api/me').json()['name'] == 'A'
 
 
-def test_simultaneous_sign_up_makes_one(real_store, new_id):  # noqa: F811
+def test_simultaneous_sign_up_makes_one(store, new_id):
     """두 사람이 같은 순간에 같은 아이디로 가입해도 하나만 만들어진다."""
     def create(_):
         """계정을 만들고 성공 여부를 반환한다."""
         try:
-            return bool(accounts.create_account(real_store, '학생', new_id, 'pw'))
+            return bool(accounts.create_account(store, '학생', new_id, 'pw'))
         except accounts.DuplicateId:
             return False
     with ThreadPoolExecutor(4) as pool:
         assert sorted(pool.map(create, range(4))) == [False, False, False, True]
 
 
-def test_wrong_login_tells_nothing(env):  # noqa: F811
+def test_wrong_login_tells_nothing(env):
     """없는 아이디와 틀린 비밀번호를 같은 문장으로 거절한다."""
     client, _, prefix = env
     wrong = client.post('/api/login', json={'login_id': prefix + 'a', 'password': 'x'})
@@ -73,7 +73,7 @@ def test_wrong_login_tells_nothing(env):  # noqa: F811
     assert client.get('/api/me').status_code == 401
 
 
-def test_password_change_ends_other_logins(env):  # noqa: F811
+def test_password_change_ends_other_logins(env):
     """현재 비밀번호를 알아야 바꿀 수 있고, 바꾸면 다른 브라우저만 로그아웃된다."""
     client, _, prefix = env
     login(client, prefix + 'a')
@@ -90,7 +90,7 @@ def test_password_change_ends_other_logins(env):  # noqa: F811
         'login_id': prefix + 'a', 'password': PASSWORD}).status_code == 403
 
 
-def test_operator_can_only_reset(env):  # noqa: F811
+def test_operator_can_only_reset(env):
     """관리자는 해시 없이 목록을 보고 임시 비밀번호를 만들며, 그 학생의 로그인은 끊긴다."""
     client, _, prefix = env
     login(client, prefix + 'a')

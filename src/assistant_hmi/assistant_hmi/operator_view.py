@@ -1,6 +1,6 @@
 """현재 작업 상태를 관리자 화면에 필요한 내용으로 바꾼다.
 
-입력은 LearningService의 상태, 출력은 JSON으로 보낼 dict다. 학생 이름과 번호, 해설은 넣지 않는다.
+입력은 LearningService의 상태, 출력은 JSON으로 보낼 dict다. 학생 정보와 해설은 관리자 앱에서 쓰지 않으므로 넣지 않는다.
 """
 from .records import FINAL_PHASES
 from .service import item_statuses
@@ -25,7 +25,14 @@ GUIDES = {
     'PAGE_UNREADABLE': '두 번 촬영했지만 읽지 못했습니다. 책 위치와 조명, 카메라 초점을 확인하세요.',
     'CHECK_FAILED': '풀이 검산에 실패해 판서하지 않았습니다. 판독한 식이 교재와 같은지 확인하세요.',
     'UNKNOWN_INTENT': '요청의 뜻을 알 수 없었습니다. 학생에게 다시 요청하도록 안내하세요.',
-    'INTERNAL_ERROR': '프로그램 오류입니다. 백엔드 로그를 확인하세요.'}
+    'INTERNAL_ERROR': '프로그램 오류입니다. 백엔드 로그를 확인하세요.',
+    'NOT_IMPLEMENTED': '작업 관리자에 아직 없는 기능입니다. 고장이 아닙니다.',
+    'NOT_FOUND': '요청이나 문항을 찾지 못했습니다. 학생에게 다시 요청하도록 안내하세요.',
+    'MODE_MISMATCH': '미리보기에서 예상하지 못한 결과가 나왔습니다. 로봇 주변을 확인하고 작업 관리자를 '
+                     '다시 켜세요. 취소로는 풀리지 않습니다.',
+    'MANAGER_LOST': '작업 관리자가 다시 시작돼 결과를 알 수 없습니다. 로봇과 물건의 상태를 확인하세요.',
+    **dict.fromkeys(('SERVER_UNAVAILABLE', 'SERVER_LOST', 'GOAL_REJECTED', 'ACTION_FAILED'),
+                    'AI 노드가 응답하지 않았습니다. AI 노드가 켜져 있는지, API 키가 맞는지 확인하세요.')}
 
 
 def task_steps(state, last_phase):
@@ -66,5 +73,5 @@ def operator_view(service):
             'title': TITLES.get(state['intent'], '요청 확인'),
             'request_text': state['request_text'], 'steps': task_steps(state, service.last_phase),
             'waiting': WAITING.get(phase, ''), 'guide': GUIDES.get(state['code'], ''),
-            'can_cancel': manager.active and phase != 'CANCELING'}
+            'can_cancel': manager.can_cancel}
     return view

@@ -5,9 +5,9 @@ import sys
 
 import pytest
 
-from test_server import PASSWORD, course, env, login, real_store  # noqa: F401
+from helpers import PASSWORD, login
 
-DOMAIN = '87'      # 켜져 있을지 모르는 다른 ROS 노드와 섞이지 않는 시험용 번호
+DOMAIN = '52'      # HMI 시험용 도메인
 SEND = '''
 import os, sys
 from assistant_hmi.student_topic import StudentTopic
@@ -32,7 +32,7 @@ rclpy.spin(node)
 '''
 
 
-def test_only_real_changes_are_announced(env):  # noqa: F811
+def test_only_real_changes_are_announced(env):
     """로그인과 로그아웃을 알리고, 같은 학생이 다시 로그인한 것은 알리지 않는다."""
     client, _, prefix = env
     sent = []
