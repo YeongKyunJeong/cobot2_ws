@@ -1,0 +1,13 @@
+# 호출어 "선생님" 녹음 설정
+sample_rate: 16000        # Hz. 특징 추출 모델의 입력 규격
+clip_seconds: 2.0         # 파일 하나의 길이(초)
+data_dir: wakeword_data   # 저장소 루트 기준 저장 폴더, Git 제외
+device: null              # 마이크 번호 또는 이름. null이면 시스템 기본 입력
+quiet_peak: 0.03          # 최대 음량이 이 값보다 작으면 경고 (0~1, 임시값)
+clip_peak: 0.99           # 최대 음량이 이 값 이상이면 소리 깨짐 경고 (0~1, 임시값)
+
+# 실시간 시험(live_test.py) 설정
+wake_word: "선생님"
+similar_words: ["선생", "손님", "생선", "고객님"]   # 제한 방식에서 "선생님"과 구별할 말
+model_dir: ~/.cache/vosk/vosk-model-small-ko-0.22
+block_seconds: 0.1        # 마이크에서 한 번에 읽는 길이(초)

@@ -2,7 +2,7 @@
 
 [통신 구조와 토픽명](ros2_communication.md) · v0.3 · 2026-12-28
 
-팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. `assistant_interfaces`에는 RobotState.msg와 PenCommand.srv를 구현했다. 나머지는 초안이다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
+팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. `assistant_interfaces`에는 RobotState.msg, PenCommand.srv, Choice.msg, ProblemCandidate.msg, InterpretRequest.action, SolveProblem.action을 구현했다. 나머지는 초안이다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
 ## 1. 공통 규칙
 

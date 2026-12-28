@@ -1,0 +1,15 @@
+# AI 노드 설정. 토픽·액션 이름은 /assistant 네임스페이스 기준 상대 이름이다.
+/**:
+  ros__parameters:
+    interpret_action: ai/interpret
+    solve_action: ai/solve
+    # 의도 분류 키워드 (임시 규칙, 이후 LLM으로 교체)
+    prepare_keywords: ["준비"]
+    solve_keywords: ["풀이", "풀어"]
+    cleanup_keywords: ["정리", "끝났"]
+    math_keywords: ["수학"]
+    # 모의 풀이 예제. 판서 문자(숫자, x, +, -, =, 공백)만 사용한다.
+    example_problem: "2x+3=11"
+    example_explanation: "양변에서 3을 빼면 2x=8이다. 양변을 2로 나누면 x=4이다."
+    example_answer: "x=4"
+    example_board_lines: ["2x+3=11", "2x=8", "x=4"]

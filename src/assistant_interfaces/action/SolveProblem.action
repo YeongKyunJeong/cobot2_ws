@@ -1,0 +1,13 @@
+string task_id
+string step_id
+string observation_id
+assistant_interfaces/ProblemCandidate problem
+---
+string explanation
+string answer
+string[] board_lines
+string check_state
+string code
+string detail
+---
+string stage
