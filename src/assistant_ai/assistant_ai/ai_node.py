@@ -6,10 +6,11 @@ from rclpy.action import ActionServer
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
-from .intent import interpret
+from .intent import INTENTS, interpret
 from .solver import solve
 
-CHOICES = {'PREPARE': '학습 준비', 'SOLVE': '문제 풀이', 'CLEANUP': '정리'}
+CHOICES = {'PREPARE': '학습 준비', 'GRADE': '채점', 'HINT': '힌트',
+           'SOLVE': '문제 풀이', 'CLEANUP': '정리'}
 
 
 class AiNode(Node):
@@ -18,9 +19,8 @@ class AiNode(Node):
     def __init__(self):
         """YAML 파라미터를 읽고 두 액션 서버를 연다. 누락된 값이 있으면 예외가 난다."""
         super().__init__('ai_worker')
-        self.keywords = {key: self.param(name + '_keywords', Parameter.Type.STRING_ARRAY)
-                         for key, name in (('PREPARE', 'prepare'), ('SOLVE', 'solve'),
-                                           ('CLEANUP', 'cleanup'), ('math', 'math'))}
+        self.keywords = {key: self.param(key.lower() + '_keywords', Parameter.Type.STRING_ARRAY)
+                         for key in (*INTENTS, 'math')}
         self.example = {key: self.param('example_' + key, Parameter.Type.STRING)
                         for key in ('problem', 'explanation', 'answer')}
         self.example['board_lines'] = self.param(

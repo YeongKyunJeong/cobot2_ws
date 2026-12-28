@@ -6,11 +6,8 @@ device: null              # 마이크 번호 또는 이름. null이면 시스템
 quiet_peak: 0.03          # 최대 음량이 이 값보다 작으면 경고 (0~1, 임시값)
 clip_peak: 0.99           # 최대 음량이 이 값 이상이면 소리 깨짐 경고 (0~1, 임시값)
 
-# 실시간 시험(live_test.py) 설정. 임시값이며 시험 결과로 조정한다.
-wake_word: "선생님"        # Whisper에 힌트로도 준다
-model: large-v3-turbo     # faster-whisper 모델 이름
-block_seconds: 0.2        # 말소리 구간을 검사하는 간격(초)
-end_silence_seconds: 0.5  # 이만큼 조용하면 한 마디가 끝난 것으로 본다(초)
-speech_threshold: 0.85    # 말소리로 볼 기준(0~1). 높이면 소음에 덜 반응하지만 작은 말을 놓칠 수 있다
-speech_pad_seconds: 0.2   # 말소리 앞뒤에 덧붙일 여유(초). end_silence_seconds보다 작아야 한다
-max_seconds: 10.0         # 쉬지 않고 말할 때 한 번에 인식하는 최대 길이(초)
+# 모델 비교(compare.py) 설정
+vosk_model: ~/.cache/vosk/vosk-model-small-ko-0.22
+vosk_words: ["선생님", "선생", "손님", "생선", "고객님"]   # 단어 제한 방식에서 고를 말
+whisper_models: [small, large-v3-turbo]
+speech_thresholds: [0.3, 0.5, 0.7, 0.85]   # 실시간 조건에서 비교할 말소리 판단 기준
