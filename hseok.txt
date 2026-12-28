@@ -18,6 +18,11 @@ bash scripts/pen_write.bash 'x^2 - 5x + 6 = 0' 'x = 2, 3'       # 묻지 않고 
 미리보기 · 로봇 불필요
 ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o build/preview.svg
 
+### 팀 main 합치기
+
+- 팀 메시지와 액션, 작업 관리자, AI 패키지를 feature/update에 합쳤다. 충돌 없음.
+- 네 패키지 빌드 성공. 테스트는 로봇 135개, 작업 관리자 44개, AI 37개 통과. 실물 로봇은 합친 뒤 아직 돌리지 않았다.
+
 ### 통합 준비 (계획만, 코드 없음)
 
 - 팀 일정(main, 12-28 14:50)에 보드 지우개로 판서 지우기가 로봇 제어 담당으로 추가됐다. 12-29 단독 시험, 12-30 실기, 12-31 연속 시험.
