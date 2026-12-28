@@ -7,7 +7,7 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 
 | 확인할 내용 | 바로가기 |
 | --- | --- |
-| 학습 준비·문제 풀이 판서·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
+| 학습 준비·채점과 힌트·요청 시 풀이 판서와 음성 해설·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF · 12월 24일 이전 기획](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
 | 학생 웹·관리자 PC, 음성 문항 지정과 학습 이력 | [HMI 1차 기획안](docs/planning/학습비서_화면_설계.md) · [학생 웹 시안](docs/planning/screens/student-web.svg) · [관리자 PC 시안](docs/planning/screens/operator-pc.svg) |
 | 담당별 일일 계획과 통합 시험 기준 | [개발·통합 일정](docs/planning/학습비서_개발_통합_일정.md) · [진행 상황 기록용 Excel](docs/planning/outputs/20261224-plan/학습비서_개발_통합_일정.xlsx) |
 | 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안](docs/ros2_interfaces.md) |

@@ -1,6 +1,6 @@
 # ROS 2 메시지·서비스·액션 정의 초안
 
-[통신 구조와 토픽명](ros2_communication.md) · v0.2 · 2026-12-24
+[통신 구조와 토픽명](ros2_communication.md) · v0.3 · 2026-12-28
 
 팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. `assistant_interfaces`에는 RobotState.msg와 PenCommand.srv를 구현했다. 나머지는 초안이다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `request_id` | 입력 어댑터 | 한 발화 또는 한 번의 제출. 같은 요청을 재전송할 때 유지 |
 | `session_id` | 작업 관리자 | 준비에서 정리까지. 준비 없이 시작한 풀이·정리도 세션을 만들고 모르는 보관 위치는 확인 요청 |
-| `task_id` | 작업 관리자 | 한 번의 준비·풀이·정리. 접수된 요청마다 하나 |
+| `task_id` | 작업 관리자 | 한 번의 준비·채점·힌트·풀이·정리. 접수된 요청마다 하나 |
 | `step_id` | 작업 관리자 | 하위 액션 한 번. 재관측할 때 새로 발급하고 액션의 ROS Goal UUID와 매핑 |
 | `observation_id` | AI | 한 번의 촬영·인식 결과. 같은 장면의 후보와 미리보기를 연결 |
 | `prompt_id` | 작업 관리자 | 현재 질문 한 개. 수락·취소·문항 변경 후 만료 |
@@ -43,11 +43,12 @@ assistant_interfaces/Choice[] choices
 string problem_text
 string explanation
 string[] board_lines
+assistant_interfaces/GradeResult[] grades
 string code
 string detail
 ```
 
-`phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
+`grades`는 채점·힌트 작업에서만 채우고 정답은 넣지 않는다. `phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
 
 판서 경로만 확인한 작업은 `phase=PREVIEWED`, `code=PREVIEW_ONLY`로 종료하는 안을 제안한다. 결과를 표시할 때까지 해당 작업과 단계 ID를 유지한다. `RobotState.state=WRITING`은 실제 판서 중일 때만 쓴다.
 
@@ -136,6 +137,21 @@ sensor_msgs/RegionOfInterest roi
 ```
 
 `read_state`는 READABLE / UNCERTAIN / UNREADABLE로 구분한다. ROI는 원본 컬러 영상의 픽셀 좌표다. 번호와 판독문은 구분한다. 번호가 같아도 서로 다른 후보일 수 있다.
+
+### msg/GradeResult.msg · 신규 제안
+
+```text
+string candidate_id
+string problem_number
+string problem_text
+string student_answer
+string[] student_work
+string grade_state
+string feedback
+string hint
+```
+
+`grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 요청받은 문항에만 채운다.
 
 ### msg/Scene.msg
 
@@ -262,7 +278,7 @@ string detail
 string stage
 ```
 
-`intent`는 PREPARE / SOLVE / CLEANUP / UNKNOWN이다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+`intent`는 PREPARE / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
 
 ### action/Observe.action
 
@@ -284,6 +300,40 @@ string stage
 
 `purpose`는 LOCATE / INVENTORY / READ_PAGE / VERIFY다. 촬영 시각이 `not_before`보다 이른 프레임은 제외한다. AI는 같은 세션에서 물체의 동일성을 확인할 수 있을 때만 이전 ID를 유지한다. VERIFY에서는 대상 ID와 목적 구역 또는 판서 줄을 대조한다. 결과 코드는 `scene.code`를 사용한다. 관측 성공과 대상 일치는 별도 판정이다.
 
+### action/GradePage.action · 신규 제안
+
+```text
+string session_id
+string task_id
+string step_id
+string observation_id
+string[] hint_candidate_ids
+---
+assistant_interfaces/GradeResult[] results
+string code
+string detail
+---
+string stage
+```
+
+AI는 `observation_id`로 촬영한 페이지를 찾는다. 해당 관측이 없으면 `STALE_OBSERVATION`을 반환하고 작업 관리자가 다시 촬영한다. `hint_candidate_ids`가 비어 있으면 힌트 없이 채점과 피드백만 반환한다. `code=OK`는 채점 처리가 끝났다는 뜻이며 모든 문항이 확정됐다는 뜻이 아니다.
+
+### action/Speak.action · 신규 제안
+
+```text
+string task_id
+string step_id
+string text
+---
+bool completed
+string code
+string detail
+---
+string stage
+```
+
+채점 피드백, 힌트, 풀이 해설을 스피커로 재생한다. 재생하는 동안에는 로봇의 목소리를 호출어나 명령으로 받지 않는다.
+
 ### action/SolveProblem.action
 
 ```text
@@ -302,7 +352,7 @@ string detail
 string stage
 ```
 
-`check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
+`check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. `explanation`은 음성 해설로도 읽으므로 말로 들었을 때 이해되는 문장으로 쓴다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
 
 ### action/ExecuteMotion.action (설계 초안, 미구현)
 
