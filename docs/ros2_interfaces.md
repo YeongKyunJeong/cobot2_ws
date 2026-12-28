@@ -1,6 +1,6 @@
 # ROS 2 메시지·서비스·액션 정의 초안
 
-[통신 구조와 토픽명](ros2_communication.md) · v0.4 · 2026-12-28
+[통신 구조와 토픽명](ros2_communication.md) · v0.5 · 2026-12-28
 
 팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. `assistant_interfaces`에는 RobotState.msg, PenCommand.srv, Choice.msg, ProblemCandidate.msg, InterpretRequest.action, SolveProblem.action을 구현했다. 나머지는 초안이다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
@@ -158,7 +158,7 @@ string[] concept_ids
 string[] cause_concept_ids
 ```
 
-`grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 INCORRECT와 BLANK 문항에 한 개씩 채점할 때 미리 만든다. BLANK에는 풀이를 시작할 첫 단계를 안내한다. CORRECT와 UNCERTAIN에서는 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
+`grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 INCORRECT와 BLANK 문항에 한 개씩 채점할 때 미리 만든다. INCORRECT에는 처음 잘못된 지점에서 다음 한 단계를, BLANK에는 풀이를 시작할 첫 단계를 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념으로 다음 단계를 안내한다. CORRECT와 UNCERTAIN에서는 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
 
 ### msg/Scene.msg
 
@@ -251,6 +251,8 @@ string code
 string detail
 ```
 
+문항 선택과 풀이 전 확인은 별개 질문이다. 문항이 하나로 정해져도 번호와 식을 읽고 새 `prompt_id`로 확인을 요청한다. 음성 입력과 웹은 현재 `TaskState.choices`에서 고른 `choice_id`를 보낸다. 긍정 응답을 받기 전에는 `solve`를 호출하지 않는다.
+
 활성 질문에 포함된 선택지만 받는다. 질문이 만료되면 STALE_PROMPT, 목록 밖의 값이면 INVALID_CHOICE다. 답변이 수락되어도 장비와 현장 조건은 다시 확인한다.
 
 ### srv/CancelTask.srv
@@ -323,7 +325,7 @@ string detail
 string stage
 ```
 
-AI는 `observation_id`로 촬영한 페이지를 찾는다. 해당 관측이 없으면 `STALE_OBSERVATION`을 반환하고 작업 관리자가 다시 촬영한다. 채점·피드백과 함께 힌트도 미리 만들어 반환한다. 작업 관리자가 힌트를 보관하므로 HINT 요청 때 AI를 다시 호출하지 않는다. `code=OK`는 채점 처리가 끝났다는 뜻이며 모든 문항이 확정됐다는 뜻이 아니다.
+AI는 `observation_id`로 촬영한 페이지를 찾는다. 해당 관측이 없으면 `STALE_OBSERVATION`을 반환하고 작업 관리자가 다시 촬영한다. 채점·피드백과 함께 힌트도 미리 만들어 반환한다. 작업 관리자는 해당 채점 시도와 문항에 연결해 힌트를 보관한다. HINT 요청 때 해당 힌트만 `TaskState.grades[].hint`로 웹에 표시하고 같은 문장을 `Speak`로 읽는다. 힌트를 위해 `grade`나 `solve`를 다시 호출하거나 판서를 요청하지 않는다. `code=OK`는 채점 처리가 끝났다는 뜻이며 모든 문항이 확정됐다는 뜻이 아니다.
 
 ### action/Speak.action · 신규 제안
 
@@ -443,6 +445,24 @@ choices:
 task_id: t-02
 prompt_id: p-01
 choice_id: q3
+---
+# 번호 선택 뒤 같은 작업의 풀이 전 확인 예시. 한 문항만 있어도 이 질문은 필요하다.
+task_id: t-02
+intent: SOLVE
+phase: WAITING_USER
+observation_id: obs-07
+problem_number: "3"
+problem_text: "2x+3=11"
+prompt_id: p-02
+question: "3번, 2x 더하기 3은 11, 맞나요?"
+choices:
+  - {choice_id: confirm, label: "맞아요"}
+  - {choice_id: retry, label: "아니에요"}
+---
+# /assistant/task/answer 요청 예시. 거절하면 다시 촬영하거나 번호를 묻는다.
+task_id: t-02
+prompt_id: p-02
+choice_id: confirm
 ```
 
 | 코드 예시 | 작업 관리자 동작 |

@@ -7,10 +7,10 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 
 | 확인할 내용 | 바로가기 |
 | --- | --- |
-| 학습 준비·채점과 힌트·요청 시 풀이 판서와 음성 해설·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF · 12월 24일 이전 기획](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
-| 학생 웹·관리자 PC, 음성 문항 지정과 학습 이력 | [HMI 1차 기획안](docs/planning/학습비서_화면_설계.md) · [학생 웹 시안](docs/planning/screens/student-web.svg) · [관리자 PC 시안](docs/planning/screens/operator-pc.svg) |
+| 학습 준비·채점과 힌트·요청 시 풀이 판서와 음성 해설·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서 v1.3](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF · 12월 24일 이전 기획](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
+| 학생 웹·관리자 PC, 음성 문항 지정과 학습 이력 | [HMI 2차 기획안](docs/planning/학습비서_화면_설계.md) · [학생 웹 시안](docs/planning/screens/student-web.svg) · [관리자 PC 시안](docs/planning/screens/operator-pc.svg) |
 | 담당별 일일 계획과 통합 시험 기준 | [개발·통합 일정](docs/planning/학습비서_개발_통합_일정.md) · [진행 상황 기록용 Excel](docs/planning/outputs/20261224-plan/학습비서_개발_통합_일정.xlsx) |
-| 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안](docs/ros2_interfaces.md) |
+| 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명 v0.5](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안 v0.5](docs/ros2_interfaces.md) |
 | 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
 
 **2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
@@ -27,7 +27,7 @@ ROS 2 통신 문서 두 개는 팀 협의용 초안입니다. 현재 브링업�
 
 ## 판서 미리보기와 ROS 2 연동
 
-로봇 제어 담당이 공유한 버전은 `WRITE` 요청에 SVG 경로를 만들고 `PREVIEW_ONLY`를 반환합니다. 이 단계에서는 팔과 그리퍼가 움직이지 않습니다. 아래 이름은 팀 통합을 위한 **제안**이며, 현재 이 저장소에는 테스트 발행기만 있습니다.
+실물 판서는 [펜 제어 서비스](src/assistant_robot/PEN_REAL.md) `/assistant/pen`으로 제어합니다. 아래 표는 단독 시험과 향후 통합을 위한 설계입니다. `board_preview` 수신 노드와 `ExecuteMotion` 액션은 아직 제안 단계입니다. `PREVIEW_ONLY`는 SVG 경로만 생성한 결과입니다.
 
 | 구분 | 통신 경로 | 역할 |
 | --- | --- | --- |
