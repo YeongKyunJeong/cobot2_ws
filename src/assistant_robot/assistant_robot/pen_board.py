@@ -71,6 +71,23 @@ class Board:
             raise ValueError('contact outside inset board')
         self.center = contact[:3].copy()
 
+    def level(self, points):
+        """펜촉으로 잰 여러 접촉점(mm)에 평면을 맞춰 보드의 실제 기울기와 높이로 바꾼다."""
+        points = np.asarray(points, dtype=float)
+        if points.ndim != 2 or points.shape[1] != 3 or len(points) < 3 or not np.isfinite(points).all():
+            raise ValueError('보드 접촉점은 3개 이상 필요')
+        center = points.mean(axis=0)
+        _, s, vh = np.linalg.svd(points-center)
+        normal = vh[-1]*np.sign(vh[-1][2])
+        if s[1] < 20:
+            raise ValueError('보드 접촉점이 한 줄에 몰려 있음')
+        self.fit_error = max(abs((points-center) @ normal))
+        if self.fit_error > .7:
+            raise ValueError(f'보드 접촉점이 평면에서 {self.fit_error:.2f} mm 벗어남. 펜 고정과 보드를 확인하세요')
+        if normal @ self.normal < np.cos(np.radians(3)):
+            raise ValueError('측정한 보드 기울기가 모서리 추정과 3도 넘게 다름')
+        self.normal, self.center = normal, center
+
     def guard(self, start, end):
         if segment_distance(start[:3], end[:3], self.p2) <= self.radius+1:
             raise ValueError('segment enters P2 exclusion')

@@ -27,7 +27,7 @@ def test_real_robot_is_rejected_before_motion():
 
 def test_full_cycle_and_drawing(monkeypatch):
     monkeypatch.setattr('assistant_robot.pen_real.time.sleep', lambda _: None)
-    steps = generate(CFG, HOME, ['123'], contact=True)
+    steps = generate(CFG, HOME, ['123'])
     arm, hand = Mock(), pv.VirtualRG2(CFG)
     execute(arm, hand, CFG, HOME, steps, joints=[0]*6)
     assert hand.read() == (0, 0, 30.)

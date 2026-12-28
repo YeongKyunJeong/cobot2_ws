@@ -11,10 +11,9 @@ CFG = dict(contact=[530, 20, 100, 0, 180, 0], tcp='test', minimum=[100, -300, 0]
            p2=[350, -120, 100, 0, 180, 0], p3=[670, -120, 100, 0, 180, 0])
 
 
-@pytest.mark.parametrize('contact,z', [(False, 105), (True, 100)])
-def test_cycle(contact, z):
-    steps = generate(CFG, HOME, ['x=5'], contact)
-    assert all(p[2] == z for label, p in steps if label == 'stroke')
+def test_cycle():
+    steps = generate(CFG, HOME, ['x=5'])
+    assert all(p[2] == 100 for label, p in steps if label == 'stroke')
     assert [k for k, p in steps if p is None] == ['open', 'grip', 'release']
     assert steps[-1][0] == 'home'
 
@@ -69,17 +68,6 @@ def test_shorter_route_preserves_edges(lines):
         assert travel(route, 10) < 0.6 * travel(raw, 10)
 
 
-def test_air_write_same_xy_and_order():
-    import numpy as np
-    air = generate(CFG, HOME, ['123'])
-    write = generate(CFG, HOME, ['123'], contact=True)
-    assert len(air) == len(write)
-    for (stage, a), (other, b) in zip(air, write):
-        assert stage == other
-        if a is not None:
-            assert np.allclose(a-b, [0, 0, 5 if stage == 'stroke' else 0, 0, 0, 0])
-
-
 def test_segment_entering_p2_is_blocked():
     import numpy as np
     from assistant_robot.pen_board import Board
@@ -101,8 +89,8 @@ def test_supplied_board_and_cycle(monkeypatch):
     assert board.error == pytest.approx(.413, abs=.001)
     text = ['3x-2=2x+7', '3x-2x=7+2', 'x=9']
     with pytest.raises(ValueError, match='contact'):
-        generate(dict(cfg, contact=None), HOME, text, True)
-    steps = generate(cfg, HOME, text, True)
+        generate(dict(cfg, contact=None), HOME, text)
+    steps = generate(cfg, HOME, text)
     for label, pose in steps:
         if label == 'stroke':
             assert np.all(board.A @ pose[:2] <= board.b + 1e-6)
@@ -193,6 +181,7 @@ def test_check_pick_rejects_low_sweep():
 def test_empty_recovery():
     from assistant_robot.pen_real import recover
     arm, hand = Mock(), Mock()
+    arm.pose.return_value = CFG['pick']
     recover('release_at_pick', arm, hand, CFG, HOME, [0]*6)
     hand.command.assert_called_once_with(False)
     arm.line.assert_not_called()
@@ -231,10 +220,9 @@ def test_pick_only_and_lift_interlock(bit, monkeypatch):
             g.command(True, close_only=True)
 
 
-@pytest.mark.parametrize('contact', [True, False])
-def test_held_board_only(contact):
+def test_held_board_only():
     from assistant_robot.pen_real import board_only
-    steps = board_only(generate(CFG, HOME, ['123'], contact))
+    steps = board_only(generate(CFG, HOME, ['123']))
     assert steps[0][0] == 'transfer'
     assert steps[-1][1].tolist() == CFG['above']
     assert any(name == 'stroke' for name, _ in steps)
@@ -250,7 +238,7 @@ def test_five_stages_match_cycle(monkeypatch):
     from assistant_robot.pen_real import board_only, stage_steps
     import numpy as np
     monkeypatch.setattr('assistant_robot.pen_real.time.sleep', lambda _: None)
-    full = generate(CFG, HOME, ['123'], True)
+    full = generate(CFG, HOME, ['123'])
     combined = []
     for stage in ('go_pen', 'grip_pen', 'board', 'place_pen'):
         if stage == 'board':
@@ -271,12 +259,12 @@ def test_five_stages_match_cycle(monkeypatch):
 
 def test_optional_pen_width_for_board():
     cfg = dict(CFG, close_mm=15., held_mm=None)
-    assert generate(cfg, HOME, ['123'], contact=True)
+    assert generate(cfg, HOME, ['123'])
     del cfg['held_mm']
     assert generate(cfg, HOME, ['123'])
     for field in ('contact', 'minimum', 'maximum'):
         with pytest.raises(ValueError, match=field):
-            generate({**cfg, field: None}, HOME, ['1'], contact=True)
+            generate({**cfg, field: None}, HOME, ['1'])
 
 
 @pytest.mark.parametrize('tilt,ok', [(10, True), (12.9, True), (0, False), (14, False)])
@@ -286,10 +274,10 @@ def test_writing_angle(tilt, ok):
                contact=[530, 20, 100, 0, 180-tilt, 0])
     assert writing_angle(cfg, cfg['contact'], [0, 0, 1]) == pytest.approx(90-tilt)
     if ok:
-        assert generate(cfg, HOME, ['1'], contact=True)
+        assert generate(cfg, HOME, ['1'])
     else:
         with pytest.raises(ValueError, match='필기 각도'):
-            generate(cfg, HOME, ['1'], contact=True)
+            generate(cfg, HOME, ['1'])
 
 
 @pytest.mark.parametrize('stage', ['pick_pen', 'grip_pen'])
@@ -324,7 +312,7 @@ def test_configured_speeds_and_slow_touch():
 
 def test_only_board_descent_is_slow():
     from assistant_robot.pen_real import board_only
-    steps = board_only(generate(CFG, HOME, ['123'], True))
+    steps = board_only(generate(CFG, HOME, ['123']))
     arm = Mock()
     execute(arm, Mock(), CFG, HOME, steps, stage='board', joints=[0]*6)
     for i, c in enumerate(arm.line.call_args_list):
@@ -346,6 +334,7 @@ def test_release_at_pick_while_holding(monkeypatch):
         return Mock(isError=lambda: False)
     g.client.write_registers.side_effect = write
     arm = Mock()
+    arm.pose.return_value = CFG['pick']
     recover('release_at_pick', arm, g, CFG, HOME, [0]*6)
     g.client.write_registers.assert_called_once()
     arm.check_pose.assert_called_once()

@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 
+from .math_font import write_math
 from .stroke_font import FONT
 
 SUPERSCRIPT = {'²': '2', '³': '3'}
@@ -56,12 +57,16 @@ def main():
     from .board_calibration import residual
     parser = argparse.ArgumentParser()
     parser.add_argument('lines', nargs='+')
+    parser.add_argument('--font', choices=('math', 'block'), default='math')
     parser.add_argument('-o', default='board_preview.svg')
     args = parser.parse_args()
     path = Path(get_package_share_directory('assistant_robot'))/'config/teaching_points.yaml'
     print(f'P1 plane residual: {residual(yaml.safe_load(path.read_text())):.2f} mm')
     try:
-        strokes = plan(args.lines)
+        if args.font == 'math':
+            strokes = [[p for section in stroke for p in section] for stroke in write_math(args.lines)]
+        else:
+            strokes = plan(args.lines)
     except ValueError as error:
         parser.error(str(error))
     Path(args.o).write_text(svg(strokes))

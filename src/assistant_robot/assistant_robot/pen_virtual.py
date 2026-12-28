@@ -48,6 +48,11 @@ class VirtualArm(Arm):
         super().check_pose(target)
         self.reached.append(np.array(target[:3], dtype=float))
 
+    def curve(self, targets):
+        super().curve(targets)
+        # 그림에는 지나가도록 명령한 곡선점을 넣는다. 끝점만 도달을 확인한 값이다.
+        self.reached[-1:] = [np.array(p[:3], dtype=float) for p in targets]
+
 
 class VirtualRG2:
     """항상 펜을 잡는 모의 그리퍼. 실제 파지 성공을 검증하지 않는다."""
@@ -106,6 +111,7 @@ def setup(arm, cfg, home):
 def drawing(cfg, points):
     """도달점 중 보드 접촉 높이의 이동을 위에서 본 SVG로 바꾼다. 단위는 mm다."""
     contact = vector(cfg['contact'], 6)
+    contact[2] += float(cfg.get('contact_lift_mm', 0.))
     items = []
     for a, b in zip(points, points[1:]):
         if not np.allclose(a, b) and max(abs(a[2]-contact[2]), abs(b[2]-contact[2])) < 4:
@@ -124,7 +130,7 @@ def main():
         folder = Path('src/assistant_robot/config')
         cfg = yaml.safe_load((folder/'pen_real.yaml').read_text())
         home = yaml.safe_load((folder/'m0609_home.yaml').read_text())
-        steps = generate(cfg, home, args.lines, contact=True)
+        steps = generate(cfg, home, args.lines)
         rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
         node = rclpy.create_node('pen_virtual')
         try:
