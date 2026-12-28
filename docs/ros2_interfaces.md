@@ -100,7 +100,7 @@ string code
 string detail
 ```
 
-선택 기능이다. `state`는 IDLE / LISTENING / TRANSCRIBING / SUBMITTING / ERROR를 제안한다.
+선택 기능이다. AI 담당의 입력 어댑터가 발행한다. `state`는 IDLE / LISTENING / TRANSCRIBING / SUBMITTING / ERROR를 제안한다.
 
 ### msg/Choice.msg
 
