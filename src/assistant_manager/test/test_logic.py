@@ -17,15 +17,19 @@ SOLUTION = {'explanation': 'e', 'answer': 'x=4', 'board_lines': ['2x=8', 'x=4'],
 class Hand:
     """시작·취소 요청을 기록만 하는 실행기. 시험이 원하는 때에 결과를 넣는다."""
 
-    label = '시험'
-
     def __init__(self):
         """빈 기록으로 시작한다."""
-        self.started, self.canceled = [], []
+        self.started, self.canceled, self.problems = [], [], []
 
-    def start(self, step_id, kind, state, finish):
-        """시작한 단계의 ID와 종류를 기록한다."""
+    def describe(self, kind):
+        """상태에 표시할 시험용 설명을 반환한다."""
+        return '시험'
+
+    def start(self, step_id, kind, state, finish, problem=None):
+        """시작한 단계의 ID와 종류, 받은 문항 원본을 기록한다."""
         self.started.append((step_id, kind))
+        if problem:
+            self.problems.append(problem)
 
     def cancel(self, step_id):
         """취소한 단계의 ID를 기록한다."""
@@ -265,6 +269,52 @@ def test_unknown_intent():
     bench.submit()
     bench.finish(data={'intent': 'UNKNOWN'})
     assert (bench.state.phase, bench.state.code) == ('FAILED', 'NOT_FOUND')
+
+
+def test_original_problem_is_kept_until_solved():
+    """고른 문항 원본이 그대로 풀이에 전달되고 이후 폐기되는지 확인한다."""
+    bench = Bench()
+    bench.submit()
+    bench.finish(data={'intent': 'SOLVE'})
+    items = [ProblemCandidate(candidate_id=f'c{i}', problem_number=str(i), text=f'x={i}',
+                              read_state='UNCERTAIN') for i in (1, 2)]
+    items[1].roi.width = 77
+    bench.finish(data={'observation_id': 'o1', 'page': '1', 'problems': items})
+    bench.answer('c2')
+    bench.answer('confirm')
+    assert bench.worker.problems == [items[1]]
+    bench.finish(status='ABORTED', code='API_ERROR')
+    assert bench.logic.selected is None
+
+
+@pytest.mark.parametrize('stop', ['retry', 'cancel'])
+def test_selection_is_dropped(stop):
+    """재관측과 취소 때 이전 선택을 버리는지 확인한다."""
+    bench = Bench().observed()
+    assert bench.logic.selected
+    if stop == 'retry':
+        bench.answer('retry')
+    else:
+        bench.logic.cancel(bench.state.task_id)
+    assert bench.logic.selected is None
+
+
+def test_stale_observation():
+    """확인한 문항의 관측 ID가 현재와 다르면 풀이를 요청하지 않는지 확인한다."""
+    bench = Bench().observed()
+    bench.state.observation_id = 'other'
+    bench.answer('confirm')
+    assert (bench.state.phase, bench.state.code) == ('FAILED', 'STALE_OBSERVATION')
+    assert not bench.worker.problems
+
+
+def test_unknown_choices_are_filtered():
+    """처리할 수 없는 의도 선택지는 보여 주지 않는지 확인한다."""
+    bench = Bench()
+    bench.submit()
+    bench.finish(data={'intent': 'UNKNOWN', 'choices': [
+        Choice(choice_id='DANCE', label='춤'), Choice(choice_id='SOLVE', label='풀이')]})
+    assert [item.choice_id for item in bench.state.choices] == ['SOLVE']
 
 
 def test_unavailable_worker():

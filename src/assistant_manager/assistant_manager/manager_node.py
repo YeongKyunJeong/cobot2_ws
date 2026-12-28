@@ -1,17 +1,19 @@
-"""작업 관리자 ROS 2 노드. 로봇, 카메라, 외부 API에 접근하지 않는다.
+"""작업 관리자 ROS 2 노드. 로봇, 카메라, 외부 API에 직접 접근하지 않는다.
 
-입력: task/submit·task/answer·task/cancel 서비스. 출력: task/state 토픽.
+입력: task/submit·task/answer·task/cancel 서비스. 출력: task/state 토픽, 혼합 모드의 AI 액션 요청.
 콜백은 한 스레드에서 차례로 처리하며 사용자 대답이나 하위 작업을 기다리지 않는다.
 """
 import rclpy
+from assistant_interfaces.action import InterpretRequest, SolveProblem, Speak
 from assistant_interfaces.msg import TaskState
 from assistant_interfaces.srv import AnswerPrompt, CancelTask, SubmitTask
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
+from .action_worker import ActionPort, ActionWorker, Speaker
 from .task_logic import TaskLogic
-from .worker import MockWorker, UnavailableWorker, check_mock
+from .worker import MockWorker, SplitWorker, UnavailableWorker, check_mock, is_seconds
 
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -20,18 +22,22 @@ STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 class TaskManager(Node):
     """서비스 요청을 TaskLogic에 넘기고 그 상태를 발행하는 노드."""
 
-    def __init__(self):
-        """설정을 읽고 통신을 연다. 누락된 설정이 있으면 예외가 난다."""
-        super().__init__('task_manager', automatically_declare_parameters_from_overrides=True)
+    def __init__(self, **options):
+        """설정을 읽고 통신을 연다. 누락되거나 충돌하는 설정이 있으면 예외가 난다.
+
+        options는 rclpy Node에 그대로 넘기며 시험에서만 쓴다.
+        """
+        super().__init__('task_manager', automatically_declare_parameters_from_overrides=True,
+                         **options)
         self.shown = None  # 마지막으로 로그에 남긴 (작업 ID, 단계 ID, phase)
         self.publisher = self.create_publisher(TaskState, self.value('state_topic'), STATE_QOS)
-        worker = self.mock_worker() if self.value('use_mock') else UnavailableWorker()
-        self.logic = TaskLogic(worker, self.publish)
+        self.watched = []  # 주기적으로 서버 상태를 확인할 액션 실행기
+        self.speaker = None
+        self.logic = TaskLogic(self.make_worker(), self.publish)
         self.create_service(SubmitTask, self.value('submit_service'), self.on_submit)
         self.create_service(AnswerPrompt, self.value('answer_service'), self.on_answer)
         self.create_service(CancelTask, self.value('cancel_service'), self.on_cancel)
-        self.create_timer(self.value('state_period_seconds'),
-                          lambda: self.publish(self.logic.state))
+        self.create_timer(self.value('state_period_seconds'), self.on_timer)
         self.publish(self.logic.state)
 
     def value(self, name):
@@ -46,9 +52,40 @@ class TaskManager(Node):
             rows.setdefault(name, {})[field] = parameter.value
         return rows
 
+    def make_worker(self):
+        """실행 인자에 맞는 하위 단계 실행기를 만들어 반환하고 단계별 실행 방식을 로그에 남긴다."""
+        mock, hybrid, speak = (self.value('use_' + key) for key in ('mock', 'hybrid', 'speak'))
+        if mock and hybrid:
+            raise ValueError('mock과 hybrid는 함께 켤 수 없습니다. 하나만 true로 지정하세요.')
+        if speak and not hybrid:
+            raise ValueError('speak는 hybrid:=true와 함께 써야 합니다.')
+        if mock:
+            self.get_logger().warning('모의 실행입니다. 해석·관측·풀이·판서가 모두 모의입니다.')
+            return self.mock_worker()
+        if not hybrid:
+            self.get_logger().warning('외부 기능이 연결되지 않았습니다. 요청은 NOT_IMPLEMENTED로 끝납니다.')
+            return UnavailableWorker()
+        fake = self.mock_worker()
+        ai = ActionWorker(self.port(InterpretRequest, 'interpret_action'),
+                          self.port(SolveProblem, 'solve_action'))
+        self.watched.append(ai)
+        if speak:
+            self.speaker = Speaker(self.port(Speak, 'speak_action'))
+            self.watched.append(self.speaker)
+        self.get_logger().info(
+            f'혼합 실행입니다. 해석={ai.interpret.name} 관측=모의 풀이={ai.solve.name} 판서=모의 '
+            f'질문 읽기={self.speaker.port.name if speak else "화면만"}')
+        return SplitWorker({'interpret': ai, 'observe': fake, 'solve': ai, 'write': fake})
+
+    def port(self, kind, setting):
+        """설정에 적힌 이름과 대기 시간으로 액션 연결을 만들어 반환한다."""
+        limits = [self.value(key) for key in ('server_wait_seconds', 'server_lost_seconds')]
+        if not all(is_seconds(value) for value in limits):
+            raise ValueError('server_wait_seconds와 server_lost_seconds는 0 이상의 숫자(초)여야 합니다.')
+        return ActionPort(self, kind, self.value(setting), *limits)
+
     def mock_worker(self):
         """mock 설정을 검사하고 모의 실행기를 만들어 반환한다. 잘못된 설정이면 예외가 난다."""
-        self.get_logger().warning('모의 실행입니다. 실제 AI와 로봇을 사용하지 않습니다.')
         seconds, page = self.value('mock.step_seconds'), self.value('mock.page')
         problems, requests = self.table('mock.problems'), self.table('mock.requests')
         check_mock(seconds, page, problems, requests)
@@ -64,15 +101,24 @@ class TaskManager(Node):
         timer = self.create_timer(seconds, fire)
         return lambda: self.destroy_timer(timer)
 
+    def on_timer(self):
+        """설정 주기마다 호출한다. 액션 서버를 확인하고 현재 상태를 다시 발행한다."""
+        for item in self.watched:
+            item.tick()
+        self.publish(self.logic.state)
+
     def publish(self, state):
-        """상태가 바뀔 때와 주기적으로 호출한다. 발행 시각만 갱신해 상태를 발행한다."""
+        """상태가 바뀔 때와 주기적으로 호출한다. 발행 시각만 갱신해 상태를 발행하고 새 질문을 읽게 한다."""
         state.stamp = self.get_clock().now().to_msg()
         self.publisher.publish(state)
         current = state.task_id, state.step_id, state.phase
         if current != self.shown:
             self.shown = current
             self.get_logger().info(
-                f'{state.phase} {state.stage} task={state.task_id} code={state.code}')
+                f'{state.phase} {state.stage} task={state.task_id} code={state.code} '
+                f'{state.detail}')
+        if self.speaker:
+            self.speaker.follow(state)
 
     def on_submit(self, request, response):
         """task/submit 콜백. 접수 결과를 바로 반환한다."""

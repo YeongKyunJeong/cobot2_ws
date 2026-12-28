@@ -1,5 +1,5 @@
 # 작업 관리자 설정. 토픽·서비스 이름은 /assistant 네임스페이스 기준 상대 이름이다.
-# 모의 실행 여부(use_mock)는 launch 인자 mock으로 정한다.
+# 실행 방식(use_mock, use_hybrid, use_speak)은 launch 인자 mock, hybrid, speak로 정한다.
 /**:
   ros__parameters:
     submit_service: task/submit
@@ -8,7 +8,16 @@
     state_topic: task/state
     state_period_seconds: 1.0   # 같은 상태를 다시 발행하는 간격(초). 요청 만료 시간이 아니다
 
-    # 아래는 mock:=true에서만 읽는 시험 입력이다.
+    # hybrid:=true에서 호출할 AI 액션
+    interpret_action: ai/interpret
+    solve_action: ai/solve
+    speak_action: ai/speak      # speak:=true에서만 사용
+    # 아래 두 시간은 state_period_seconds 간격으로 확인한다. 응답이 늦는 것은 실패로 보지 않는다.
+    server_wait_seconds: 10.0   # 요청할 때 서버가 없으면 이만큼 기다린 뒤 실패로 끝낸다(초)
+    server_lost_seconds: 5.0    # 처리 중이던 서버가 이만큼 계속 안 보이면 실패로 끝낸다(초)
+
+    # 아래는 mock:=true와 hybrid:=true에서 읽는 시험 입력이다.
+    # hybrid에서는 관측(page, number, text)과 판서만 모의이고 requests와 풀이 값은 쓰지 않는다.
     mock:
       step_seconds: 0.5         # 모의 단계 하나가 끝나거나 멈출 때까지 걸리는 시간(초)
       page: "12"                # 모의로 읽은 교재 쪽수

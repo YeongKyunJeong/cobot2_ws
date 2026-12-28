@@ -26,11 +26,12 @@ class TaskLogic:
     def __init__(self, worker, on_change):
         """worker는 하위 단계 실행기, on_change는 상태 발행 함수다. IDLE 상태로 시작한다."""
         self.worker, self.on_change = worker, on_change
-        self.state = TaskState(phase='IDLE', code='OK', detail=worker.label)
+        self.state = TaskState(phase='IDLE', code='OK', detail=worker.describe(''))
         self.session_id = ''
         self.requests = {}  # 접수한 요청. request_id: (source, text, task_id)
         self.running = None  # 진행 중인 하위 단계의 step_id
         self.on_answer = None  # 현재 질문의 답을 받을 함수
+        self.selected = None  # 확인 중인 (관측 ID, ProblemCandidate 원본)
         self.intents = {'PREPARE': self.start_prepare, 'GRADE': self.start_grade,
                         'HINT': self.start_hint, 'SOLVE': self.start_solve,
                         'CLEANUP': self.start_cleanup}
@@ -55,7 +56,7 @@ class TaskLogic:
         task_id = new_id()
         self.requests[request_id] = source, text, task_id
         self.state = TaskState(session_id=self.session_id, task_id=task_id,
-                               request_text=text.strip(), code='OK', detail=self.worker.label)
+                               request_text=text.strip(), code='OK')
         self.run('interpret', self.after_interpret)
         return True, task_id, 'OK', ''
 
@@ -85,6 +86,7 @@ class TaskLogic:
             return False, 'BUSY', '현장 확인이 필요한 작업이라 취소로 해제할 수 없습니다.'
         if self.state.phase != 'CANCELING':
             self.close_question()
+            self.selected = None
             self.change(phase='CANCELING')
             if self.running:
                 self.worker.cancel(self.running)
@@ -94,12 +96,16 @@ class TaskLogic:
 
     # 하위 단계 --------------------------------------------------------------
 
-    def run(self, kind, after):
-        """하위 단계를 새 step_id로 시작한다. 성공하면 결과를 after(outcome)로 넘긴다."""
+    def run(self, kind, after, problem=None):
+        """하위 단계를 새 step_id로 시작한다. 성공하면 결과를 after(outcome)로 넘긴다.
+
+        problem은 풀이 단계에 전달할 문항 원본이다.
+        """
         phase, stage = STEPS[kind]
         self.running, self.after = new_id(), after
-        self.change(phase=phase, stage=stage, step_id=self.running)
-        self.worker.start(self.running, kind, self.state, self.finish)
+        self.change(phase=phase, stage=stage, step_id=self.running,
+                    detail=self.worker.describe(kind))
+        self.worker.start(self.running, kind, self.state, self.finish, problem)
 
     def finish(self, step_id, outcome):
         """실행기가 단계를 끝냈을 때 호출한다. 지난 단계의 결과는 무시한다."""
@@ -120,7 +126,9 @@ class TaskLogic:
         """해석 결과를 받아 의도별 처리로 넘긴다. 의도가 모호하면 선택지로 묻는다."""
         if outcome.code != 'OK':
             return self.fail(outcome.code, outcome.detail)
-        intent, choices = outcome.data['intent'], outcome.data.get('choices', [])
+        intent = outcome.data['intent']
+        choices = [item for item in outcome.data.get('choices', [])
+                   if item.choice_id in self.intents]
         self.state.problem_number = outcome.data.get('problem_number', '')
         if intent in self.intents:
             self.start_intent(intent)
@@ -158,6 +166,7 @@ class TaskLogic:
 
     def start_solve(self):
         """풀이 진입점이자 재관측 지점. 이전 판독을 버리고 페이지를 새로 읽는다."""
+        self.selected = None
         self.state.observation_id = self.state.page = self.state.problem_text = ''
         self.run('observe', self.after_observe)
 
@@ -182,12 +191,19 @@ class TaskLogic:
 
     def confirm(self, problem):
         """문항이 정해지면 호출한다. 번호와 식을 보여 주고 풀이 전 동의를 묻는다."""
+        self.selected = self.state.observation_id, problem
         self.state.problem_number, self.state.problem_text = problem.problem_number, problem.text
         self.ask('CONFIRM_PROBLEM', confirm_question(problem.problem_number, problem.text),
                  [Choice(choice_id='confirm', label='맞아요'),
                   Choice(choice_id='retry', label='아니에요')],
-                 lambda choice: self.run('solve', self.after_solve) if choice == 'confirm'
-                 else self.start_solve())
+                 lambda choice: self.solve() if choice == 'confirm' else self.start_solve())
+
+    def solve(self):
+        """학생이 동의하면 호출한다. 현재 관측에서 고른 문항 원본으로 풀이를 한 번 요청한다."""
+        observation_id, problem = self.selected
+        if observation_id != self.state.observation_id:
+            return self.fail('STALE_OBSERVATION', '확인한 문항이 현재 관측과 다릅니다.')
+        self.run('solve', self.after_solve, problem)
 
     def after_solve(self, outcome):
         """풀이 결과를 받는다. 검산을 통과한 풀이만 공개하고 판서로 넘어간다."""
@@ -231,4 +247,6 @@ class TaskLogic:
         """상태 필드를 바꾸고 발행 함수를 부른다."""
         for name, value in fields.items():
             setattr(self.state, name, value)
+        if self.state.phase in (*FINISHED, 'BLOCKED'):
+            self.selected = None
         self.on_change(self.state)
