@@ -1,4 +1,6 @@
-[실물 M0609 펜 픽업과 판서 CLI](PEN_REAL.md)
+[실물 M0609 펜 픽업과 판서 CLI](PEN_REAL.md) · [Cyclone DDS 팀 통합 가이드](../../docs/cyclonedds.md)
+
+실기 통합은 `rmw_cyclonedds_cpp`, 도메인 50, `SUBNET`을 브링업과 모든 제어·조회 터미널에 함께 적용한다. `main@52aa004`의 [pen_env.bash](../../scripts/pen_env.bash)는 Fast DDS와 고정 경로를 지정한다. `feature/update@cae943f`는 RMW를 전환했으며 경로 수정은 남아 있다. 스크립트 적용 후 실제 설정을 확인한다. 아래 가상 시험은 실기망과 분리한다.
 
 # 두산냥이 화이트보드 판서 미리보기
 
@@ -36,6 +38,7 @@ python3 -m pytest -q src/assistant_robot/test
 cd ~/cobot2_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export ROS_DOMAIN_ID=198 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 ```
 

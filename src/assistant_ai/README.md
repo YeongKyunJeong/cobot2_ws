@@ -1,5 +1,7 @@
 # assistant_ai
 
+[팀 통신 설정](../../docs/cyclonedds.md)은 Cyclone DDS입니다. 아래 예시는 한 PC에서 작업 관리자와 시험할 때 사용합니다. 여러 PC로 팀 통합을 할 때는 양쪽 터미널에 도메인 `50`과 `SUBNET`을 적용합니다.
+
 AI 담당 패키지입니다. **`ai_node`의 응답은 모의 구현이며** API, 마이크, 카메라를 사용하지 않습니다. 음성은 `voice_node`가 담당합니다. 로봇을 움직이지 않습니다.
 
 ```bash
@@ -7,6 +9,8 @@ cd ~/cobot2_ws
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install --packages-select assistant_interfaces assistant_ai
 source install/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 ros2 launch assistant_ai ai.launch.py
 ```
 
@@ -14,6 +18,8 @@ ros2 launch assistant_ai ai.launch.py
 
 ```bash
 source ~/cobot2_ws/install/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 ros2 action send_goal /assistant/ai/interpret assistant_interfaces/action/InterpretRequest "{text: '3번 문제 풀이를 써 줘'}"
 ros2 action send_goal /assistant/ai/solve assistant_interfaces/action/SolveProblem "{problem: {text: '2x+3=11'}}"
 ```
@@ -133,6 +139,10 @@ AI로 합성한 목소리이며 특정인의 목소리를 복제하지 않았습
 
 ## 도커에서 실행
 
+**ROS 2 노드가 어디에서 실행되는지 먼저 확인합니다.** 컨테이너에서 ROS 2로 직접 통신하면 이미지에 `ros-jazzy-rmw-cyclonedds-cpp`를 설치하고 호스트와 같은 버전의 `assistant_interfaces`를 컨테이너 안에서 빌드합니다. 컨테이너가 추론 API만 제공하고 호스트 노드가 ROS 2를 담당하면 DDS는 호스트에만 필요합니다. CUDA·PyTorch·YOLO는 컨테이너에서 독립적으로 관리합니다.
+
+[컨테이너 환경 전달 및 점검 예시](../../docs/cyclonedds.md#ai-컨테이너에서-dds가-필요한-경우)를 참고합니다. 아래 음성 노드 시험 기록과 비전 컨테이너의 팀 통합 결과는 구분합니다.
+
 프로젝트 공용 도커 이미지는 아직 없습니다. 2026-12-28에 `ros:jazzy-ros-base-noble`로 임시 이미지를 만들어 Whisper(GPU), 마이크, 스피커, Supertonic, `ai_node`와 `voice_node` 실행, 호스트와의 ROS 통신이 되는 것을 확인했습니다. 공용 이미지를 만들 때 아래를 넣습니다.
 
 ```dockerfile
@@ -150,7 +160,8 @@ RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r /tm
 | `-e ROS_LOG_DIR=/tmp/ros_log` | 모델 폴더를 연결하면 홈 폴더가 root 소유가 되어 ROS 로그를 쓰지 못합니다 |
 | `-v ~/.cache/huggingface:/tmp/home/.cache/huggingface` | Whisper 모델(1.6 GB). 실행 중에는 내려받지 않으므로 미리 있어야 합니다 |
 | `-v ~/.cache/supertonic3:/tmp/home/.cache/supertonic3` | 음성 합성 모델 |
-| `--network host`, `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `CYCLONEDDS_URI` | 다른 노드와 통신. 값은 호스트와 같게 하고 CycloneDDS 설정 파일도 연결합니다 |
+| `--network host -e RMW_IMPLEMENTATION -e ROS_DOMAIN_ID -e ROS_AUTOMATIC_DISCOVERY_RANGE` | Linux 호스트에서 미리 설정한 RMW·도메인·탐색 범위를 전달합니다. |
+| `-e ROS_STATIC_PEERS` 또는 `-e CYCLONEDDS_URI=...` | 직접 탐색이나 사용자 XML을 쓸 때만 지정합니다. XML 파일을 읽기 전용으로 연결하고 컨테이너 내부 경로를 사용합니다. |
 | `--env-file .env` | API 키. `.env`를 이미지에 복사하지 않습니다 |
 
 개발할 때 지킬 것:

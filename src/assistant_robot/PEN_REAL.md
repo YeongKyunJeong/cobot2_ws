@@ -5,6 +5,8 @@
 
 ## 준비와 읽기 전용 점검
 
+[팀 통합 환경](../../docs/cyclonedds.md)을 브링업과 점검 터미널에 함께 적용한다. 여러 PC에서는 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`을 사용한다. 아래 경로는 각 PC의 실제 저장소 위치로 바꾼다.
+
 M0609 브링업 1개만 도메인 50에 둔다. RG2는 이 노드가 192.168.1.1 포트 502, 장치 65로 직접 제어한다.
 다른 RG2 클라이언트나 자동화는 동시에 사용하지 않는다. /onrobot/sendCommand가 보이면 실행을 차단한다.
 현재 PC는 pymodbus 3.6.9를 .venv-rg2에 따로 설치했다. 다른 PC에서 재현하려면 워크스페이스 루트에서
@@ -15,7 +17,7 @@ M0609 브링업 1개만 도메인 50에 둔다. RG2는 이 노드가 192.168.1.1
 cd ~/cobot2_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
-export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export PYTHONPATH="$PWD/.venv-rg2:$PYTHONPATH"
 ros2 run assistant_robot pen_real --check
 ```
