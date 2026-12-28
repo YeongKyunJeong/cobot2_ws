@@ -1,6 +1,6 @@
 # assistant_manager
 
-요청 접수, 확인 질문, 취소와 작업 상태 발행을 맡는 `/assistant/task_manager` 노드입니다. HMI와 음성 노드가 같은 서비스를 사용합니다. **현재는 모의 결과로만 작업을 진행하며** 로봇, 카메라, AI, API를 사용하지 않습니다.
+요청 접수, 확인 질문, 취소와 작업 상태 발행을 맡는 `/assistant/task_manager` 노드입니다. HMI와 음성 노드가 같은 서비스를 사용합니다. 해석과 풀이는 AI 노드의 액션에 연결할 수 있습니다. **관측과 판서는 아직 모의이며** 로봇과 카메라를 사용하지 않습니다.
 
 ## 실행
 
@@ -14,7 +14,24 @@ export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 ros2 launch assistant_manager manager.launch.py mock:=true
 ```
 
-`mock`의 기본값은 `false`입니다. 이때는 요청을 접수한 뒤 `FAILED`, `NOT_IMPLEMENTED`로 끝냅니다. [fake_task_manager.py](../assistant_ai/test/fake_task_manager.py)와 이름이 겹치므로 함께 실행하지 않습니다.
+| 실행 인자 | 해석·풀이 | 관측·판서 | 질문 |
+| --- | --- | --- | --- |
+| 없음 | `FAILED`, `NOT_IMPLEMENTED` | 실행 안 함 | 없음 |
+| `mock:=true` | 모의 | 모의 | 화면만 |
+| `hybrid:=true` | `ai/interpret`, `ai/solve` 액션 | 모의 | 화면만 |
+| `hybrid:=true speak:=true` | 위와 같음 | 모의 | 화면과 `ai/speak` 음성 |
+
+`mock`과 `hybrid`를 함께 켜거나 `hybrid` 없이 `speak`만 켜면 이유를 알리고 시작하지 않습니다. 시작 로그에 단계별 실행 방식이 나옵니다.
+
+AI와 연동할 때는 같은 도메인의 다른 터미널에서 AI 노드를 먼저 실행합니다. 마이크·GPU·API 키가 없어도 됩니다.
+
+```bash
+colcon build --symlink-install --packages-up-to assistant_manager assistant_ai
+ros2 launch assistant_ai ai.launch.py voice:=false      # 터미널 A
+ros2 launch assistant_manager manager.launch.py hybrid:=true  # 터미널 B
+```
+
+[fake_task_manager.py](../assistant_ai/test/fake_task_manager.py)와 이름이 겹치므로 함께 실행하지 않습니다.
 
 ## 요청해 보기
 
@@ -31,7 +48,7 @@ ros2 service call /assistant/task/answer assistant_interfaces/srv/AnswerPrompt \
 ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{task_id: '작업 ID'}"
 ```
 
-새 작업을 시작할 때는 `request_id`를 바꿉니다. 모의 결과는 [manager.yaml](config/manager.yaml)의 `mock`에 있고 요청문이 정확히 같아야 합니다. 항목이 빠지거나 자료형이 다르면 노드가 시작하지 않고 잘못된 위치를 모두 알려 줍니다.
+새 작업을 시작할 때는 `request_id`를 바꿉니다. `mock:=true`의 결과는 [manager.yaml](config/manager.yaml)의 `mock`에 있고 요청문이 정확히 같아야 합니다. 항목이 빠지거나 자료형이 다르면 노드가 시작하지 않고 잘못된 위치를 모두 알려 줍니다.
 
 | 요청문 | 예상 결과 |
 | --- | --- |
@@ -40,7 +57,17 @@ ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{t
 | 4번 문제 풀이를 써 줘 | 확인 후 `FAILED`, `CHECK_FAILED`. 답과 판서 줄은 비움 |
 | 수학 공부 준비해 줘 · 다 풀었어요 · 3번 힌트 주세요 · 공부 끝났어. 정리해 줘 | `FAILED`, `NOT_IMPLEMENTED` |
 
-모의 실행 중에는 `detail`이 `모의 실행`으로 시작합니다. `PREVIEWED`는 실제 판서 성공이 아닙니다.
+모의 단계의 `detail`은 `모의 실행`으로, AI에 요청한 단계는 `AI 노드에 요청했습니다.`로 표시합니다. `PREVIEWED`는 실제 판서 성공이 아니며 SVG도 만들지 않습니다.
+
+`hybrid:=true`에서는 해석과 풀이가 AI 노드의 결과로 정해집니다. 현재 AI 노드는 `2x+3=11`만 풀 수 있어 4번은 `CHECK_FAILED`가 아니라 `NOT_IMPLEMENTED`로 끝납니다. 모의 관측에는 YAML의 문항을 그대로 씁니다.
+
+## AI 서버가 없거나 꺼질 때
+
+- 요청할 때 서버가 없으면 `server_wait_seconds`(10초)까지 기다리고, 그 안에 켜지면 이어서 진행합니다.
+- 처리 중 서버가 `server_lost_seconds`(5초) 동안 안 보이면 실패로 끝냅니다. 다시 켜진 서버는 이전 요청을 모르므로 역시 실패이며, 자동으로 다시 보내지 않습니다. 서버가 살아 있고 응답만 늦으면 계속 기다립니다.
+- 꺼진 서버가 ROS 통신에서 사라지는 데 최대 10초쯤 더 걸립니다. 그래서 종료 방식에 따라 **실패까지 5~15초** 걸립니다.
+- 취소는 AI 서버가 취소를 확인하거나 처리를 끝낼 때까지 `CANCELING`입니다. 그 사이 서버가 꺼지면 `CANCELED`로 끝냅니다. 현재 AI 노드의 해석·풀이는 취소를 거절하므로 처리가 끝난 뒤 `CANCELED`가 됩니다.
+- 음성 서버가 없거나 재생에 실패하면 로그만 남기고 화면 답변으로 계속합니다. 음성은 질문마다 한 번만 읽고, 재생 중에 답하거나 취소하면 중단을 요청합니다.
 
 ## 화면·음성 담당이 알아 둘 규칙
 
@@ -58,6 +85,10 @@ ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{t
 | `ALREADY_FINISHED` | 이미 끝난 작업을 취소하려 함 |
 | `MODE_MISMATCH` | 미리보기에서 `PREVIEW_ONLY`가 아닌 성공 결과가 옴. `BLOCKED`로 보류 |
 | `NOT_IMPLEMENTED` | 연결되지 않은 기능. AI 풀이 모듈이 이미 사용 중 |
+| `SERVER_UNAVAILABLE` | 기다려도 액션 서버가 나타나지 않음 |
+| `SERVER_LOST` | 처리 중이던 액션 서버가 사라지거나 다시 시작됨 |
+| `GOAL_REJECTED` | 액션 서버가 요청을 거절함 |
+| `ACTION_FAILED` | 액션이 사유 코드 없이 비정상 종료되거나 통신 오류가 남 |
 
 설계에 있는 `NOT_FOUND`는 없는 작업의 취소, 이해하지 못한 요청에도 사용합니다.
 
@@ -67,7 +98,8 @@ ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{t
 | --- | --- |
 | [manager_node.py](assistant_manager/manager_node.py) | 서비스, 상태 토픽, 타이머 |
 | [task_logic.py](assistant_manager/task_logic.py) | 접수·질문·취소와 단계 전환 규칙 |
-| [worker.py](assistant_manager/worker.py) | 하위 단계 결과 형식과 모의 실행기 |
+| [worker.py](assistant_manager/worker.py) | 하위 단계 결과 형식, 모의 실행기, 단계별 실행기 묶음 |
+| [action_worker.py](assistant_manager/action_worker.py) | AI 액션 호출, 서버 대기와 취소, 질문 읽기 |
 | [question.py](assistant_manager/question.py) | 질문 문장과 선택지 문구 |
 
 ```bash
@@ -75,10 +107,13 @@ colcon test --packages-select assistant_manager --event-handlers console_direct+
 colcon test-result --test-result-base build/assistant_manager --verbose
 ```
 
-통신 시험은 실제 로봇과 섞이지 않도록 이 PC 전용의 별도 도메인을 사용합니다.
+통신 시험은 실제 로봇과 섞이지 않도록 이 PC 전용의 별도 도메인을 사용합니다. AI 연동 시험은 실제 `ai_node`와 시험용 액션 서버를 쓰며 마이크, GPU, 로봇, API 키가 필요 없습니다.
 
 ## 다음 단계에서 연결할 곳
 
-`MockWorker`처럼 `label`, `start(step_id, kind, state, finish)`, `cancel(step_id)`를 가진 실행기를 만들어 `manager_node.py`에서 선택합니다. `kind`는 `interpret`, `observe`, `solve`, `write`이고 각각 `ai/interpret`, `robot/execute(VIEW)` 뒤 `ai/observe`, `ai/solve`, `robot/execute(WRITE)`에 대응합니다. 액션이 끝나면 `finish(step_id, Outcome)`을 부릅니다. 로봇이 멈춘 것을 확인하지 못했으면 `stopped=False`로 전달합니다.
+실행기는 `describe(kind)`, `start(step_id, kind, state, finish, problem=None)`, `cancel(step_id)`를 가집니다. 단계가 끝나면 `finish(step_id, Outcome)`을 부르고, 로봇이 멈춘 것을 확인하지 못했으면 `stopped=False`로 전달합니다. 새 실행기는 `manager_node.py`의 `make_worker()`에서 단계별로 바꿔 넣습니다.
 
-미구현 범위는 실제 액션 연결, 준비·채점·힌트·정리, 음성 안내, 실기 판서와 지우기, 학생 전환, 재시작 후 복구입니다.
+- **관측(`observe`)**: `Observe(READ_PAGE)`의 `result.scene`에서 `observation_id`, `page`, `problems`를 `Outcome.data`에 넣습니다. 문항 원본은 이미 풀이까지 그대로 전달됩니다. 촬영 자세 이동(`VIEW`)이 먼저 필요합니다.
+- **판서(`write`)**: 로봇 담당과 미리보기 전용 모드를 확인한 뒤 `ExecuteMotion(WRITE)`에 `board_lines`를 전달합니다. 이때 정지 미확인은 `BLOCKED`로 처리합니다.
+
+미구현 범위는 실제 관측과 판서, 준비·채점·힌트·정리, 실기 판서와 지우기, 학생 전환, 재시작 후 복구입니다.

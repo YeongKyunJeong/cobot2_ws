@@ -1,6 +1,7 @@
 """작업 관리자를 config/manager.yaml 설정으로 /assistant 네임스페이스에 실행한다.
 
-mock:=true를 주면 장비와 AI 없이 YAML의 모의 결과로 작업을 진행한다.
+mock:=true는 모든 단계를 YAML의 모의 결과로 진행한다. hybrid:=true는 해석과 풀이를 AI 노드에
+요청하고 관측과 판서만 모의로 진행한다. speak:=true를 더하면 질문을 음성으로도 읽게 한다.
 """
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -13,10 +14,14 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     """task_manager 하나를 띄우는 실행 구성을 반환한다."""
     config = get_package_share_directory('assistant_manager') + '/config/manager.yaml'
-    use_mock = ParameterValue(LaunchConfiguration('mock'), value_type=bool)
+    modes = {'mock': '모든 단계를 모의로 진행할지 여부',
+             'hybrid': '해석과 풀이를 AI 노드에 요청할지 여부',
+             'speak': 'hybrid에서 질문을 음성으로도 읽게 할지 여부'}
     return LaunchDescription([
-        DeclareLaunchArgument('mock', default_value='false', choices=['true', 'false'],
-                              description='모의 결과로 작업을 진행할지 여부'),
+        *(DeclareLaunchArgument(name, default_value='false', choices=['true', 'false'],
+                                description=text) for name, text in modes.items()),
         Node(package='assistant_manager', executable='task_manager', name='task_manager',
-             namespace='assistant', parameters=[config, {'use_mock': use_mock}],
+             namespace='assistant', parameters=[config, {
+                 'use_' + name: ParameterValue(LaunchConfiguration(name), value_type=bool)
+                 for name in modes}],
              output='screen')])

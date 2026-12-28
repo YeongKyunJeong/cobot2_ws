@@ -1,0 +1,211 @@
+"""AI 노드의 액션(해석·풀이·음성)을 비동기로 호출한다. 로봇 액션은 다루지 않는다.
+
+출력: ai/interpret·ai/solve·ai/speak 목표와 취소 요청. 콜백 안에서 기다리지 않고 tick으로 시간을 확인한다.
+AI 계산은 움직이는 장비가 없으므로 서버가 사라져도 정지 미확인(BLOCKED)으로 다루지 않는다.
+"""
+import uuid
+
+from action_msgs.msg import GoalStatus
+from assistant_interfaces.action import InterpretRequest, SolveProblem, Speak
+from rclpy.action import ActionClient
+
+from .worker import Outcome
+
+STATUS = {GoalStatus.STATUS_SUCCEEDED: 'SUCCEEDED', GoalStatus.STATUS_CANCELED: 'CANCELED'}
+
+
+class ActionPort:
+    """액션 하나의 클라이언트와 서버 대기 시간을 묶은 객체. 목표마다 ActionCall을 만든다."""
+
+    def __init__(self, node, kind, name, wait_seconds, lost_seconds):
+        """name은 네임스페이스 기준 상대 이름, 두 시간은 manager.yaml의 값(초)이다."""
+        self.node, self.name = node, node.resolve_topic_name(name)
+        self.client = ActionClient(node, kind, name)
+        self.wait_seconds, self.lost_seconds = wait_seconds, lost_seconds
+
+    def now(self):
+        """대기 시간을 재는 현재 시각(초)을 반환한다."""
+        return self.node.get_clock().now().nanoseconds / 1e9
+
+    def servers(self):
+        """지금 보이는 서버의 고유 ID 집합을 반환한다. 서버가 재시작하면 ID가 바뀐다."""
+        return {tuple(info.endpoint_gid) for info in
+                self.node.get_publishers_info_by_topic(self.name + '/_action/status')}
+
+
+class ActionCall:
+    """목표 하나를 보내기 전부터 끝날 때까지 추적하고 결과를 done(Outcome)으로 한 번만 알리는 객체."""
+
+    def __init__(self, port, goal, done):
+        """서버가 있으면 바로 목표를 보내고, 없으면 tick에서 다시 확인한다."""
+        self.port, self.goal, self.done = port, goal, done
+        self.deadline = port.now() + port.wait_seconds  # 서버를 기다리는 마감 시각
+        self.servers = None  # 목표를 보낸 서버의 ID. None이면 아직 보내지 않았다
+        self.lost_since = None  # 그 서버가 안 보이기 시작한 시각
+        self.handle = None
+        self.canceling = self.ended = False
+        self.tick()
+
+    def tick(self):
+        """시작할 때와 주기적으로 호출한다. 서버가 나타나면 목표를 보내고, 사라졌으면 실패로 끝낸다."""
+        now = self.port.now()
+        if self.ended:
+            return
+        if self.servers is None:
+            if self.port.client.server_is_ready():
+                self.send()
+            elif now >= self.deadline:
+                self.end('SERVER_UNAVAILABLE', f'{self.port.name} 서버가 실행 중이 아닙니다.')
+        elif self.servers & self.port.servers():
+            self.lost_since = None
+        elif self.lost_since is None:
+            self.lost_since = now
+        elif now - self.lost_since >= self.port.lost_seconds:
+            self.end('SERVER_LOST', f'{self.port.name} 서버가 처리 도중 종료됐습니다.')
+
+    def send(self):
+        """서버를 찾았을 때 호출한다. 목표를 한 번 보내고 수락 응답을 기다린다."""
+        self.servers = self.port.servers()
+        self.follow(lambda: self.port.client.send_goal_async(self.goal), self.on_response)
+
+    def on_error(self, error):
+        """통신 예외가 났을 때 호출한다. 목표를 실패로 끝낸다."""
+        self.end('ACTION_FAILED', f'{self.port.name} 통신 오류: {error}')
+
+    def follow(self, request, on_result, on_error=None):
+        """요청을 보내고 응답이 오면 on_result를, 통신 예외가 나면 on_error를 부른다."""
+        on_error = on_error or self.on_error
+
+        def finish(future):
+            """응답 콜백. 이미 끝난 목표의 늦은 응답은 무시한다."""
+            if self.ended:
+                return
+            try:
+                result = future.result()
+            except Exception as error:  # 통신 계층의 모든 예외를 실패 사유로 남긴다
+                on_error(error)
+            else:
+                on_result(result)
+        try:
+            request().add_done_callback(finish)
+        except Exception as error:
+            on_error(error)
+
+    def on_response(self, handle):
+        """목표 수락 응답을 받는다. 수락 전에 취소됐다면 이때 취소를 요청한다."""
+        if not handle.accepted:
+            return self.end('GOAL_REJECTED', f'{self.port.name} 서버가 요청을 거절했습니다.')
+        self.handle = handle
+        self.follow(handle.get_result_async, self.on_result)
+        if self.canceling:
+            self.request_cancel()
+
+    def on_result(self, response):
+        """최종 결과를 받는다. 서버가 보낸 코드와 설명을 보존한다."""
+        status, result = STATUS.get(response.status, 'ABORTED'), response.result
+        code, detail = result.code, result.detail
+        if not code or (status != 'SUCCEEDED' and code == 'OK'):
+            code = 'ACTION_FAILED'
+        if code != 'OK':
+            detail = detail or f'{self.port.name} 처리가 정상적으로 끝나지 않았습니다.'
+        self.end(code, detail, status, {
+            name: getattr(result, name) for name in result.get_fields_and_field_types()})
+
+    def cancel(self):
+        """취소를 요청한다. 보내기 전이면 바로 끝내고, 보낸 뒤에는 최종 결과를 기다린다."""
+        if self.canceling or self.ended:
+            return
+        self.canceling = True
+        if self.servers is None:
+            self.end('OK', '', 'CANCELED')
+        elif self.handle:
+            self.request_cancel()
+
+    def request_cancel(self):
+        """수락된 목표의 취소를 서버에 요청한다. 실패해도 최종 결과를 계속 기다린다."""
+        def warn(reason):
+            """취소가 접수되지 않은 사유를 로그에 남긴다."""
+            self.port.node.get_logger().warning(
+                f'{self.port.name} 취소가 접수되지 않아 처리가 끝나기를 기다립니다. {reason}')
+        self.follow(self.handle.cancel_goal_async,
+                    lambda reply: None if reply.goals_canceling else warn('서버가 거절했습니다.'),
+                    warn)
+
+    def end(self, code, detail, status='ABORTED', data=None):
+        """목표가 끝났을 때 한 번 호출한다. 실패 사유를 로그에 남기고 결과를 알린다."""
+        self.ended = True
+        if code != 'OK' and status != 'CANCELED':
+            self.port.node.get_logger().warning(f'{self.port.name} {code} {detail}')
+        self.done(Outcome(status, code, detail, data=data or {}))
+
+
+class ActionWorker:
+    """해석과 풀이 단계를 AI 노드의 액션으로 처리하는 실행기."""
+
+    def __init__(self, interpret, solve):
+        """interpret와 solve는 각 액션의 ActionPort다."""
+        self.interpret, self.solve = interpret, solve
+        self.calls = {}  # step_id: 진행 중인 ActionCall
+
+    def describe(self, kind):
+        """단계를 시작할 때 상태에 표시할 설명을 반환한다."""
+        return 'AI 노드에 요청했습니다.'
+
+    def start(self, step_id, kind, state, finish, problem=None):
+        """작업 규칙이 단계를 시작할 때 호출한다. 목표를 보내고 끝나면 finish로 알린다."""
+        ids = {'task_id': state.task_id, 'step_id': step_id}
+        if kind == 'interpret':
+            port, goal = self.interpret, InterpretRequest.Goal(**ids, text=state.request_text)
+        else:
+            port, goal = self.solve, SolveProblem.Goal(
+                **ids, observation_id=state.observation_id, problem=problem)
+
+        def done(outcome):
+            """목표가 끝나면 목록에서 지우고 작업 규칙에 알린다."""
+            self.calls.pop(step_id, None)
+            finish(step_id, outcome)
+        call = ActionCall(port, goal, done)
+        if not call.ended:
+            self.calls[step_id] = call
+
+    def cancel(self, step_id):
+        """취소 요청 때 호출한다. 해당 단계의 목표를 취소한다."""
+        if step_id in self.calls:
+            self.calls[step_id].cancel()
+
+    def tick(self):
+        """주기적으로 호출한다. 진행 중인 목표의 서버 상태를 확인한다."""
+        for call in list(self.calls.values()):
+            call.tick()
+
+
+class Speaker:
+    """새 질문을 한 번씩 음성으로 읽게 하는 객체. 재생 결과는 작업 상태를 바꾸지 않는다."""
+
+    def __init__(self, port):
+        """port는 ai/speak의 ActionPort다."""
+        self.port = port
+        self.prompt_id = ''  # 마지막으로 처리한 질문 ID
+        self.calls = []  # 재생 중이거나 중단을 기다리는 목표. 마지막이 최신이다
+
+    def follow(self, state):
+        """상태를 발행할 때마다 호출한다. 질문이 바뀌면 이전 재생을 중단하고 새 질문을 읽게 한다."""
+        if state.prompt_id == self.prompt_id:
+            return
+        self.prompt_id = state.prompt_id
+        for call in self.calls:
+            call.cancel()
+        if state.prompt_id:
+            self.calls.append(ActionCall(self.port, Speak.Goal(
+                task_id=state.task_id, step_id=str(uuid.uuid4()), text=state.question), self.done))
+
+    def done(self, outcome):
+        """재생이 끝나면 호출한다. 끝까지 재생하지 못한 성공 응답은 로그에 남긴다."""
+        if (outcome.status, outcome.code) == ('SUCCEEDED', 'OK') and not outcome.data['completed']:
+            self.port.node.get_logger().warning(f'{self.port.name} 재생을 마치지 못했습니다.')
+
+    def tick(self):
+        """주기적으로 호출한다. 끝난 목표를 지우고 나머지의 서버 상태를 확인한다."""
+        for call in self.calls:
+            call.tick()
+        self.calls = [call for call in self.calls if not call.ended]

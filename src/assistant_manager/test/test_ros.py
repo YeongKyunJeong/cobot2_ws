@@ -2,95 +2,17 @@
 
 실제 로봇과 섞이지 않도록 이 PC 안에서만 통하는 별도 ROS 도메인을 사용한다.
 """
-import os
-import signal
-import subprocess
-import time
-
 import pytest
-import rclpy
-from assistant_interfaces.msg import TaskState
-from assistant_interfaces.srv import AnswerPrompt, CancelTask, SubmitTask
-from rclpy.executors import SingleThreadedExecutor
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-
-DOMAIN = 60 + os.getpid() % 40  # 실제 로봇의 50번을 피한다
-LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-WAIT = 20.0  # 시험이 응답을 기다리는 최대 시간(초)
-
-
-class Client:
-    """HMI나 음성 노드처럼 서비스를 부르고 상태를 받는 시험용 노드."""
-
-    def __init__(self, context):
-        """통신을 열고 최신 상태를 받을 때까지 기다린다."""
-        self.node = rclpy.create_node('test_client', context=context)
-        self.executor = SingleThreadedExecutor(context=context)
-        self.executor.add_node(self.node)
-        self.states = []
-        self.node.create_subscription(
-            TaskState, '/assistant/task/state', self.states.append, LATCHED)
-        self.clients = {kind: self.node.create_client(kind, '/assistant/task/' + name)
-                        for kind, name in ((SubmitTask, 'submit'), (AnswerPrompt, 'answer'),
-                                           (CancelTask, 'cancel'))}
-        self.until(lambda: self.states)
-
-    def until(self, done):
-        """done()이 참이 될 때까지 통신을 처리한다. 제한 시간을 넘기면 시험을 실패시킨다."""
-        end = time.monotonic() + WAIT
-        while not done():
-            assert time.monotonic() < end, self.states[-1:]
-            self.executor.spin_once(timeout_sec=0.1)
-
-    def call(self, kind, **fields):
-        """서비스를 부르고 응답을 반환한다."""
-        assert self.clients[kind].wait_for_service(WAIT)
-        future = self.clients[kind].call_async(kind.Request(**fields))
-        self.until(future.done)
-        return future.result()
-
-    def reach(self, task_id, *phases):
-        """작업이 phases 중 하나가 될 때까지 기다려 그 상태를 반환한다."""
-        self.until(lambda: self.states[-1].task_id == task_id and self.states[-1].phase in phases)
-        return self.states[-1]
-
-    def close(self):
-        """노드를 정리한다."""
-        self.executor.shutdown()
-        self.node.destroy_node()
-
-
-@pytest.fixture(scope='module')
-def context():
-    """격리된 도메인의 ROS 문맥을 준비하고 끝나면 닫는다."""
-    os.environ['ROS_DOMAIN_ID'] = str(DOMAIN)
-    os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
-    context = rclpy.Context()
-    context.init(domain_id=DOMAIN)
-    yield context
-    context.try_shutdown()
+from assistant_interfaces.srv import AnswerPrompt, CancelTask
+from rclpy.qos import DurabilityPolicy, ReliabilityPolicy
+from support import Client, launched_manager, submit
 
 
 @pytest.fixture(params=['true'])
 def client(request, context):
     """작업 관리자를 띄우고 시험용 노드를 반환한다. params는 mock 인자 값이다."""
-    process = subprocess.Popen(
-        ['ros2', 'launch', 'assistant_manager', 'manager.launch.py', 'mock:=' + request.param],
-        start_new_session=True, cwd='/')
-    client = None
-    try:
-        client = Client(context)
+    with launched_manager(context, 'mock:=' + request.param) as client:
         yield client
-    finally:
-        if client:
-            client.close()
-        os.killpg(process.pid, signal.SIGINT)
-        process.wait(WAIT)
-
-
-def submit(client, request_id, text='3번 문제 풀이를 써 줘', source='TEXT'):
-    """요청을 제출하고 응답을 반환한다."""
-    return client.call(SubmitTask, request_id=request_id, source=source, text=text)
 
 
 def test_scenarios(client, context):
