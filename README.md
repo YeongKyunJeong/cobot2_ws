@@ -14,7 +14,7 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 | 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
 
 **2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
-AI 담당 [assistant_ai](src/assistant_ai/README.md)는 `/assistant/ai/interpret`와 `/assistant/ai/solve`를 모의 응답으로 제공합니다.
+AI 담당 [assistant_ai](src/assistant_ai/README.md)는 `/assistant/ai/interpret`와 `/assistant/ai/solve`를 모의 응답으로 제공합니다. 음성 노드는 “선생님” 호출과 명령을 작업 관리자에 전달하고 `/assistant/ai/speak`로 문장을 읽습니다.
 ROS 2 통신 문서 두 개는 팀 협의용 초안입니다. 현재 브링업은 `/assistant/*`를 제공하지 않습니다.
 
 [현재 학생 알림](docs/ros2_interfaces.md#현재-학생-알림)은 HMI 백엔드가 발행을 먼저 준비하는 후속 기능입니다. 작업 관리자의 학생 전환 연동은 1월 5일 시연에서 제외합니다. 표준 `std_msgs/msg/String`을 사용하므로 공통 패키지의 21개 타입은 그대로 유지합니다.

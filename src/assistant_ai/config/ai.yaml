@@ -5,6 +5,8 @@
     solve_action: ai/solve
     # 의도 분류 키워드 (임시 규칙, 이후 LLM으로 교체)
     prepare_keywords: ["준비"]
+    grade_keywords: ["풀었", "채점"]
+    hint_keywords: ["힌트"]
     solve_keywords: ["풀이", "풀어"]
     cleanup_keywords: ["정리", "끝났"]
     math_keywords: ["수학"]
@@ -13,3 +15,24 @@
     example_explanation: "양변에서 3을 빼면 2x=8이다. 양변을 2로 나누면 x=4이다."
     example_answer: "x=4"
     example_board_lines: ["2x+3=11", "2x=8", "x=4"]
+    # 음성 대화. 값을 정한 이유는 README.md의 "설정값을 정한 이유"에 기록한다.
+    wake_word: "선생님"
+    whisper_model: large-v3-turbo
+    sample_rate: 16000         # Hz. Whisper 입력 규격
+    microphone: ""             # 마이크 이름. 비우면 시스템 기본 입력
+    block_seconds: 0.2         # 말소리 구간을 검사하는 간격(초)
+    end_silence_seconds: 0.5   # 이만큼 조용하면 한 마디가 끝난 것으로 본다(초)
+    speech_threshold: 0.7      # 말소리로 볼 기준(0~1). 높이면 소음에 덜 반응한다
+    speech_pad_seconds: 0.2    # 말소리 앞뒤 여유(초). end_silence_seconds보다 작아야 한다
+    max_seconds: 10.0          # 쉬지 않고 말할 때 한 번에 인식하는 최대 길이(초)
+    listen_seconds: 5.0        # 부른 뒤 명령을 기다리는 시간(초)
+    # 음성 노드의 ROS 연결
+    submit_service: task/submit
+    answer_service: task/answer
+    task_state_topic: task/state
+    input_state_topic: input/state
+    speak_action: ai/speak
+    state_period_seconds: 1.0  # 입력 상태를 다시 발행하는 간격(초)
+    idle_phases: ["", "IDLE", "SUCCEEDED", "PREVIEWED", "CANCELED", "FAILED"]   # 새 명령을 받을 수 있는 작업 상태
+    yes_words: ["네", "예", "응", "맞아", "맞아요", "맞습니다"]                  # 질문에 대한 긍정. 단어가 정확히 같아야 한다
+    no_words: ["아니", "아니요", "아니오", "아니에요", "아니야", "틀려요", "틀렸어요"]
