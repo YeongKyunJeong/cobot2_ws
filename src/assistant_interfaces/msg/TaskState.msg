@@ -1,0 +1,26 @@
+# 작업 전체 상태. 작업 관리자가 /assistant/task/state로 발행한다.
+builtin_interfaces/Time stamp
+string session_id
+string task_id
+string step_id
+string intent
+string phase
+string stage
+string current_object_id
+string[] completed_ids
+string[] unresolved_ids
+string observation_id
+string prompt_id
+string question
+assistant_interfaces/Choice[] choices
+string problem_text
+string explanation
+string[] board_lines
+assistant_interfaces/GradeResult[] grades
+string request_text
+string page
+string problem_number
+string answer
+string check_state
+string code
+string detail

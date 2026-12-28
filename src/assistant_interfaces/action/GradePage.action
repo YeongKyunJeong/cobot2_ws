@@ -1,0 +1,11 @@
+# 촬영한 페이지의 문항별 채점. /assistant/ai/grade에서 사용한다.
+string session_id
+string task_id
+string step_id
+string observation_id
+---
+assistant_interfaces/GradeResult[] results
+string code
+string detail
+---
+string stage

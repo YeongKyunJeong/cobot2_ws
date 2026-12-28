@@ -1,0 +1,12 @@
+string task_id
+string step_id
+string text
+---
+string intent
+string subject
+string problem_number
+assistant_interfaces/Choice[] choices
+string code
+string detail
+---
+string stage

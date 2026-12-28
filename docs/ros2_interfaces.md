@@ -1,16 +1,16 @@
 # ROS 2 메시지·서비스·액션 정의 초안
 
-[통신 구조와 토픽명](ros2_communication.md) · v0.2 · 2026-12-24
+[통신 구조와 토픽명](ros2_communication.md) · v0.6 · 2026-12-28
 
-팀에서 필드 이름과 의미를 검토하기 위한 ROS 2 정의문이다. `assistant_interfaces`에는 RobotState.msg와 PenCommand.srv를 구현했다. 나머지는 초안이다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
+공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 4개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. v0.6은 학생 전환을 위한 표준 메시지 사용 방식을 추가하며 기존 21개 타입은 그대로 유지한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
 ## 1. 공통 규칙
 
 | 식별자 | 생성 주체 | 유효 범위 |
 | --- | --- | --- |
 | `request_id` | 입력 어댑터 | 한 발화 또는 한 번의 제출. 같은 요청을 재전송할 때 유지 |
-| `session_id` | 작업 관리자 | 준비에서 정리까지. 준비 없이 시작한 풀이·정리도 세션을 만들고 모르는 보관 위치는 확인 요청 |
-| `task_id` | 작업 관리자 | 한 번의 준비·풀이·정리. 접수된 요청마다 하나 |
+| `session_id` | 작업 관리자 | 기본 범위는 학습 준비부터 정리까지다. 준비 없이 풀이·정리를 시작해도 발급하고 모르는 보관 위치는 확인한다. 후속 연동 시 학생 전환이나 로그아웃을 수신하면 기존 세션을 분리한다. |
+| `task_id` | 작업 관리자 | 한 번의 준비·채점·힌트·풀이·정리. 접수된 요청마다 하나 |
 | `step_id` | 작업 관리자 | 하위 액션 한 번. 재관측할 때 새로 발급하고 액션의 ROS Goal UUID와 매핑 |
 | `observation_id` | AI | 한 번의 촬영·인식 결과. 같은 장면의 후보와 미리보기를 연결 |
 | `prompt_id` | 작업 관리자 | 현재 질문 한 개. 수락·취소·문항 변경 후 만료 |
@@ -20,6 +20,21 @@
 - 상태의 `stamp`는 발행 시각, Scene의 `header.stamp`는 촬영 시각이다. ROS 시간 기준을 공유한다. 상태에서 활성 작업이 없으면 `task_id`와 `step_id`는 빈 문자열이다. 비어 있는 문자열과 배열은 값 없음이다. 확인하지 못한 상태는 `UNKNOWN`이다.
 - 공통 `code`는 정상일 때 `OK`다. 거절·실패 시 기계가 읽을 사유를 넣고 `detail`에 표시용 설명을 담는다. 실패 결과의 좌표나 판서 줄은 사용하지 않는다. 액션은 ROS 종료 상태가 SUCCEEDED이고 결과 코드가 OK일 때만 다음 단계로 넘어간다.
 - 물체 종류 예시는 `math_book`, `mechanical_pencil`, `eraser`, `board_marker`다. 구역 예시는 `bookshelf`, `shelf_03`, `pencil_cup`, `eraser_tray`, `marker_holder`, `desk`, `desk_book`, `desk_pencil`, `desk_eraser`, `board`다. 공통 설정에서 ID와 의미를 맞추고 실제 자세·작업점은 로봇 제어부에서 관리한다.
+
+### 현재 학생 알림
+
+**시연 후 연동할 제안**이다. HMI 백엔드는 발행 기능을 먼저 준비한다. 작업 관리자의 구독과 세션 전환은 1월 5일 시연 범위에서 제외한다.
+
+| 항목 | 규격 |
+| --- | --- |
+| 토픽명 후보 | `/assistant/hmi/active_student` (팀 협의 전) |
+| 발행 → 구독 | HMI 백엔드 → `task_manager` |
+| 타입 | 표준 `std_msgs/msg/String`의 `data` 필드. 새 인터페이스 파일이나 기존 메시지 필드 추가 없음 |
+| 로그인·학생 변경 | HMI가 관리하는 가명 학생 번호를 문자열로 전송한다. 예시 `data: "0042"`. 앞자리 0을 보존하며 이름·연락처·인증 정보는 싣지 않는다. |
+| 로그아웃 | `data: ""`를 명시적으로 발행한다. 아직 한 번도 수신하지 않은 상태와 구분한다. |
+| QoS 제안 | 양쪽 모두 Reliable / Transient Local / Keep Last 1 |
+
+학생 번호는 현재 학습자를 구분하는 값이다. 작업 관리자가 발급하는 `session_id`와 구분하고, 로그인 인증이나 DB 조회 권한 판정에는 사용하지 않는다. 전환 순서는 [통신 설계의 학생 전환 절차](ros2_communication.md#학생-전환)를 따른다.
 
 ## 2. 상태와 인식 메시지
 
@@ -43,11 +58,17 @@ assistant_interfaces/Choice[] choices
 string problem_text
 string explanation
 string[] board_lines
+assistant_interfaces/GradeResult[] grades
+string request_text
+string page
+string problem_number
+string answer
+string check_state
 string code
 string detail
 ```
 
-`phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
+`grades`는 채점·힌트 작업에서만 채우고 정답은 넣지 않는다. HINT 요청 전에는 각 결과의 `hint`를 비워서 발행한다. `request_text`는 호출어 “선생님”을 뺀 요청 문장(예: “다 풀었어요”), `page`는 Scene에서 읽은 쪽수, `problem_number`는 HINT·SOLVE의 대상 문항이다. `check_state`는 SOLVE에서만 채우고, `answer`는 SOLVE의 `check_state=PASSED`일 때만 채운다. `phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
 
 판서 경로만 확인한 작업은 `phase=PREVIEWED`, `code=PREVIEW_ONLY`로 종료하는 안을 제안한다. 결과를 표시할 때까지 해당 작업과 단계 ID를 유지한다. `RobotState.state=WRITING`은 실제 판서 중일 때만 쓴다.
 
@@ -100,7 +121,7 @@ string code
 string detail
 ```
 
-선택 기능이다. `state`는 IDLE / LISTENING / TRANSCRIBING / SUBMITTING / ERROR를 제안한다.
+선택 기능이다. AI 담당의 입력 어댑터가 발행한다. `state`는 IDLE / LISTENING / TRANSCRIBING / SUBMITTING / ERROR를 제안한다.
 
 ### msg/Choice.msg
 
@@ -137,6 +158,23 @@ sensor_msgs/RegionOfInterest roi
 
 `read_state`는 READABLE / UNCERTAIN / UNREADABLE로 구분한다. ROI는 원본 컬러 영상의 픽셀 좌표다. 번호와 판독문은 구분한다. 번호가 같아도 서로 다른 후보일 수 있다.
 
+### msg/GradeResult.msg · 신규 제안
+
+```text
+string candidate_id
+string problem_number
+string problem_text
+string student_answer
+string[] student_work
+string grade_state
+string feedback
+string hint
+string[] concept_ids
+string[] cause_concept_ids
+```
+
+`grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 INCORRECT와 BLANK 문항에 한 개씩 채점할 때 미리 만든다. INCORRECT에는 처음 잘못된 지점에서 다음 한 단계를, BLANK에는 풀이를 시작할 첫 단계를 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념으로 다음 단계를 안내한다. CORRECT와 UNCERTAIN에서는 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
+
 ### msg/Scene.msg
 
 ```text
@@ -148,6 +186,7 @@ string zone_id
 string occupancy
 string book_state
 string board_state
+string page
 assistant_interfaces/ObjectCandidate[] objects
 assistant_interfaces/ProblemCandidate[] problems
 string verification
@@ -155,7 +194,7 @@ string code
 string detail
 ```
 
-`header.frame_id`는 촬영 영상의 실제 광학 프레임이다. `occupancy`는 요청한 구역의 FREE / OCCUPIED / UNKNOWN, `book_state`는 OPEN / CLOSED / UNKNOWN, `board_state`는 CLEAR / OCCUPIED / UNKNOWN이다. 빈 검출 목록만으로 FREE를 추정하지 않는다. `verification`은 VERIFY 요청의 MATCH / MISMATCH / UNKNOWN이다. 그 외에는 UNKNOWN을 쓴다.
+`header.frame_id`는 촬영 영상의 실제 광학 프레임이다. `occupancy`는 요청한 구역의 FREE / OCCUPIED / UNKNOWN, `book_state`는 OPEN / CLOSED / UNKNOWN, `board_state`는 CLEAR / OCCUPIED / UNKNOWN이다. 빈 검출 목록만으로 FREE를 추정하지 않는다. `page`는 읽은 교재 쪽수이고 못 읽으면 비운다. 페이지 전체가 흐리거나 가려졌으면 `code=PAGE_UNREADABLE`이다. 일부 문항만 흐리면 채점에서 UNCERTAIN으로 구분한다. `verification`은 VERIFY 요청의 MATCH / MISMATCH / UNKNOWN이다. 그 외에는 UNKNOWN을 쓴다.
 
 ### msg/ProblemPreview.msg
 
@@ -227,6 +266,8 @@ string code
 string detail
 ```
 
+문항 선택과 풀이 전 확인은 별개 질문이다. 문항이 하나로 정해져도 번호와 식을 읽고 새 `prompt_id`로 확인을 요청한다. 음성 입력과 웹은 현재 `TaskState.choices`에서 고른 `choice_id`를 보낸다. 긍정 응답을 받기 전에는 `solve`를 호출하지 않는다.
+
 활성 질문에 포함된 선택지만 받는다. 질문이 만료되면 STALE_PROMPT, 목록 밖의 값이면 INVALID_CHOICE다. 답변이 수락되어도 장비와 현장 조건은 다시 확인한다.
 
 ### srv/CancelTask.srv
@@ -262,7 +303,7 @@ string detail
 string stage
 ```
 
-`intent`는 PREPARE / SOLVE / CLEANUP / UNKNOWN이다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+`intent`는 PREPARE / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
 
 ### action/Observe.action
 
@@ -284,6 +325,39 @@ string stage
 
 `purpose`는 LOCATE / INVENTORY / READ_PAGE / VERIFY다. 촬영 시각이 `not_before`보다 이른 프레임은 제외한다. AI는 같은 세션에서 물체의 동일성을 확인할 수 있을 때만 이전 ID를 유지한다. VERIFY에서는 대상 ID와 목적 구역 또는 판서 줄을 대조한다. 결과 코드는 `scene.code`를 사용한다. 관측 성공과 대상 일치는 별도 판정이다.
 
+### action/GradePage.action · 신규 제안
+
+```text
+string session_id
+string task_id
+string step_id
+string observation_id
+---
+assistant_interfaces/GradeResult[] results
+string code
+string detail
+---
+string stage
+```
+
+AI는 `observation_id`로 촬영한 페이지를 찾는다. 해당 관측이 없으면 `STALE_OBSERVATION`을 반환하고 작업 관리자가 다시 촬영한다. 채점·피드백과 함께 힌트도 미리 만들어 반환한다. 작업 관리자는 해당 채점 시도와 문항에 연결해 힌트를 보관한다. HINT 요청 때 해당 힌트만 `TaskState.grades[].hint`로 웹에 표시하고 같은 문장을 `Speak`로 읽는다. 힌트를 위해 `grade`나 `solve`를 다시 호출하거나 판서를 요청하지 않는다. `code=OK`는 채점 처리가 끝났다는 뜻이며 모든 문항이 확정됐다는 뜻이 아니다.
+
+### action/Speak.action · 신규 제안
+
+```text
+string task_id
+string step_id
+string text
+---
+bool completed
+string code
+string detail
+---
+string stage
+```
+
+채점 피드백, 힌트, 풀이 해설을 스피커로 재생한다. 재생하는 동안에는 로봇의 목소리를 호출어나 명령으로 받지 않는다.
+
 ### action/SolveProblem.action
 
 ```text
@@ -302,7 +376,7 @@ string detail
 string stage
 ```
 
-`check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
+`check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. `board_lines`에는 숫자, `x`, `+`, `-`, `=`, `²`, 공백만 쓴다. `²`는 숫자나 `x` 바로 뒤에만 쓸 수 있다. 괄호·분수·루트는 실물에서 확인한 뒤 추가하고, 그 전에는 음성으로 설명한다. `explanation`은 음성 해설로도 읽으므로 말로 들었을 때 이해되는 문장으로 쓴다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
 
 ### action/ExecuteMotion.action (설계 초안, 미구현)
 
@@ -386,12 +460,44 @@ choices:
 task_id: t-02
 prompt_id: p-01
 choice_id: q3
+---
+# 번호 선택 뒤 같은 작업의 풀이 전 확인 예시. 한 문항만 있어도 이 질문은 필요하다.
+task_id: t-02
+intent: SOLVE
+phase: WAITING_USER
+observation_id: obs-07
+problem_number: "3"
+problem_text: "2x+3=11"
+prompt_id: p-02
+question: "3번, 2x 더하기 3은 11, 맞나요?"
+choices:
+  - {choice_id: confirm, label: "맞아요"}
+  - {choice_id: retry, label: "아니에요"}
+---
+# /assistant/task/answer 요청 예시. 거절하면 다시 촬영하거나 번호를 묻는다.
+task_id: t-02
+prompt_id: p-02
+choice_id: confirm
 ```
 
 | 코드 예시 | 작업 관리자 동작 |
 | --- | --- |
 | BUSY · ID_CONFLICT · STALE_PROMPT · INVALID_CHOICE | 기존 작업을 유지하고 거절 사유를 입력기에 반환 |
 | NOT_FOUND · INVALID_DEPTH · STALE_OBSERVATION · TF_UNAVAILABLE | 목표 좌표 폐기, 재관측 또는 사용자 확인 |
+| PAGE_UNREADABLE | 한 번 다시 촬영하고, 또 실패하면 책을 바로 놓아 달라고 음성으로 안내 |
 | API_ERROR · CHECK_FAILED · UNSUPPORTED_GLYPH · BOARD_OCCUPIED | 판서 보류, 사유 표시 |
 | EMPTY_BOARD_LINES · BOARD_BOUNDS_EXCEEDED · SVG_ERROR | 각각 빈 수식, 판서 영역 초과, SVG 생성 실패를 표시한다. 실기 명령을 보내지 않는다. |
 | GRIP_UNCERTAIN · SAFETY_STOP · DRIVER_LOST | 후속 동작 차단, 장비와 물체 안전 상태 확인 |
+
+## 6. 개념 ID
+
+중학 수학 1-1 기준 43개이며 HMI·DB 담당이 만든 초안이다. 교재 목차와 아직 대조하지 않았다. 합의한 뒤에는 ID를 바꾸지 않고 추가만 한다.
+
+| 단원 | ID와 뜻 |
+| --- | --- |
+| 이전에 배운 내용 | `divisor_multiple` 약수와 배수 · `fraction_add` 분수의 덧셈과 뺄셈 · `fraction_mul` 분수의 곱셈과 나눗셈 · `ratio` 비와 비율 |
+| 소인수분해 | `prime` 소수와 합성수 · `power` 거듭제곱 · `prime_factorization` 소인수분해 · `divisor_count` 소인수분해로 약수 구하기 · `gcd` 최대공약수 · `lcm` 최소공배수 |
+| 정수와 유리수 | `signed_number` 양수와 음수 · `number_types` 정수와 유리수의 분류 · `number_line` 수직선 · `absolute_value` 절댓값 · `compare` 수의 대소 관계 · `add` 유리수의 덧셈 · `subtract` 유리수의 뺄셈 · `calculation_laws` 교환법칙과 결합법칙 · `multiply` 유리수의 곱셈 · `signed_power` 음수의 거듭제곱 · `distributive` 분배법칙 · `divide` 역수와 유리수의 나눗셈 · `mixed_calculation` 혼합 계산 |
+| 문자와 식 | `variable` 문자를 사용한 식 · `omit_sign` 곱셈·나눗셈 기호의 생략 · `substitute` 대입과 식의 값 · `linear_expression` 다항식과 일차식 · `like_terms` 동류항 · `expression_multiply` 일차식과 수의 곱셈·나눗셈 · `expression_add` 일차식의 덧셈과 뺄셈 |
+| 일차방정식 | `equation_meaning` 방정식과 항등식, 해의 뜻 · `equality_property` 등식의 성질 · `transpose` 이항 · `solve_equation` 일차방정식의 풀이 · `solve_complex` 괄호·분수·소수가 있는 일차방정식 · `word_problem` 일차방정식의 활용 |
+| 좌표평면과 그래프 | `coordinate` 순서쌍과 좌표 · `quadrant` 사분면 · `read_graph` 그래프의 해석 · `direct_proportion` 정비례 관계 · `direct_graph` 정비례 관계의 그래프 · `inverse_proportion` 반비례 관계 · `inverse_graph` 반비례 관계의 그래프 |

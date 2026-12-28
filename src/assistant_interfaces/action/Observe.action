@@ -1,0 +1,14 @@
+# 구역 촬영과 물체·문항 인식. /assistant/ai/observe에서 사용한다.
+string session_id
+string task_id
+string step_id
+string purpose
+string zone_id
+string[] class_ids
+string expected_object_id
+string[] expected_lines
+builtin_interfaces/Time not_before
+---
+assistant_interfaces/Scene scene
+---
+string stage

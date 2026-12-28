@@ -1,0 +1,10 @@
+# 안내·피드백·해설 음성 재생. /assistant/ai/speak에서 사용한다.
+string task_id
+string step_id
+string text
+---
+bool completed
+string code
+string detail
+---
+string stage

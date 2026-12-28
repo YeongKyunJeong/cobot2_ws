@@ -238,3 +238,7 @@ runs/
 *.engine
 
 .venv-rg2/
+.venv-voice/
+
+# Wake word recordings (personal voice data)
+wakeword_data/

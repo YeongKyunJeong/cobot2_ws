@@ -1,0 +1,6 @@
+# 작업 취소 요청 접수. /assistant/task/cancel에서 사용한다.
+string task_id
+---
+bool accepted
+string code
+string detail

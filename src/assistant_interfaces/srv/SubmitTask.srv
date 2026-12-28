@@ -1,0 +1,9 @@
+# 새 작업 요청 접수. /assistant/task/submit에서 사용한다.
+string request_id
+string source
+string text
+---
+bool accepted
+string task_id
+string code
+string detail
