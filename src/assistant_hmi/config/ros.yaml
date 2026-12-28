@@ -1,0 +1,2 @@
+# ROS 2로 보내는 값의 설정. run_server.sh나 run_sim.sh에 --ros를 붙였을 때만 쓴다.
+active_student_topic: /assistant/hmi/active_student   # 지금 로그인한 학생. 팀과 이름을 합의하기 전이다.

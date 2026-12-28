@@ -1,0 +1,44 @@
+# 학생 웹의 '문제 풀기'에 나오는 문제. 직접 만든 문제이며 교재에서 옮긴 것이 아니다.
+# concepts는 concepts.yaml의 개념 ID이고, 첫 번째 개념의 단원에 표시된다.
+# 답은 수나 일차식으로 채점한다. choices가 있으면 고르기, kind: factors면 소인수분해다.
+- {id: prime, question: 소수를 고르세요, text: '1, 9, 15, 17', choices: ['1', '9', '15', '17'], answer: '17', concepts: [prime, divisor_multiple], solution: '17의 약수는 1과 17뿐이에요. 1은 소수가 아니에요.'}
+- {id: power, question: 계산하세요, text: '2³', answer: '8', concepts: [power], solution: '2를 세 번 곱해요. 2 × 2 × 2 = 8'}
+- {id: factorize, kind: factors, question: 소인수분해하세요, text: '60', answer: '2^2×3×5', concepts: [prime_factorization, power], solution: '60 = 2 × 2 × 3 × 5이고 2가 두 번이므로 2² × 3 × 5예요.'}
+- {id: divisor-count, question: 약수의 개수를 구하세요, text: '2² × 3', answer: '6', concepts: [divisor_count, power], solution: '각 지수에 1을 더해 곱해요. (2 + 1) × (1 + 1) = 6'}
+- {id: gcd, question: 최대공약수를 구하세요, text: '12, 18', answer: '6', concepts: [gcd, prime_factorization], solution: '12 = 2² × 3, 18 = 2 × 3²이므로 공통인 부분은 2 × 3 = 6이에요.'}
+- {id: lcm, question: 최소공배수를 구하세요, text: '8, 12', answer: '24', concepts: [lcm, prime_factorization], solution: '8 = 2³, 12 = 2² × 3이므로 2³ × 3 = 24예요.'}
+- {id: number-types, question: 정수가 아닌 유리수를 고르세요, text: '-3, 0, 4/2, -1/2', choices: ['-3', '0', '4/2', '-1/2'], answer: '-1/2', concepts: [number_types, signed_number], solution: '4/2는 2와 같아서 정수예요. 정수가 아닌 것은 -1/2이에요.'}
+- {id: number-line, question: 점이 나타내는 수를 구하세요, text: '수직선에서 0의 왼쪽으로 3만큼 떨어진 점', answer: '-3', concepts: [number_line, signed_number], solution: '0의 왼쪽은 음수이므로 -3이에요.'}
+- {id: absolute, question: 값을 구하세요, text: '|-7|', answer: '7', concepts: [absolute_value], solution: '수직선에서 0과 -7 사이의 거리는 7이에요.'}
+- {id: compare, question: 가장 작은 수를 고르세요, text: '-5, -2, 0, 3', choices: ['-5', '-2', '0', '3'], answer: '-5', concepts: [compare, absolute_value], solution: '음수끼리는 절댓값이 큰 수가 더 작아요. 그래서 -5가 가장 작아요.'}
+- {id: add, question: 계산하세요, text: '(-7) + 4', answer: '-3', concepts: [add], solution: '절댓값의 차 7 - 4 = 3에 절댓값이 큰 -7의 부호를 붙여 -3이에요.'}
+- {id: add-fraction, question: 계산하세요, text: '(-1/2) + 1/3', answer: '-1/6', concepts: [add, fraction_add], solution: '통분하면 -3/6 + 2/6 = -1/6이에요.'}
+- {id: subtract, question: 계산하세요, text: '3 - (-5)', answer: '8', concepts: [subtract, signed_number], solution: '빼는 수의 부호를 바꾸어 더해요. 3 + 5 = 8'}
+- {id: laws, question: 계산하세요, text: '(-13) + 28 + (-7)', answer: '8', concepts: [calculation_laws, add], solution: '음수끼리 먼저 모으면 -20이고, -20 + 28 = 8이에요.'}
+- {id: multiply, question: 계산하세요, text: '(-4) × (-6)', answer: '24', concepts: [multiply], solution: '음수끼리 곱하면 양수예요. 4 × 6 = 24'}
+- {id: signed-power, question: 계산하세요, text: '-3²', answer: '-9', concepts: [signed_power, power], solution: '제곱은 3에만 붙어 있어요. 3² = 9에 -를 붙여 -9예요.'}
+- {id: divide, question: 계산하세요, text: '(-2/3) ÷ 4/9', answer: '-3/2', concepts: [divide, fraction_mul], solution: '역수를 곱해요. (-2/3) × 9/4 = -3/2'}
+- {id: distributive, question: 분배법칙을 이용해 계산하세요, text: '17 × 36 + 17 × 64', answer: '1700', concepts: [distributive], solution: '17 × (36 + 64) = 17 × 100 = 1700'}
+- {id: mixed, question: 계산하세요, text: '10 - (-2)³ ÷ 4', answer: '12', concepts: [mixed_calculation, signed_power, divide], solution: '거듭제곱 먼저, (-2)³ = -8. 다음은 나눗셈, -8 ÷ 4 = -2. 마지막으로 10 - (-2) = 12예요.'}
+- {id: variable, question: 전체 값을 a를 사용한 식으로 나타내세요, text: '한 개에 500원인 지우개 a개의 값(원)', answer: '500a', concepts: [variable, omit_sign], solution: '500 × a에서 곱셈 기호를 생략해 500a로 써요.'}
+- {id: omit-sign, question: 곱셈 기호를 생략해 나타내세요, text: 'x × (-3)', answer: '-3x', concepts: [omit_sign], solution: '수를 문자 앞에 써서 -3x예요.'}
+- {id: substitute, question: x = -2일 때 식의 값을 구하세요, text: '3x + 10', answer: '4', concepts: [substitute, multiply], solution: '3 × (-2) + 10 = -6 + 10 = 4'}
+- {id: coefficient, question: x의 계수를 구하세요, text: '5 - 4x', answer: '-4', concepts: [linear_expression], solution: 'x가 있는 항은 -4x이므로 계수는 부호까지 포함해 -4예요.'}
+- {id: like-terms, question: 식을 간단히 하세요, text: '3x + 2 + 4x', answer: '7x + 2', concepts: [like_terms], solution: 'x가 있는 항끼리만 모아요. (3 + 4)x + 2 = 7x + 2'}
+- {id: expression-multiply, question: 식을 간단히 하세요, text: '-2(3x - 4)', answer: '-6x + 8', concepts: [expression_multiply, distributive], solution: '괄호 안의 모든 항에 -2를 곱해 -6x + 8이에요.'}
+- {id: expression-add, question: 식을 간단히 하세요, text: '(5x - 1) - (2x - 3)', answer: '3x + 2', concepts: [expression_add, subtract, like_terms], solution: '빼는 식의 부호를 모두 바꿔요. 5x - 1 - 2x + 3 = 3x + 2'}
+- {id: equation-meaning, question: 해가 x = 3인 방정식을 고르세요, text: 'x = 3', choices: ['x + 1 = 5', '2x = 6', 'x - 3 = 1', '3x = 3'], answer: '2x = 6', concepts: [equation_meaning, substitute], solution: 'x에 3을 넣으면 2 × 3 = 6으로 참이 돼요.'}
+- {id: equality, question: 방정식을 푸세요, text: 'x + 5 = 9', answer: 'x = 4', concepts: [equality_property], solution: '양변에서 5를 빼면 x = 4예요.'}
+- {id: transpose, question: 방정식을 푸세요, text: '5x = 3x - 8', answer: 'x = -4', concepts: [transpose, solve_equation], solution: '3x를 왼쪽으로 이항하면 2x = -8이고 x = -4예요.'}
+- {id: solve, question: 방정식을 푸세요, text: '2x + 3 = 11', answer: 'x = 4', concepts: [solve_equation, transpose, divide], solution: '3을 이항하면 2x = 8이고, 양변을 2로 나누면 x = 4예요.'}
+- {id: solve-bracket, question: 방정식을 푸세요, text: '3(x - 2) = x + 4', answer: 'x = 5', concepts: [solve_complex, expression_multiply, transpose], solution: '괄호를 풀면 3x - 6 = x + 4, 이항하면 2x = 10이므로 x = 5예요.'}
+- {id: solve-fraction, question: 방정식을 푸세요, text: 'x/2 + 1 = x/3', answer: 'x = -6', concepts: [solve_complex, lcm], solution: '양변에 6을 곱하면 3x + 6 = 2x이므로 x = -6이에요.'}
+- {id: word-number, question: 식을 세워 어떤 수를 구하세요, text: '어떤 수의 3배에 4를 더하면 19예요', answer: '5', concepts: [word_problem, solve_equation, variable], solution: '어떤 수를 x로 놓으면 3x + 4 = 19이므로 x = 5예요.'}
+- {id: word-ratio, question: 정가는 몇 원인지 구하세요, text: '정가에서 20% 할인한 가격이 8000원이에요', answer: '10000', concepts: [word_problem, ratio], solution: '정가를 x원으로 놓으면 x × 80/100 = 8000이므로 x = 10000이에요.'}
+- {id: coordinate, question: 점의 좌표를 고르세요, text: 'x좌표가 -2, y좌표가 5인 점', choices: ['(5, -2)', '(-2, 5)', '(2, -5)'], answer: '(-2, 5)', concepts: [coordinate], solution: 'x좌표를 먼저 쓰므로 (-2, 5)예요.'}
+- {id: quadrant, question: 점이 있는 사분면을 고르세요, text: '(-3, 4)', choices: [제1사분면, 제2사분면, 제3사분면, 제4사분면], answer: 제2사분면, concepts: [quadrant, coordinate, signed_number], solution: 'x좌표가 음수, y좌표가 양수이면 제2사분면이에요.'}
+- {id: read-graph, question: 5분 뒤 물의 양은 몇 L인지 구하세요, text: 'x분 뒤 물의 양 y L를 나타낸 그래프가 점 (5, 20)을 지나요', answer: '20', concepts: [read_graph, coordinate], solution: '점 (5, 20)은 5분일 때 20 L라는 뜻이에요.'}
+- {id: direct, question: x와 y의 관계식을 구하세요, text: 'y가 x에 정비례하고, x = 2일 때 y = 6이에요', answer: 'y = 3x', concepts: [direct_proportion, divide], solution: 'y = ax에 넣으면 6 = 2a이므로 a = 3, y = 3x예요.'}
+- {id: direct-graph, question: a의 값을 구하세요, text: 'y = ax의 그래프가 점 (3, -6)을 지나요', answer: 'a = -2', concepts: [direct_graph, substitute], solution: '점의 좌표를 넣으면 -6 = 3a이므로 a = -2예요.'}
+- {id: inverse, question: x = 6일 때 y의 값을 구하세요, text: 'y가 x에 반비례하고, x = 3일 때 y = 4예요', answer: 'y = 2', concepts: [inverse_proportion], solution: 'x가 2배가 되면 y는 1/2배가 되므로 2예요.'}
+- {id: inverse-graph, question: a의 값을 구하세요, text: 'y = a/x의 그래프가 점 (-2, 5)를 지나요', answer: 'a = -10', concepts: [inverse_graph, substitute], solution: 'a = x × y이므로 (-2) × 5 = -10이에요.'}

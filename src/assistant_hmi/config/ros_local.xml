@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ROS 2 통신을 이 PC 안(127.0.0.1)으로 묶는 Fast DDS 설정. ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST는
+     다른 주소에도 포트를 열므로 쓰지 않고 이 파일로 정한다. student_topic.py가 읽는다. -->
+<profiles xmlns="http://www.eprosima.com">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>this_pc</transport_id>
+      <type>UDPv4</type>
+      <interfaceWhiteList><address>127.0.0.1</address></interfaceWhiteList>
+      <maxInitialPeersRange>32</maxInitialPeersRange>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="this_pc_only" is_default_profile="true">
+    <rtps>
+      <userTransports><transport_id>this_pc</transport_id></userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+      <builtin>
+        <!-- 받을 주소를 직접 정하면 여러 기기로 뿌리는(멀티캐스트) 주소를 열지 않는다. -->
+        <metatrafficUnicastLocatorList>
+          <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+        </metatrafficUnicastLocatorList>
+        <initialPeersList>
+          <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+        </initialPeersList>
+      </builtin>
+    </rtps>
+  </participant>
+</profiles>

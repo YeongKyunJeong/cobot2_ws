@@ -1,0 +1,19 @@
+# 학습 기록과 개념 그래프를 저장하는 Neo4j 실행 설정.
+# 저장소 루트의 .env에서 NEO4J_PASSWORD를 읽고, 데이터는 Docker 볼륨에 보관한다.
+# 비밀번호는 데이터가 처음 만들어질 때만 적용된다.
+name: assistant-hmi
+services:
+  neo4j:
+    image: neo4j:2026.11.0-community
+    container_name: assistant-neo4j
+    restart: unless-stopped
+    stop_grace_period: 60s   # 기록을 정리하고 정상 종료할 시간
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?저장소 루트의 .env에 NEO4J_PASSWORD를 설정하세요}
+    ports:            # 이 PC에서만 접속할 수 있다.
+      - "127.0.0.1:7474:7474"   # 브라우저 화면
+      - "127.0.0.1:7687:7687"   # 백엔드 접속(Bolt)
+    volumes:
+      - neo4j_data:/data
+volumes:
+  neo4j_data:
