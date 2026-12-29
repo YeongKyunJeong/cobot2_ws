@@ -7,7 +7,7 @@ import yaml
 from assistant_ai.intent import KEYWORDS as KEYS
 from assistant_ai.intent import ask_number, ask_page, choose, find_number, find_page, interpret
 from assistant_ai.llm import to_sentences
-from assistant_ai.solver import solve
+from assistant_ai.solver import introduce, solve
 
 CONFIG = yaml.safe_load((Path(__file__).parents[1] / 'config/ai.yaml').read_text())
 CONFIG = CONFIG['/**']['ros__parameters']
@@ -65,11 +65,18 @@ def test_llm_nothing():
 
 def test_solve():
     """계산식과 예제는 해설과 판서 줄을 함께 주고 다른 문제는 거절하는지 확인한다."""
-    assert solve('2x + 3 = 11', EXAMPLE)['check_state'] == 'PASSED'
-    real = solve('(-2)^2 \\times 3', EXAMPLE)
-    assert real['answer'] == '12' and real['explanation'] and real['board_lines']
-    other = solve('x+1=2', EXAMPLE)
+    assert solve('2x + 3 = 11', EXAMPLE, '안내')['check_state'] == 'PASSED'
+    real = solve('(-2)^2 \\times 3', EXAMPLE, '안내')
+    assert real['answer'] == '12' and real['board_lines']
+    assert real['explanation'].split('\n')[0] == '안내' and real['explanation'].count('\n') >= 1
+    other = solve('x+1=2', EXAMPLE, '안내')
     assert other['code'] == 'NOT_IMPLEMENTED' and 'board_lines' not in other
+
+
+def test_introduce():
+    """안내에 문항 번호를 넣고, 번호를 모르면 빼는지 확인한다."""
+    assert introduce('9', CONFIG['solve_intro']) == '9번 문제를 풀어 볼게요. 먼저 식을 잘 봐 주세요.'
+    assert introduce('', CONFIG['solve_intro']) == '문제를 풀어 볼게요. 먼저 식을 잘 봐 주세요.'
 
 
 NUMBERS = [('q2', '2번'), ('q3', '3번')]

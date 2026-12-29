@@ -7,7 +7,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 
 from .intent import KEYWORDS, interpret
-from .solver import solve
+from .solver import introduce, solve
 
 CHOICES = {'GRADE': '채점', 'HINT': '힌트', 'SOLVE': '문제 풀이', 'CLEANUP': '정리'}
 
@@ -24,6 +24,7 @@ class AiNode(Node):
                         for key in ('problem', 'explanation', 'answer')}
         self.example['board_lines'] = self.param(
             'example_board_lines', Parameter.Type.STRING_ARRAY)
+        self.intro = self.param('solve_intro', Parameter.Type.STRING)
         self.servers_ = [
             ActionServer(self, InterpretRequest,
                          self.param('interpret_action', Parameter.Type.STRING),
@@ -50,8 +51,10 @@ class AiNode(Node):
         return result
 
     def on_solve(self, goal):
-        """풀이 목표 콜백. 모의 풀이 결과를 반환한다."""
-        result = SolveProblem.Result(**solve(goal.request.problem.text, self.example))
+        """풀이 목표 콜백. 시작 안내를 붙인 풀이 결과를 반환한다."""
+        problem = goal.request.problem
+        result = SolveProblem.Result(**solve(
+            problem.text, self.example, introduce(problem.problem_number, self.intro)))
         goal.succeed()
         return result
 
