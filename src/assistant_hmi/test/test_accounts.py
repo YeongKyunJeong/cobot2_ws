@@ -90,6 +90,25 @@ def test_password_change_ends_other_logins(env):
         'login_id': prefix + 'a', 'password': PASSWORD}).status_code == 403
 
 
+def test_name_change_reaches_every_login(env):
+    """이름을 바꾸면 다른 브라우저와 다음 로그인에도 보이고, 빈 이름은 거절한다."""
+    client, _, prefix = env
+    assert client.post('/api/name', json={'name': '장원영'}).status_code == 401
+    login(client, prefix + 'a')
+    old = client.cookies['study_token']
+    client.cookies.clear()
+    login(client, prefix + 'a')
+    assert client.post('/api/name', json={'name': '  '}).status_code == 422
+    assert client.post('/api/name', json={'name': ' 장원영 '}).json() == {'name': '장원영'}
+    client.cookies.clear()
+    assert client.get('/api/me', headers={'cookie': f'study_token={old}'}).json()['name'] == '장원영'
+    login(client, prefix + 'a')
+    assert client.get('/api/me').json()['name'] == '장원영'
+    client.cookies.clear()
+    login(client, prefix + 'b')
+    assert client.get('/api/me').json()['name'] == 'B'
+
+
 def test_operator_can_only_reset(env):
     """관리자는 해시 없이 목록을 보고 임시 비밀번호를 만들며, 그 학생의 로그인은 끊긴다."""
     client, _, prefix = env

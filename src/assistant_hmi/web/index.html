@@ -151,6 +151,11 @@
   <dialog id="account-box" aria-labelledby="account-name">
     <h2 id="account-name"></h2><p id="account-id" class="muted"></p>
     <div class="theme" role="group" aria-label="화면 밝기"><button type="button" data-set-theme="day">Day</button><button type="button" data-set-theme="night">Night</button></div>
+    <form id="name-form">
+      <h3>이름 바꾸기</h3>
+      <label>이름<input name="name" autocomplete="name" required></label>
+      <p class="error" role="alert"></p><button>바꾸기</button>
+    </form>
     <form id="password-form">
       <h3>비밀번호 바꾸기</h3>
       <label>현재 비밀번호<input name="current" type="password" autocomplete="current-password" required></label>

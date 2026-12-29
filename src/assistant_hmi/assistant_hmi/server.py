@@ -37,8 +37,8 @@ from .records import connect
 from .replies import REASONS, checked, stream
 from .ros_manager import RosTaskManager
 from .ros_node import read_config
-from .schemas import (Answer, Attempt, IdCheck, Login, PasswordChange, Scenario, Signup,
-                      TaskRequest, Voice)
+from .schemas import (Answer, Attempt, IdCheck, Login, NameChange, PasswordChange, Scenario,
+                      Signup, TaskRequest, Voice)
 from .service import LearningService, student_message
 from .sim_robot import SimRobot
 from .student_topic import StudentTopic
@@ -195,6 +195,15 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
             str | None, Cookie(include_in_schema=False)] = None):
         """새로고침한 화면이 사용할 계정 정보를 반환한다."""
         return tokens[study_token]
+
+    @app.post('/api/name', summary='이름 바꾸기')
+    async def change_name(body: NameChange, student: Student):
+        """이름을 바꾸고 새 이름을 반환한다. 다른 브라우저의 로그인에도 반영한다."""
+        await asyncio.to_thread(accounts.set_name, store, student, body.name)
+        for account in tokens.values():
+            if account['student_id'] == student:
+                account['name'] = body.name
+        return {'name': body.name}
 
     @app.post('/api/password', summary='비밀번호 바꾸기')
     async def change_password(body: PasswordChange, student: Student, study_token: Annotated[
