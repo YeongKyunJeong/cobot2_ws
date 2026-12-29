@@ -5,7 +5,7 @@
 """
 import json
 
-from .intent import INTENTS, ITEMS
+from .intent import INTENTS, ITEMS, VERBS
 
 NAMES = {'math_book': '수학책', 'pen': '펜', 'eraser': '지우개'}
 SENTENCES = {  # 의도: (확인 질문, 규칙이 알아듣는 명령 문장)
@@ -13,17 +13,19 @@ SENTENCES = {  # 의도: (확인 질문, 규칙이 알아듣는 명령 문장)
     'HINT': ('{number}번 힌트를 드릴까요?', '{number}번 힌트 주세요'),
     'SOLVE': ('{number}번 풀이를 해 드릴까요?', '{number}번 풀어 주세요'),
     'CLEANUP': ('정리해 드릴까요?', '정리해 주세요'),
-    'FETCH': ('{items} 가져다드릴까요?', '{items} 주세요')}
+    'FETCH': ('{items} 가져다드릴까요?', '{items} 주세요'),
+    'RETURN': ('{items} 정리해 드릴까요?', '{items} 정리해 주세요')}
 PROMPT = """너는 책상에서 수학 공부를 돕는 로봇의 명령 분류기다. 학생이 한 말의 뜻을 고른다.
 - FETCH: 물건이 필요하다. items에 필요한 물건만 넣는다. math_book=수학책, pen=펜, eraser=지우개
 - GRADE: 문제를 다 풀었으니 확인해 달라
 - HINT: 문제를 푸는 데 도움이 필요하다
 - SOLVE: 풀이 과정이나 답을 알려 달라
-- CLEANUP: 공부를 마쳤거나 그만하겠으니 치워 달라
+- RETURN: 특정 물건을 다 썼으니 제자리에 치워 달라. items에 치울 물건만 넣는다
+- CLEANUP: 물건을 정하지 않고, 공부를 마쳤거나 그만하겠으니 치워 달라
 - NONE: 위에 없는 요청, 잡담, 뜻이 분명하지 않은 말, 하지 말라는 말, 물건 이름 없이 공부를 준비해 달라는 말
 음성을 받아쓴 글이라 발음이 비슷한 다른 말로 적힐 수 있다. "지옥 해주세요", "디옥 해주세요"는 지우개 주세요,
 "수학찍 주세요"는 수학책 주세요다. 발음이 분명히 비슷할 때만 고쳐 읽고, 아니면 NONE이다.
-목록에 없는 물건(칠판지우개, 보드마카, 물 등)을 달라고 하면 NONE이다.
+목록에 없는 물건(칠판지우개, 보드마카, 물 등)을 달라거나 치워 달라고 하면 NONE이다.
 problem_number에는 학생이 말한 문항 번호를 숫자로만 넣고, 없으면 빈 문자열을 넣는다.
 힌트나 풀이를 달라는 말에서는 문항 번호가 "한 번", "두 번", "삼번"처럼 잘못 적힐 수 있다. 1, 2, 3으로 바꾼다.
 "한 번 더 말해 줘"처럼 횟수를 뜻하면 문항 번호가 아니며 NONE이다."""
@@ -31,7 +33,7 @@ SCHEMA = {
     'type': 'object', 'additionalProperties': False,
     'required': ['intent', 'items', 'problem_number'],
     'properties': {
-        'intent': {'type': 'string', 'enum': [*INTENTS, 'FETCH', 'NONE']},
+        'intent': {'type': 'string', 'enum': [*INTENTS, *VERBS, 'NONE']},
         'items': {'type': 'array', 'items': {'type': 'string', 'enum': list(ITEMS)}},
         'problem_number': {'type': 'string'}}}
 
@@ -39,10 +41,10 @@ SCHEMA = {
 def to_sentences(intent, items, number):
     """LLM의 답을 (확인 질문, 명령 문장)으로 바꾼다. 명령이 아니면 None을 반환한다.
 
-    물건 없는 가져오기도 명령이 아니다. 힌트·풀이에 문항 번호가 없으면 번호를 묻는 안내 음성 이름과
+    물건 없는 가져오기와 물건별 정리도 명령이 아니다. 힌트·풀이에 문항 번호가 없으면 번호를 묻는 안내 음성 이름과
     번호 자리가 N인 명령 문장을 반환한다.
     """
-    if intent not in SENTENCES or intent == 'FETCH' and not items:
+    if intent not in SENTENCES or intent in VERBS and not items:
         return None
     if intent in ('HINT', 'SOLVE') and not number.isdigit():
         return 'number', SENTENCES[intent][1].format(number='N')

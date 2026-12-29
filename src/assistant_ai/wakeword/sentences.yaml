@@ -21,6 +21,9 @@ commands:
     "선생님, 다 풀었어요": GRADE
     "다 풀었어요": GRADE
     "선생님, 정리해 주세요": CLEANUP
+    "선생님, 수학책 정리해 주세요": RETURN math_book
+    "선생님, 펜 정리해 주세요": RETURN pen
+    "선생님, 지우개 정리해 주세요": RETURN eraser
     "선생님, 1번 힌트 주세요": HINT 1
     "선생님, 2번 힌트 주세요": HINT 2
     "선생님, 3번 힌트 주세요": HINT 3

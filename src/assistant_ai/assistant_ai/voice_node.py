@@ -185,10 +185,11 @@ class VoiceNode(Node):
         """명령을 알아들었을 때 호출한다. 새 요청 ID를 붙여 task/submit으로 보낸다."""
         self.get_logger().info(f'명령: {text}')
         request = SubmitTask.Request(request_id=str(uuid.uuid4()), source='VOICE', text=text)
-        fetching = interpret(text, self.keywords)[0] == 'FETCH'
+        sound = {'FETCH': 'fetch', 'RETURN': 'tidy', 'CLEANUP': 'tidy'}.get(
+            interpret(text, self.keywords)[0])
         self.send(self.submit_client, request, request.request_id,
                   lambda code: self.jobs.put('busy') if code == 'BUSY' else None,
-                  lambda: self.jobs.put('fetch') if fetching else None)
+                  lambda: self.jobs.put(sound) if sound else None)
 
     def answer(self, task, choice):
         """질문의 답을 알아들었을 때 호출한다. 고른 선택지를 task/answer로 보낸다."""

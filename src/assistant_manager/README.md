@@ -60,7 +60,7 @@ ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{t
 | 이 문제 풀어 줘 | 2·3·4번 중에서 고른 뒤 번호와 식을 다시 확인 |
 | 4번 문제 풀이를 써 줘 | 확인 후 `FAILED`, `CHECK_FAILED`. 답과 판서 줄은 비움 |
 | 다 풀었어요 · 3번 힌트 주세요 | `FAILED`, `NOT_IMPLEMENTED` |
-| 수학 공부 준비해 줘 · 수학책 주세요 · 펜과 지우개 주세요 · 공부 끝났어. 정리해 줘 · 정리해 주세요 | `book_test:=true`에서만 진행. 없으면 `FAILED`, `NOT_IMPLEMENTED` |
+| 수학 공부 준비해 줘 · 수학책 주세요 · 펜과 지우개 주세요 · 펜 정리해 주세요 · 공부 끝났어. 정리해 줘 · 정리해 주세요 | `book_test:=true`에서만 진행. 없으면 `FAILED`, `NOT_IMPLEMENTED` |
 
 모의 단계의 `detail`은 `모의 실행`으로, AI에 요청한 단계는 `AI 노드에 요청했습니다.`로 표시합니다. `PREVIEWED`는 실제 판서 성공이 아니며 SVG도 만들지 않습니다.
 
@@ -93,6 +93,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 
 - 품목마다 찾기 → 목적지 확인 → 다시 촬영 → 이송 → 위치 검증 순서로 하나씩 처리하고, 모두 끝나면 물러난 뒤 `SUCCEEDED`가 됩니다. 중간에 실패하면 남은 품목은 시작하지 않습니다.
 - 처음 옮기기 전에 원래 칸을 세션에 기록합니다. 정리는 그 세션에서 옮긴 물체 전부를 원래 칸으로 돌려놓고, 성공해야 세션을 닫습니다. 기록이 없으면 로봇을 움직이지 않고 `NO_RECORD`로 끝냅니다.
+- `RETURN`("펜 정리해 주세요")은 `class_ids`의 품목만 돌려놓고 세션을 닫지 않습니다. 하나라도 가져온 기록이 없으면 아무것도 옮기지 않고 `NO_RECORD`로 끝냅니다.
 - 이송 중 취소·실패하면 로봇 서버가 물체를 내려놓고 멈춘 결과를 확인한 뒤 끝냅니다. 비상·보호정지, 정지나 보유 상태 불명, 로봇 단절은 취소 중이어도 `BLOCKED`입니다.
 - 로봇이 준비되지 않았으면 `server_wait_seconds`까지 기다린 뒤 `ROBOT_NOT_READY`로 끝냅니다.
 

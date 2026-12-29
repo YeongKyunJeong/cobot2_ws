@@ -46,6 +46,12 @@ class ItemFlow:
                     raise Failure('NO_RECORD', '이 세션에서 가져온 물품 기록이 없어 옮기지 않습니다.')
                 self.wanted = list(dict.fromkeys(r.item for r in self.records.values()))
                 self.script = self.tidy()
+            elif intent == 'RETURN':
+                self.wanted = read_items(intent, subject, class_ids, self.config)
+                brought = {record.item for record in self.records.values()}
+                if missing := [name for name in self.wanted if name not in brought]:
+                    raise Failure('NO_RECORD', f'이 세션에서 가져온 기록이 없습니다: {", ".join(missing)}')
+                self.script = self.tidy()
             else:
                 self.wanted = read_items(intent, subject, class_ids, self.config)
                 self.script = self.fetch(self.wanted)
@@ -110,8 +116,8 @@ class ItemFlow:
         yield from self.retreat()
 
     def tidy(self):
-        """세션에서 옮긴 물체를 하나씩 원래 구역으로 돌려놓고 확인하는 순서."""
-        for record in list(self.records.values()):
+        """세션에서 옮긴 물체 중 이번에 정리할 품목을 하나씩 원래 구역으로 돌려놓고 확인하는 순서."""
+        for record in [r for r in self.records.values() if r.item in self.wanted]:
             item, home = self.items[record.item], self.items[record.item]['search_zone']
             self.logic.state.current_object_id = record.item
             _, found = yield from self.spot_closed(item, record.object_id)
@@ -132,7 +138,7 @@ class ItemFlow:
         """위치를 확인한 품목을 완료로 기록한다. 같은 종류가 남아 있으면 아직 완료로 표시하지 않는다."""
         self.records[object_id].place = zone
         state = self.logic.state
-        waiting = state.intent == 'CLEANUP' and any(
+        waiting = state.intent in ('CLEANUP', 'RETURN') and any(
             r.item == name and r.place != r.origin for r in self.records.values())
         if not waiting and name not in state.completed_ids:
             state.completed_ids = [*state.completed_ids, name]

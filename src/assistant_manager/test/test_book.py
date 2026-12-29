@@ -212,6 +212,32 @@ def test_items_from_action(table):
     assert not desk.world.problems
 
 
+def test_return_one(table):
+    """말한 물품만 정리하고 세션과 나머지를 남기며, 다시 가져오기와 전체 정리가 이어지는지 확인한다."""
+    desk = table(ai=True)
+
+    def ask(text, intent, items=(), phase='SUCCEEDED', code=None):
+        """해석 결과를 정해 요청하고 끝난 상태를 반환한다."""
+        desk.ai.results['interpret'] = {'code': 'OK', 'intent': intent, 'class_ids': list(items)}
+        return desk.finish(text, phase, code)
+    session = ask('1', 'FETCH', ['math_book', 'pen']).session_id
+    desk_zone = desk.zones['book_7']
+    moved = len(desk.moves())
+    ask('2', 'RETURN', ['pen', 'eraser'], 'FAILED', 'NO_RECORD')
+    ask('3', 'RETURN', [], 'FAILED', 'INVALID_ITEMS')
+    assert len(desk.moves()) == moved
+    state = ask('4', 'RETURN', ['pen'])
+    assert list(state.completed_ids) == ['pen'] and state.session_id == session
+    assert [move[0] for move in desk.moves()[moved:]] == ['pen_1']
+    assert desk.zones['pen_1'] == 'pencil_cup' and desk.zones['book_7'] == desk_zone
+    ask('5', 'FETCH', ['pen'])
+    assert desk.zones['pen_1'] != 'pencil_cup'
+    ask('6', 'RETURN', ['pen'])
+    assert list(ask('7', 'CLEANUP').completed_ids) == ['math_book', 'pen']
+    assert desk.zones['book_7'] == 'shelf_03' and desk.zones['pen_1'] == 'pencil_cup'
+    assert not desk.records and not desk.world.problems
+
+
 def test_action_without_items(table):
     """빈 배열과 실패한 해석은 설명이나 이전 품목으로 대신하지 않고 끝나는지 확인한다."""
     desk = table(ai=True)

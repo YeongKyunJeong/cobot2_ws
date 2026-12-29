@@ -47,8 +47,24 @@ def test_not_fetch(text):
     assert interpret(text, KEYWORDS)[0] == 'UNKNOWN'
 
 
+@pytest.mark.parametrize('text,items', [
+    ('수학책 정리해 주세요', ['math_book']), ('펜 정리해주세요.', ['pen']), ('지우개 정리해 줘', ['eraser']),
+    ('지우개랑 펜 정리해 주세요', ['eraser', 'pen'])])
+def test_return(text, items):
+    """정리해 달라고 한 물건만 말한 순서대로 찾는지 확인한다."""
+    assert interpret(text, KEYWORDS)[0::3] == ('RETURN', items)
+
+
+@pytest.mark.parametrize('text', [
+    '책상 정리해 주세요', '칠판지우개 정리해 주세요', '펜 정리하지 마세요', '펜 정리하고 지우개 주세요',
+    '펜 주세요 정리해 주세요', '랑 펜 정리해 주세요', '펜 말고 지우개 정리해 주세요'])
+def test_not_return(text):
+    """다른 말이 섞이면 정리 명령으로 보지 않는지 확인한다."""
+    assert interpret(text, KEYWORDS)[0] == 'UNKNOWN'
+
+
 @pytest.mark.parametrize('intent,items,number', [
-    ('FETCH', ['pen', 'eraser'], ''), ('HINT', [], '3'), ('SOLVE', [], '3'),
+    ('FETCH', ['pen', 'eraser'], ''), ('RETURN', ['pen'], ''), ('RETURN', ['math_book', 'eraser'], ''), ('HINT', [], '3'), ('SOLVE', [], '3'),
     ('GRADE', [], ''), ('CLEANUP', [], '')])
 def test_llm_sentence(intent, items, number):
     """LLM의 답에서 만든 명령 문장을 규칙이 같은 뜻으로 읽는지 확인한다."""
@@ -59,7 +75,7 @@ def test_llm_sentence(intent, items, number):
 
 def test_llm_nothing():
     """명령이 아니거나 물건이 없는 답은 버리는지 확인한다."""
-    for intent in ('NONE', 'FETCH'):
+    for intent in ('NONE', 'FETCH', 'RETURN'):
         assert to_sentences(intent, [], '') is None
 
 

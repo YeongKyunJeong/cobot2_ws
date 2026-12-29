@@ -46,9 +46,9 @@ def check_items(items, subjects, default_subject):
 
 
 def read_items(intent, subject, class_ids, config):
-    """해석 결과를 가져올 품목 이름 목록으로 바꾼다. 하나라도 처리할 수 없으면 Failure를 낸다.
+    """해석 결과를 다룰 품목 이름 목록으로 바꾼다. 하나라도 처리할 수 없으면 Failure를 낸다.
 
-    class_ids는 FETCH에서 말한 순서의 종류 ID 목록이다. PREPARE는 과목별 설정만 쓴다.
+    class_ids는 FETCH와 RETURN에서 말한 순서의 종류 ID 목록이다. PREPARE는 과목별 설정만 쓴다.
     """
     items = config['items']
     if intent == 'PREPARE':
@@ -59,7 +59,7 @@ def read_items(intent, subject, class_ids, config):
     else:
         names = [name.strip() for name in class_ids]
         if not names or not all(names):
-            raise Failure('INVALID_ITEMS', '가져올 물품이 비어 있습니다.')
+            raise Failure('INVALID_ITEMS', '가져오거나 정리할 물품이 비어 있습니다.')
         owners = {ai_id: name for name, item in items.items() for ai_id in item['ai_ids']}
         names = [owners.get(name, name) for name in names]
     bad = [name for name in names if name not in items
