@@ -112,3 +112,28 @@ pen_holder_tilt:
   gripper_mm: null
   tcp_name: GripperDA_v1
   saved: '2026-12-29'
+# 지우개. 작업자가 붙여 준 서비스 응답 값이다. 갖다주기는 1->2->3->4, 돌려놓기는 4->3->2->1로 간다.
+eraser_grasp:  # 위치 1
+  joints_deg: [-13.9353, 18.9139, 96.5858, -2.2719, 65.3329, 76.8687]
+  tcp_base_mm_deg: [444.584, -116.018, 35.125, 54.312, -177.8, 144.159]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+eraser_lift:  # 위치 2
+  joints_deg: [-13.1391, 13.5605, 76.8725, -2.1396, 90.4103, 76.8191]
+  tcp_base_mm_deg: [445.376, -110.113, 201.401, 55.093, -177.726, 145.059]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+eraser_carry:  # 위치 3
+  joints_deg: [-48.3051, -5.1773, 96.9386, -2.1111, 87.6367, 41.9055]
+  tcp_base_mm_deg: [217.546, -252.986, 202.615, 57.835, -177.83, 147.978]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+eraser_place:  # 위치 4
+  joints_deg: [-49.3483, 2.0143, 117.9121, -2.2242, 59.5191, 41.9204]
+  tcp_base_mm_deg: [215.0, -257.627, 31.859, 57.449, -178.016, 147.605]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'

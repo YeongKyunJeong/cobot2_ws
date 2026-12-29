@@ -1,0 +1,8 @@
+# 집게 끝(TCP GripperDA_v1)에서 본 컬러 카메라의 위치와 방향. 로봇 제어 코드용.
+# 원본: 팀 main의 src/assistant_grasp/config/capture.yaml camera_guess. 손목 끝(link_6) 기준 값을 TCP 기준으로 바꿨다.
+# 원본 값: position [32.18, 76.77, 28.44], turn [0.110, -0.520, -179.378] (2026-12-29 수매씽 표지 13장)
+# TCP가 다르면 쓸 수 없다. 카메라나 브래킷을 건드렸거나 원본이 바뀌면 다시 바꿔 넣는다.
+tcp_name: GripperDA_v1
+position_mm: [31.587, 76.72, -180.562]
+quaternion_xyzw: [-0.0005138, 0.0024677, 0.999982, -0.0054523]
+touch_checked: false  # 실제 로봇으로 위치가 맞는지 확인하면 true로 바꾼다.

@@ -467,3 +467,20 @@ def test_lift_clear_only_above_holder():
         with pytest.raises(ValueError, match='거치대'):
             lift_clear(arm, hand, CFG, [0]*6, middle+shift)
     arm.line.assert_not_called()
+
+
+def test_hop_travel_and_touch_speed():
+    """펜을 든 이동과 내리기만 빨라지고, 새 설정이 없으면 전과 같다."""
+    from assistant_robot.pen_real import Arm
+    import numpy as np
+    cfg = dict(CFG, line_speed_mm_s=50, line_acc_mm_s2=100, write_speed_mm_s=80, write_acc_mm_s2=200, touch_speed_mm_s=12)
+    fast = dict(cfg, touch_acc_mm_s2=80, hop_speed_mm_s=150, hop_acc_mm_s2=500, travel_speed_mm_s=100, travel_acc_mm_s2=200)
+
+    def sent(values, zone, slow=False):
+        arm = Arm(Mock(), values)
+        arm.motion, arm.check_pose, arm.zone = Mock(), Mock(), zone
+        arm.line(np.zeros(6), slow)
+        return [arm.motion.call_args.kwargs[k][0] for k in ('vel', 'acc')]
+    assert [sent(fast, z) for z in ('hop', 'travel', 'write', 'line')] == [[150, 500], [100, 200], [80, 200], [50, 100]]
+    assert [sent(cfg, z) for z in ('hop', 'travel')] == [[80, 200], [50, 100]]
+    assert sent(fast, 'write', True) == [12, 80] and sent(cfg, 'write', True) == [12, 20]
