@@ -23,7 +23,8 @@ MOVES = (srv.MoveJoint, srv.MoveLine, srv.MoveSplineTask)
 
 
 class Arm:
-    zone = 'line'  # 속도 구분: line 이송, write 보드 위 필기, long_line 긴 직선, place 거치대로 내려놓기
+    zone = 'line'  # 속도 구분: line 이송, write 보드 위 필기, long_line 긴 직선,
+    # hop 펜을 들고 다음 획으로, travel 거치대와 보드 사이, place 거치대로 내려놓기
 
     def __init__(self, node, cfg):
         self.node = node
@@ -79,11 +80,15 @@ class Arm:
 
     def line(self, target, slow):
         # slow는 펜촉이 보드로 내려가는 구간에만 쓴다. 단위는 mm/s, 회전은 deg/s다.
-        speed = float(self.cfg['touch_speed_mm_s' if slow else self.zone+'_speed_mm_s'])
-        acc = float(self.cfg['write_acc_mm_s2' if self.zone == 'write' else 'line_acc_mm_s2'])
+        # hop과 travel 값이 설정에 없으면 전처럼 write와 line 값을 쓴다.
+        base = {'hop': 'write', 'travel': 'line'}.get(self.zone, self.zone)
+        speed = float(self.cfg['touch_speed_mm_s'] if slow else
+                      self.cfg.get(self.zone+'_speed_mm_s', self.cfg.get(base+'_speed_mm_s')))
+        acc = float(self.cfg.get(self.zone+'_acc_mm_s2',
+                                 self.cfg['write_acc_mm_s2' if base == 'write' else 'line_acc_mm_s2']))
         self.motion('motion/move_line', srv.MoveLine, pos=target.tolist(),
                     vel=[speed, 5. if slow else 30.],
-                    acc=[20., 10.] if slow else [acc, 60.],
+                    acc=[float(self.cfg.get('touch_acc_mm_s2', 20.)), 10.] if slow else [acc, 60.],
                     ref=0, mode=0, sync_type=0)
         self.check_pose(target)
 
@@ -521,7 +526,8 @@ def execute(arm, hand, cfg, home, steps, *, stage=None, joints=None):
                 return
             hand.command(held)
             continue
-        arm.zone = 'write' if label in ('clear', 'stroke') else 'place' if label == 'replace' else 'line'
+        arm.zone = {'clear': 'hop', 'stroke': 'write', 'replace': 'place', 'transfer': 'travel',
+                    'return above board': 'travel'}.get(label, 'line')
         # 보드에 닿은 채 긋는 긴 직선은 떨림을 줄이도록 천천히 긋는다.
         if (label == 'stroke' and steps[i-1][0] != 'clear' and
                 np.linalg.norm(target[:3]-previous[:3]) >= cfg.get('long_line_mm', np.inf)):
@@ -684,6 +690,8 @@ def cli():
                 for label, target in steps:
                     print(label, '' if target is None else target.round(3))
                 return
+            require(all(cfg.get(k, 1) > 0 for k in ('touch_acc_mm_s2', 'hop_speed_mm_s', 'hop_acc_mm_s2',
+                                                    'travel_speed_mm_s', 'travel_acc_mm_s2')), 'invalid speed')
             require(all(cfg[k] > 0 for k in ('joint_speed_deg_s', 'joint_acc_deg_s2', 'line_speed_mm_s',
                                              'line_acc_mm_s2', 'touch_speed_mm_s',
                                              'curve_speed_mm_s', 'curve_acc_mm_s2',

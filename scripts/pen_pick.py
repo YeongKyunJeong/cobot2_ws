@@ -6,6 +6,7 @@
         python3 scripts/pen_pick.py resume   갖다주기를 멈춘 지점에서 이어서 끝까지
         python3 scripts/pen_pick.py return   돌려놓기: 책상의 펜을 집어 기울여 연필꽂이에 놓고 HOME
         python3 scripts/pen_pick.py resume_return   돌려놓기를 멈춘 지점에서 이어서 끝까지
+        뒤에 --at X Y [회전]을 붙이면 잡는 곳만 바뀐다. resume에도 같은 값을 붙인다
 """
 import argparse
 import fcntl
@@ -18,6 +19,7 @@ import numpy as np
 import yaml
 
 import book_pick as common
+import moved_grasp
 from board_erase import Tee
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,7 +67,7 @@ def find_step(here, held, steps=STEPS):
     raise ValueError(f'{here}에서 이어서 할 단계가 없음')
 
 
-def plan(arm, home, poses, names=NAMES, steps=STEPS):
+def plan(arm, home, poses, names=NAMES, steps=STEPS, prefix='pen_'):
     """모든 구간에 팔이 닿는지, 관절이 튀지 않는지 계산으로 검사한다. {이름: (TCP, 관절)}을 반환하며 이동 명령은 없다."""
     from dsr_msgs2 import srv
     from scipy.spatial.transform import Rotation, Slerp
@@ -76,12 +78,12 @@ def plan(arm, home, poses, names=NAMES, steps=STEPS):
         return np.array(arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in q], ref=0).conv_posx)
     points = {'home': (np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float))}
     for name in names:
-        saved = poses['pen_'+name]
+        saved = poses[prefix+name]
         pose = np.array(saved['tcp_base_mm_deg'], float)
         q = reach(arm, home, pose)
         got = fk(q)
         require(np.linalg.norm(got[:3]-pose[:3]) < 1 and angle(got, pose) < 1, f'팔이 닿지 않는 위치: {name}')
-        require(abs(q-np.array(saved['joints_deg'])).max() < 2, f'{name}: 찍은 관절값과 다른 자세로 계산됨')
+        require(saved['joints_deg'] is None or abs(q-np.array(saved['joints_deg'])).max() < 2, f'{name}: 찍은 관절값과 다른 자세로 계산됨')
         points[name] = pose, q
     if 'desk_grasp' in points:
         require(points['desk_grasp'][0][2] >= DESK_MIN_Z_MM, f'책상의 펜은 Z {DESK_MIN_Z_MM} mm보다 낮게 집지 않는다')
@@ -125,7 +127,8 @@ def check_hand(hand, held):
         raise RuntimeError(f'그리퍼 상태가 예상과 다름: 신호 {grip}, 폭 {width} mm')
 
 
-def run(arm, hand, cfg, points, first=0, steps=STEPS):
+def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True):
+    """steps를 first부터 차례로 실행한다. check_grip이 False면 물건을 잡았는지, 놓쳤는지 보지 않는다."""
     _, grip, width = hand.read()
     grabbed = (grip, width) if width <= 90 else None
     for i, (action, a, b, held, text) in enumerate(steps[first:], first):
@@ -141,14 +144,16 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS):
             hand.command(True, close_only=True)
             _, grip, width = hand.read()
             print(f'닫은 결과: 신호 {grip}, 폭 {width} mm')
-            if not grip:
+            if check_grip and not grip:
                 # 목표 폭까지 그냥 닫히면 신호가 없어 빈손과 구분되지 않는다.
                 if common.AUTO:
                     raise RuntimeError('잡음 신호가 없음. --auto 없이 실행해 눈으로 확인하세요')
-                common.ask('잡음 신호가 없습니다. 펜이 꽉 잡혔을 때만 이어 가세요')
+                common.ask('잡음 신호가 없습니다. 물건이 꽉 잡혔을 때만 이어 가세요')
             grabbed = grip, width
         else:
-            check_hand(hand, grabbed if held else None)
+            look = check_grip or not held  # 빈손으로 갈 때 집게가 열려 있는지는 항상 본다.
+            if look:
+                check_hand(hand, grabbed if held else None)
             if action == 'J':
                 arm.joint(points[b][1], points[b][0])
             else:
@@ -156,11 +161,12 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS):
                 arm.line(points[b][0], False)
                 arm.check_joints(points[b][1])
             try:
-                check_hand(hand, grabbed if held else None)
+                if look:
+                    check_hand(hand, grabbed if held else None)
             except RuntimeError as error:
                 if not held or steps[i+1][0] != 'open':
                     raise
-                print(f'놓을 곳에 도착하면서 펜이 움직인 것 같음. 이어서 놓습니다. {error}')
+                print(f'놓을 곳에 도착하면서 물건이 움직인 것 같음. 이어서 놓습니다. {error}')
     print('한 사이클 끝. HOME 도착')
 
 
@@ -177,6 +183,7 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'cycle', 'resume', 'return', 'resume_return'))
     parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    moved_grasp.add_option(parser)
     args = parser.parse_args()
     if os.getenv('ROS_DOMAIN_ID') != '50':
         parser.error('먼저 source scripts/pen_env.bash')
@@ -202,8 +209,18 @@ def main():
             arm.ready(cfg['tcp'])
             back = 'return' in args.stage
             names, steps = (BACK_NAMES, BACK_STEPS) if back else (NAMES, STEPS)
-            points = plan(arm, home, poses, names, steps)
+            if args.at:
+                # 위치 1과 2만 바뀐다. 돌려놓기에서는 책상에서 집는 곳이 위치 1이다.
+                new = moved_grasp.moved(poses, 'pen_'+names[0], 'pen_'+names[1], args.at)
+                points = plan(arm, home, new, names, steps)
+                if back:
+                    moved_grasp.check_holder(arm, poses, points, steps[:-1], 'pen_', names[:1])
+                    moved_grasp.check_holder(arm, poses, points, steps[:2], 'pen_', names[1:2])
+            else:
+                points = plan(arm, home, poses, names, steps)
             if args.stage == 'plan':
+                if args.at:
+                    return
                 plan(arm, home, poses, BACK_NAMES, BACK_STEPS)
                 return
             hand = RG2(node, cfg)
