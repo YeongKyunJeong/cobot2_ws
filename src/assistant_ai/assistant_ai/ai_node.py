@@ -40,10 +40,9 @@ class AiNode(Node):
     def on_interpret(self, goal):
         """해석 목표 콜백. 의도를 분류하고 모호하면 선택지를 담아 반환한다."""
         result = InterpretRequest.Result()
-        result.intent, result.subject, result.problem_number, items = interpret(
+        result.intent, result.subject, result.problem_number, result.class_ids = interpret(
             goal.request.text, self.keywords)
         result.code = 'OK'
-        result.detail = ','.join(items)  # 액션에 class_ids 필드가 생기면 그곳으로 옮긴다
         if result.intent == 'UNKNOWN':
             result.choices = [Choice(choice_id=key, label=label)
                               for key, label in CHOICES.items()]

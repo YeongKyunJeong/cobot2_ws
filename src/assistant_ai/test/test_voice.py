@@ -184,3 +184,20 @@ def test_ask_number_dialog(answers, expected):
     assert talk.hear('선생님, 힌트 주세요') == ('number', None)
     assert talk.hint('call', 'listen') is None
     assert [talk.hear(text) for text in answers] == expected
+
+
+@pytest.mark.parametrize('answers,expected', [
+    (['왼쪽이요'], [(None, '왼쪽 페이지 다 풀었어요')]), (['오른쪽'], [(None, '오른쪽 페이지 다 풀었어요')]),
+    (['음', '왼쪽'], [('page', None), (None, '왼쪽 페이지 다 풀었어요')]),
+    (['둘 다요', '글쎄요'], [('page', None), ('standby', None)]), (['아니요'], [('standby', None)]),
+    (['펜 주세요'], [(None, '펜 주세요')])])
+@pytest.mark.parametrize('first', [['선생님, 다 풀었어요'], ['선생님, 문제 다 했어요', '네']])
+def test_ask_page_dialog(first, answers, expected):
+    """바로 말했거나 LLM이 되물었거나 채점 전에 쪽을 묻고, 대답에 따라 이어지는지 확인한다."""
+    talk = Dialog('선생님', 5.0, lambda text: text in ('펜 주세요', '다 풀었어요'),
+                  lambda text: ('채점해 드릴까요?', '다 풀었어요') if '했어요' in text else None,
+                  lambda text: {'네': True, '아니요': False}.get(text),
+                  ask_page=lambda text: ('page', f'PAGE 페이지 {text}') if text == '다 풀었어요' else None)
+    talk_first = [talk.hear(text) for text in first]
+    assert talk_first[-1] == ('page', None)
+    assert [talk.hear(text) for text in answers] == expected

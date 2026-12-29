@@ -3,8 +3,16 @@
   ros__parameters:
     interpret_action: ai/interpret
     solve_action: ai/solve
+    # 물건 찾기(vision:=true). 인식 기준은 vision/live.yaml, 거리 계산은 vision/cloud.yaml에 있다
+    observe_action: ai/observe
+    color_topic: /camera/color/image_raw
+    camera_timeout_seconds: 3.0   # 새 영상을 이만큼 기다린 뒤 실패로 끝낸다(초)
+    point_pixels: 50              # 가운데에서 가까운 이만큼의 픽셀로 거리를 정한다
+    places:                       # 구역 전체를 볼 때 물건마다 답할 자리 이름. 없으면 요청한 구역 이름을 쓴다
+      bookshelf: {math_book: shelf_01}
+      desk: {math_book: desk_book, pen: desk_pen, eraser: desk_eraser}
     # 명령 문장. 띄어쓰기와 문장 부호만 달라도 되고, N은 문항 번호다. 규칙이 모르는 말만 LLM에 묻는다
-    grade_keywords: ["다 풀었어요"]
+    grade_keywords: ["다 풀었어요", "왼쪽 페이지 다 풀었어요", "오른쪽 페이지 다 풀었어요"]   # 쪽이 없으면 음성으로 묻는다
     hint_keywords: ["N번 힌트 주세요"]
     solve_keywords: ["N번 풀어 주세요"]
     cleanup_keywords: ["정리해 주세요"]

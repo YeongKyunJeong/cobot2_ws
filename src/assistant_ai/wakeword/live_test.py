@@ -15,7 +15,7 @@ import yaml
 
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE))
-from assistant_ai.intent import KEYWORDS, ask_number, choose, interpret  # noqa: E402
+from assistant_ai.intent import KEYWORDS, ask_number, ask_page, choose, interpret  # noqa: E402
 from assistant_ai.speaker import Voice, play, read_sound  # noqa: E402
 from assistant_ai.speech import load_model, loudness, split_speech, transcribe  # noqa: E402
 from assistant_ai.voice import Dialog  # noqa: E402
@@ -43,7 +43,7 @@ def main():
                     lambda text: ask_number(text, keywords) or guess(text),
                     lambda text: choose(text, [(True, '맞아요'), (False, '아니에요')],
                                         config['yes_words'], config['no_words']),
-                    config['phantoms'])
+                    config['phantoms'], lambda text: ask_page(text, keywords))
     print('모델을 불러오는 중...')
     model = load_model(config['whisper_model'])
     empty = np.zeros(0, np.float32)
@@ -68,7 +68,7 @@ def main():
                 print(f'들은 말  {text or "(작은 소리, 무시)"}  [{loudness(speech):.0f} dB]')
                 if command:
                     intent, _, number, items = interpret(command, keywords)
-                    print('  ▶ 명령 ', ' '.join([intent, number and f'{number}번', *items]))
+                    print('  ▶ 명령 ', command, '→', intent, number and f'{number}번', *items)
             if sound:
                 stream.stop()  # 로봇의 목소리를 듣지 않게 한다
                 print(f'  로봇  {phrases.get(sound, sound)}')

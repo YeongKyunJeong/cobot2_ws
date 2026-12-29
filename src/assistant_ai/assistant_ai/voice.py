@@ -1,7 +1,7 @@
 """호출어 대화의 순서를 정한다. 글자와 시각만 받으며 마이크·스피커·ROS를 사용하지 않는다."""
 import re
 
-from .intent import find_number
+from .intent import find_number, find_page
 
 
 class Dialog:
@@ -11,18 +11,20 @@ class Dialog:
     """
 
     def __init__(self, wake_word, listen_seconds, is_command, guess=lambda text: None,
-                 agree=lambda text: None, phantoms=()):
+                 agree=lambda text: None, phantoms=(), ask_page=lambda text: None):
         """is_command는 문장이 아는 명령인지 True/False로 답하는 함수다.
 
         guess는 모르는 문장의 (확인 질문, 명령 문장)이나 None을 준다. 명령 문장에 N번이 있으면
         번호를 묻는 질문이다. agree는 대답이 긍정이면 True,
         부정이면 False, 알 수 없으면 None을 주는 함수다. phantoms는 말끝에서 지울 정규식 목록이다.
+        ask_page는 쪽이 빠진 채점 명령의 (안내 음성 이름, 쪽 자리가 PAGE인 명령 문장)이나 None을 준다.
         """
         self.wake = re.compile(rf'\s*{re.escape(wake_word)}(?:[\s,.!?~]+|$)')
         self.tail = re.compile(
             rf'(?:[\s,.!?~]*(?:^|(?<=[\s,.!?~]))(?:{"|".join([re.escape(wake_word), *phantoms])})[\s,.!?~]*)+$')
         self.listen_seconds = listen_seconds
         self.is_command, self.guess, self.agree = is_command, guess, agree
+        self.ask_page = ask_page
         self.pending = None  # 확인 질문을 하고 긍정을 기다리는 명령 문장
         self.deadline = None  # 명령을 기다리는 마감 시각. None이면 호출어 대기 중
         self.retried = False
@@ -53,17 +55,17 @@ class Dialog:
             self.deadline = None
             return ('busy' if command or not text else None), None
         if command:
-            self.deadline = None
-            return None, text
+            return self.order(text)
         if not text:
             self.retried = False
             return self.wait('called')
         if pending and 'N번' in pending:
             return self.take_number(text, pending)
+        if pending and 'PAGE' in pending:
+            return self.take_page(text, pending)
         agreed = self.agree(text) if pending else None
         if agreed:
-            self.deadline = None
-            return None, pending
+            return self.order(pending)
         guessed = self.guess(text) if agreed is None else None
         if guessed:
             question, self.pending = guessed
@@ -76,6 +78,31 @@ class Dialog:
             return 'standby', None
         self.retried = True
         return self.wait('retry')
+
+    def order(self, command):
+        """명령이 정해지면 hear에서 호출한다. 어느 쪽 페이지인지 빠진 채점이면 먼저 묻고, 아니면 명령을 낸다."""
+        question = self.ask_page(command)
+        if question:
+            self.retried = False
+            sound, self.pending = question
+            return self.wait(sound)
+        self.deadline = None
+        return None, command
+
+    def take_page(self, text, pending):
+        """왼쪽인지 오른쪽인지 물은 뒤 명령이 아닌 말을 들으면 hear에서 호출한다. hear와 같은 값을 반환한다.
+
+        어느 쪽인지 모르면 한 번 더 묻고, 또 모르거나 거절하면 대기로 돌아간다.
+        """
+        page = find_page(text)
+        if page:
+            self.deadline = None
+            return None, pending.replace('PAGE', page)
+        if self.retried or self.agree(text) is False:
+            self.deadline = None
+            return 'standby', None
+        self.retried, self.pending = True, pending
+        return self.wait('page')
 
     def take_number(self, text, pending):
         """번호를 물은 뒤 명령이 아닌 말을 들으면 hear에서 호출한다. hear와 같은 값을 반환한다.

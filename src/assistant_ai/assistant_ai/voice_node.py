@@ -23,7 +23,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
-from .intent import KEYWORDS, ask_number, choose, interpret
+from .intent import KEYWORDS, ask_number, ask_page, choose, interpret
 from .llm import Guesser
 from .speaker import Voice, play, read_sound
 from .speech import load_model, split_speech, transcribe
@@ -60,7 +60,8 @@ class VoiceNode(Node):
                          for key in KEYWORDS}
         self.dialog = Dialog(self.config['wake_word'], self.get_parameter('listen_seconds').value,
                              lambda text: interpret(text, self.keywords)[0] != 'UNKNOWN',
-                             self.guess, self.agree, self.config['phantoms'])
+                             self.guess, self.agree, self.config['phantoms'],
+                             lambda text: ask_page(text, self.keywords))
         self.guesser = self.open_guesser()
         self.sounds = Path(get_package_share_directory('assistant_ai')) / 'sounds'
         config = yaml.safe_load((self.sounds / 'sounds.yaml').read_text())
