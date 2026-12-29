@@ -80,7 +80,9 @@ ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{t
 - `BLOCKED`는 취소로 풀리지 않으며 `BUSY`를 반환합니다. 해제 절차가 정해질 때까지는 현장 확인 후 노드를 다시 시작해야 합니다.
 - 요청 기록과 세션은 메모리에만 있습니다. **노드를 다시 시작하면 사라지고**, 이전 요청을 재전송하면 새 작업이 됩니다.
 
-**통신 설계에 없어 추가를 제안하는 코드**
+**[인터페이스 정의 v0.8](../../docs/ros2_interfaces.md)에 반영한 기존 코드**
+
+교재 이송 중 로봇 서버 소실을 나타내는 `ROBOT_LOST`는 [04단계](../../docs/planning/PM/04_교재_준비_정리_및_로봇_비전_연동_개발_요청서.md) 구현 예정입니다.
 
 | 코드 | 의미 |
 | --- | --- |

@@ -1,6 +1,6 @@
 # 학습 비서 로봇 · Cyclone DDS 팀 통합 가이드
 
-**v1.0 · 2026-12-28 · [통신 설계 v0.7](ros2_communication.md) · [인터페이스 정의 v0.7](ros2_interfaces.md)**
+**v1.1 · 2026-12-29 · [통신 설계 v0.8](ros2_communication.md) · [인터페이스 정의 v0.8](ros2_interfaces.md)**
 
 팀 통합에 참여하는 ROS 2 노드는 **ROS 2 Jazzy + Eclipse Cyclone DDS**를 사용한다. 이 결정은 노드의 실행 환경에 적용한다. 기존 `/assistant` 이름, QoS, 메시지·서비스·액션 21개와 두산 드라이버의 기존 이름은 유지한다.
 
@@ -92,6 +92,8 @@ docker run --rm --network host \
 `--network host`는 호스트 네트워크를 공유한다. 셸 변수나 파일은 자동으로 전달되지 않는다. XML을 쓰는 경우에만 `-v "$PWD/cyclonedds.xml:/etc/cyclonedds.xml:ro" -e CYCLONEDDS_URI=file:///etc/cyclonedds.xml`처럼 실제 파일을 읽기 전용으로 연결한다. 예시 파일명은 저장소에 포함된 설정이 아니다.
 
 ## 통합 시험 순서
+
+**v1.1 추가 · 촬영 시각 확인** — PM·로봇 PC와 AI 호스트·컨테이너가 같은 ROS 시간 기준을 쓰는지 점검한다. 실기 시각과 모의 시각을 섞지 않는다. 카메라의 촬영 시각이 공통 시간 기준으로 변환되어 `Scene.header.stamp`에 들어가는지, 새 촬영이 `Observe.not_before` 이상인지, 해당 시각의 TF를 조회할 수 있는지 확인한다. 시계가 어긋나면 원인을 먼저 해결한다. 수신 시각으로 덮어쓰지 않는다. 동기화 방법과 허용 오차는 팀이 실측 후 정한다.
 
 1. **장비 없는 시험** · 같은 시험 도메인에서 AI는 `ros2 launch assistant_ai ai.launch.py voice:=false`, PM은 `ros2 launch assistant_manager manager.launch.py hybrid:=true`로 한 번씩 실행한다. HMI의 `run_manager.sh`를 추가로 실행하지 않는다.
 2. **다른 PC에서 확인** · 여러 PC라면 모두 `SUBNET`을 쓴다. 아래 명령으로 상태 수신, 서비스 타입과 액션 서버를 확인한다. HMI 설정 전환 후에는 [HMI 실행법](../src/assistant_hmi/README.md)에 따라 백엔드를 연결한다.

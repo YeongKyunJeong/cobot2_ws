@@ -5,7 +5,7 @@
 작업 관리자는 둘 중 하나를 고른다. **어느 쪽이든 실제 로봇은 아직 움직이지 않는다.**
 
 - 기본: `mock_manager.py`가 준비·채점·힌트·풀이·정리의 전체 흐름을 흉내 낸다.
-- `--manager`: [팀의 작업 관리자](../assistant_manager/README.md)와 ROS 2로 연결한다. 값의 이름은 [인터페이스 초안](../../docs/ros2_interfaces.md) v0.7을 따른다.
+- `--manager`: [팀의 작업 관리자](../assistant_manager/README.md)와 ROS 2로 연결한다. 값의 이름은 [인터페이스 초안](../../docs/ros2_interfaces.md) v0.8을 참고한다. 교재 이송의 취소·정지 구분, `BLOCKED` 우선 안내와 관리자 복구 요청은 [5차 화면 설계](../../docs/planning/학습비서_화면_설계.md)의 연동 예정 사항이다.
 
 ## 실행 (저장소 루트에서)
 
