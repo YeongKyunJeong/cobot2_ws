@@ -1,0 +1,14 @@
+# 물건 인식의 Python 라이브러리. 2026-12-28에 Ubuntu 24.04(Python 3.12)에서 확인한 버전이다.
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.14.1+cu126
+torchvision==0.29.1+cu126
+ultralytics==8.4.264
+opencv-python==5.1.0.95
+numpy==2.5.5
+# 아래는 학습(vision/train.py)에만 쓴다.
+# albumentations는 opencv-python-headless를 함께 설치해 opencv-python과 충돌하므로 --no-deps로 따로 설치한다.
+#   pip install --no-deps albumentations==2.0.8 albucore==0.0.24
+stringzilla==5.3.2
+simsimd==6.5.16
+scipy==1.18.1
+pydantic==2.14.4

@@ -239,6 +239,7 @@ runs/
 
 .venv-rg2/
 .venv-voice/
+.venv-vision/
 
 # Wake word recordings (personal voice data)
 wakeword_data/

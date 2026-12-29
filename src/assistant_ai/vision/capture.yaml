@@ -1,0 +1,8 @@
+# 화면 확인과 사진 촬영 설정
+data_dir: datasets/study_items   # 저장소 루트 기준 저장 폴더, Git 제외
+width: 1280                      # 책상 웹캠의 해상도(픽셀)와 초당 장수
+height: 720
+fps: 30
+cameras:                         # 이름: 웹캠 장치 경로(/dev/...) 또는 ROS 영상 토픽
+  desk: /dev/v4l/by-id/usb-046d_C270_HD_WEBCAM_200901010001-video-index0   # 책상 위 C270, 물건 찾기
+  page: /camera/color/image_raw                                            # D435i, 페이지 읽기
