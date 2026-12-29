@@ -64,8 +64,10 @@ def test_llm_nothing():
 
 
 def test_solve():
-    """예제만 판서 줄을 돌려주고 다른 문제는 거절하는지 확인한다."""
+    """계산식과 예제는 해설과 판서 줄을 함께 주고 다른 문제는 거절하는지 확인한다."""
     assert solve('2x + 3 = 11', EXAMPLE)['check_state'] == 'PASSED'
+    real = solve('(-2)^2 \\times 3', EXAMPLE)
+    assert real['answer'] == '12' and real['explanation'] and real['board_lines']
     other = solve('x+1=2', EXAMPLE)
     assert other['code'] == 'NOT_IMPLEMENTED' and 'board_lines' not in other
 

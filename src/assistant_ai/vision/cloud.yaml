@@ -4,6 +4,10 @@ info_topic: /camera/color/camera_info                   # 렌즈 값
 save_dir: datasets/cloud_check   # 스페이스바로 저장하는 폴더, Git 제외
 sizes:                           # 크기를 재는 물건의 실제 긴 변, 짧은 변(m)
   math_book: [0.30, 0.22]
+open_book: [0.44, 0.30]         # 펼친 수학책의 가로, 세로(m)
+page_up: [0, 1]                 # 책 전체를 찍을 때 페이지 위쪽이 향하는 화면 방향(가로, 세로). [0, 1]은 화면 아래
+max_book_turn: 60               # 책이 이보다 많이 돌아가 있으면 위아래를 정하지 않는다(도)
+scan_inset: 0.06                # 훑기를 시작하고 끝내는 점을 페이지 위아래 끝에서 이만큼 안쪽에 둔다(m)
 size_tolerance: 0.02             # 실제 크기와 이만큼까지 달라도 맞는 것으로 본다(m)
 edge_pixels: 6                   # 윤곽 가장자리에서 이만큼 안쪽의 거리값만 쓴다(픽셀)
 plane_tolerance: 0.01            # 면에서 이만큼 안에 있는 점을 책으로 본다(m). 책 두께
@@ -14,3 +18,8 @@ min_points: 500                  # 거리값이 있는 점이 이보다 적으�
 min_depth_ratio: 0.5             # 윤곽 안에서 거리값이 있는 픽셀이 이 비율보다 적으면 재지 않는다
 min_plane_ratio: 0.6             # 한 평면에 놓인 점이 이 비율보다 적으면 재지 않는다
 min_view_slope: 0.26             # 면과 시선이 이루는 각의 사인값. 0.26은 약 15도
+page_dir: datasets/pages/tilt     # tilt_view.py가 페이지 사진을 저장하는 폴더, Git 제외
+max_page_tilt: 3                 # 좌우, 상하 각도가 이 안이면 초록색으로 표시한다(도)
+shot_interval_seconds: 0.1      # 연속 촬영 간격(초)
+robot_prefix: /dsr01/dsr_controller2/   # 로봇 관절값과 좌표를 읽는 서비스 앞부분
+robot_timeout_seconds: 0.3      # 로봇 값을 기다리는 시간(초), 넘으면 빈칸으로 남긴다
