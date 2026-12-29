@@ -1,0 +1,16 @@
+# 포인트 클라우드와 크기 측정 설정. 값을 정한 이유는 README의 "설정값을 정한 이유"에 적는다.
+depth_topic: /camera/aligned_depth_to_color/image_raw   # 컬러에 맞춰 정렬된 거리 영상(mm)
+info_topic: /camera/color/camera_info                   # 렌즈 값
+save_dir: datasets/cloud_check   # 스페이스바로 저장하는 폴더, Git 제외
+sizes:                           # 크기를 재는 물건의 실제 긴 변, 짧은 변(m)
+  math_book: [0.30, 0.22]
+size_tolerance: 0.02             # 실제 크기와 이만큼까지 달라도 맞는 것으로 본다(m)
+edge_pixels: 6                   # 윤곽 가장자리에서 이만큼 안쪽의 거리값만 쓴다(픽셀)
+plane_tolerance: 0.01            # 면에서 이만큼 안에 있는 점을 책으로 본다(m). 책 두께
+plane_trials: 200                # 평면을 찾을 때 세 점을 뽑아 보는 횟수
+plane_samples: 2000              # 뽑은 평면을 채점할 때 쓰는 점의 수
+strip_width: 0.04                # 보이는 면의 폭이 이보다 좁으면 책의 윗면으로 본다(m)
+min_points: 500                  # 거리값이 있는 점이 이보다 적으면 재지 않는다
+min_depth_ratio: 0.5             # 윤곽 안에서 거리값이 있는 픽셀이 이 비율보다 적으면 재지 않는다
+min_plane_ratio: 0.6             # 한 평면에 놓인 점이 이 비율보다 적으면 재지 않는다
+min_view_slope: 0.26             # 면과 시선이 이루는 각의 사인값. 0.26은 약 15도

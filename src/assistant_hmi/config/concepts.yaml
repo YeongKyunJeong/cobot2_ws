@@ -1,0 +1,171 @@
+# 중학 수학 1-1 개념 그래프 초안. 일반적인 중1-1 구성을 따랐고 교재 목차와는 아직 대조하지 않았다.
+# 고친 뒤 python -m assistant_hmi.concept_graph 를 실행하면 DB가 이 파일과 같아진다.
+curriculum_id: middle-1-1
+name: 중학 수학 1-1
+reviewed: false                  # 사람이 관계를 모두 검토한 뒤 true로 바꾼다
+
+units:                           # 단원 → {개념 ID: 이름}
+  - id: before
+    name: 이전에 배운 내용
+    concepts:
+      divisor_multiple: 약수와 배수
+      fraction_add: 분수의 덧셈과 뺄셈
+      fraction_mul: 분수의 곱셈과 나눗셈
+      ratio: 비와 비율
+  - id: factorization
+    name: 소인수분해
+    concepts:
+      prime: 소수와 합성수
+      power: 거듭제곱
+      prime_factorization: 소인수분해
+      divisor_count: 소인수분해로 약수 구하기
+      gcd: 최대공약수
+      lcm: 최소공배수
+  - id: rational
+    name: 정수와 유리수
+    concepts:
+      signed_number: 양수와 음수
+      number_types: 정수와 유리수의 분류
+      number_line: 수직선
+      absolute_value: 절댓값
+      compare: 수의 대소 관계
+      add: 유리수의 덧셈
+      subtract: 유리수의 뺄셈
+      calculation_laws: 교환법칙과 결합법칙
+      multiply: 유리수의 곱셈
+      signed_power: 음수의 거듭제곱
+      distributive: 분배법칙
+      divide: 역수와 유리수의 나눗셈
+      mixed_calculation: 혼합 계산
+  - id: expression
+    name: 문자와 식
+    concepts:
+      variable: 문자를 사용한 식
+      omit_sign: 곱셈·나눗셈 기호의 생략
+      substitute: 대입과 식의 값
+      linear_expression: 다항식과 일차식
+      like_terms: 동류항
+      expression_multiply: 일차식과 수의 곱셈·나눗셈
+      expression_add: 일차식의 덧셈과 뺄셈
+  - id: equation
+    name: 일차방정식
+    concepts:
+      equation_meaning: 방정식과 항등식, 해의 뜻
+      equality_property: 등식의 성질
+      transpose: 이항
+      solve_equation: 일차방정식의 풀이
+      solve_complex: 괄호·분수·소수가 있는 일차방정식
+      word_problem: 일차방정식의 활용
+  - id: graph
+    name: 좌표평면과 그래프
+    concepts:
+      coordinate: 순서쌍과 좌표
+      quadrant: 사분면
+      read_graph: 그래프의 해석
+      direct_proportion: 정비례 관계
+      direct_graph: 정비례 관계의 그래프
+      inverse_proportion: 반비례 관계
+      inverse_graph: 반비례 관계의 그래프
+
+relations:                       # [개념, 개념, '학생에게 보여 줄 설명']
+  PREREQUISITE_OF:               # 선후: 앞 개념을 알아야 뒤 개념을 할 수 있다 (방향 있음)
+    - [divisor_multiple, prime, '소수인지 알아보려면 약수를 찾을 수 있어야 해요. 소수는 약수가 1과 자기 자신뿐이에요.']
+    - [prime, prime_factorization, '소인수분해를 하려면 소수를 알아야 해요. 수를 소수의 곱으로 나타내거든요.']
+    - [power, prime_factorization, '소인수분해한 결과를 쓰려면 거듭제곱을 활용해야 해요. 2 × 2 × 3은 2² × 3으로 써요.']
+    - [prime_factorization, divisor_count, '약수의 개수를 빠르게 구하려면 소인수분해를 먼저 해야 해요.']
+    - [prime_factorization, gcd, '최대공약수를 구하려면 소인수분해해서 공통인 소인수를 골라야 해요.']
+    - [prime_factorization, lcm, '최소공배수를 구하려면 소인수분해해서 나온 소인수를 모두 살펴야 해요.']
+    - [signed_number, number_types, '수를 분류하려면 양수와 음수를 구분할 수 있어야 해요.']
+    - [signed_number, number_line, '수직선에 수를 나타내려면 부호를 알아야 해요. 음수는 0의 왼쪽, 양수는 오른쪽이에요.']
+    - [number_line, absolute_value, '절댓값을 구하려면 수직선을 떠올려야 해요. 0에서 떨어진 거리가 절댓값이에요.']
+    - [number_line, compare, '두 수의 크기를 비교하려면 수직선을 활용해요. 오른쪽에 있는 수가 더 커요.']
+    - [absolute_value, compare, '음수끼리 크기를 비교하려면 절댓값을 알아야 해요. 절댓값이 큰 음수가 더 작아요.']
+    - [absolute_value, add, '부호가 다른 두 수를 더하려면 절댓값의 차를 구해야 해요.']
+    - [fraction_add, add, '분수인 유리수를 더하려면 통분을 할 수 있어야 해요.']
+    - [add, subtract, '뺄셈을 하려면 덧셈을 활용해야 해요. 빼는 수의 부호를 바꾸어 더하면 돼요.']
+    - [absolute_value, multiply, '유리수를 곱하려면 절댓값끼리 먼저 곱하고 부호를 붙여야 해요.']
+    - [fraction_mul, multiply, '분수인 유리수를 곱하려면 분수의 곱셈을 할 수 있어야 해요.']
+    - [power, signed_power, '음수를 거듭제곱하려면 거듭제곱의 뜻을 알아야 해요. 같은 수를 여러 번 곱하는 거예요.']
+    - [multiply, signed_power, '음수의 거듭제곱에서 부호를 정하려면 음수의 곱셈을 활용해야 해요.']
+    - [multiply, divide, '나눗셈을 하려면 곱셈을 활용해야 해요. 역수를 곱하는 것과 같아요.']
+    - [add, distributive, '분배법칙을 쓰려면 덧셈을 할 수 있어야 해요. 따로 곱한 값을 마지막에 더하거든요.']
+    - [multiply, distributive, '분배법칙을 쓰려면 괄호 안의 수마다 곱셈을 해야 해요.']
+    - [subtract, mixed_calculation, '혼합 계산을 끝까지 하려면 뺄셈을 할 수 있어야 해요.']
+    - [divide, mixed_calculation, '혼합 계산을 하려면 나눗셈을 곱셈으로 고칠 수 있어야 해요.']
+    - [signed_power, mixed_calculation, '혼합 계산을 하려면 거듭제곱부터 계산해야 해요.']
+    - [variable, omit_sign, '곱셈 기호를 생략하려면 문자를 사용한 식을 알아야 해요. 식을 짧게 쓰는 약속이에요.']
+    - [power, omit_sign, '같은 문자의 곱을 줄여 쓰려면 거듭제곱을 활용해야 해요. a × a는 a²이에요.']
+    - [omit_sign, substitute, '식에 수를 넣으려면 생략된 곱셈 기호를 다시 떠올려야 해요. 2x는 2 × x예요.']
+    - [mixed_calculation, substitute, '수를 넣은 식의 값을 구하려면 혼합 계산을 해야 해요.']
+    - [omit_sign, linear_expression, '계수를 찾으려면 생략된 곱셈을 알아야 해요. 2x는 2와 x의 곱이라 계수가 2예요.']
+    - [linear_expression, like_terms, '동류항을 찾으려면 식을 항으로 나눌 수 있어야 해요. 문자와 차수가 같은 항이에요.']
+    - [distributive, like_terms, '동류항을 합치려면 분배법칙을 활용해야 해요. 3x + 2x = (3 + 2)x예요.']
+    - [linear_expression, expression_multiply, '일차식에 수를 곱하려면 식을 항마다 나누어 볼 수 있어야 해요.']
+    - [distributive, expression_multiply, '일차식에 수를 곱하려면 분배법칙을 활용해야 해요. 괄호 안의 모든 항에 곱해요.']
+    - [divide, expression_multiply, '일차식을 수로 나누려면 역수를 곱해야 해요.']
+    - [like_terms, expression_add, '일차식을 더하거나 빼려면 동류항끼리 모아야 해요.']
+    - [expression_multiply, expression_add, '괄호가 있는 일차식을 더하려면 괄호부터 풀어야 해요.']
+    - [subtract, expression_add, '일차식을 빼려면 뺄셈을 활용해야 해요. 빼는 식의 부호를 모두 바꿔요.']
+    - [substitute, equation_meaning, '어떤 수가 해인지 알아보려면 대입을 해야 해요. 넣어서 참이 되면 해예요.']
+    - [equation_meaning, equality_property, '등식의 성질을 쓰려면 등식이 무엇인지 먼저 알아야 해요.']
+    - [equality_property, transpose, '이항을 이해하려면 등식의 성질을 알아야 해요. 양변에 같은 수를 더하거나 뺀 것을 줄여 쓴 거예요.']
+    - [transpose, solve_equation, '일차방정식을 풀려면 이항을 활용해야 해요. x가 있는 항과 수를 양쪽으로 나누어 모아요.']
+    - [like_terms, solve_equation, '일차방정식을 풀려면 이항한 뒤 동류항을 합쳐야 해요.']
+    - [divide, solve_equation, '일차방정식의 해를 구하려면 마지막에 양변을 x의 계수로 나누어야 해요.']
+    - [solve_equation, solve_complex, '복잡한 방정식을 풀려면 기본 일차방정식을 풀 수 있어야 해요. 정리하면 같은 모양이 돼요.']
+    - [expression_multiply, solve_complex, '괄호가 있는 방정식을 풀려면 괄호 안의 모든 항에 수를 곱해야 해요.']
+    - [lcm, solve_complex, '분수가 있는 방정식을 풀려면 분모의 최소공배수를 양변에 곱해야 해요.']
+    - [variable, word_problem, '문장으로 된 문제를 풀려면 구하는 값을 x로 놓아야 해요.']
+    - [solve_equation, word_problem, '문장으로 된 문제의 답을 구하려면 세운 방정식을 풀어야 해요.']
+    - [number_line, coordinate, '좌표를 읽으려면 수직선을 알아야 해요. 좌표평면은 수직선 두 개를 수직으로 놓은 거예요.']
+    - [coordinate, quadrant, '어느 사분면인지 정하려면 좌표의 부호를 봐야 해요.']
+    - [coordinate, read_graph, '그래프를 읽으려면 점을 두 값의 짝으로 볼 수 있어야 해요.']
+    - [ratio, direct_proportion, '정비례를 이해하려면 비율을 알아야 해요. 두 값의 비율이 늘 같아요.']
+    - [variable, direct_proportion, '정비례를 식으로 쓰려면 문자를 활용해야 해요. y = ax 모양이에요.']
+    - [ratio, inverse_proportion, '반비례를 이해하려면 비율을 알아야 해요. 한 값이 2배가 되면 다른 값은 1/2배가 돼요.']
+    - [variable, inverse_proportion, '반비례를 식으로 쓰려면 문자를 활용해야 해요. y = a/x 모양이에요.']
+    - [direct_proportion, direct_graph, '정비례 그래프를 그리려면 관계식에 맞는 점을 찾아야 해요.']
+    - [coordinate, direct_graph, '정비례 그래프를 그리려면 순서쌍을 점으로 찍을 수 있어야 해요.']
+    - [substitute, direct_graph, '정비례 그래프가 지나는 점을 구하려면 x에 수를 대입해야 해요.']
+    - [inverse_proportion, inverse_graph, '반비례 그래프를 그리려면 관계식에 맞는 점을 찾아야 해요.']
+    - [coordinate, inverse_graph, '반비례 그래프를 그리려면 순서쌍을 점으로 찍을 수 있어야 해요.']
+    - [substitute, inverse_graph, '반비례 그래프가 지나는 점을 구하려면 x에 수를 대입해야 해요.']
+  OPPOSITE_OF:                   # 반대: 서로 되돌리거나 성질이 맞선다 (방향 없음). 취약점 판정에는 쓰지 않는다
+    - [add, subtract, '덧셈과 뺄셈은 서로 되돌리는 계산이에요. 5를 더했다가 5를 빼면 처음 수로 돌아와요.']
+    - [multiply, divide, '곱셈과 나눗셈은 서로 되돌리는 계산이에요. 3을 곱했다가 3으로 나누면 처음 수로 돌아와요.']
+    - [direct_proportion, inverse_proportion, '정비례는 y를 x로 나눈 값이, 반비례는 x와 y를 곱한 값이 늘 같아요.']
+    - [direct_graph, inverse_graph, '정비례 그래프는 원점을 지나는 직선이고, 반비례 그래프는 원점을 지나지 않는 한 쌍의 곡선이에요.']
+  CONFUSED_WITH:                 # 헷갈림: 학생이 서로 헷갈리기 쉽다 (방향 없음)
+    - [gcd, lcm, '지수를 고를 때 헷갈리기 쉬워요. 최대공약수는 공통인 소인수의 작은 지수를, 최소공배수는 큰 지수를 골라요.']
+    - [divisor_multiple, prime_factorization, '약수를 모두 쓰는 것과 소수의 곱으로 쓰는 것을 헷갈리기 쉬워요.']
+    - [power, multiply, '2³을 2 × 3으로 계산하기 쉬워요. 2³은 2 × 2 × 2예요.']
+    - [signed_power, absolute_value, '음수가 보이면 무조건 부호를 떼기 쉬워요. (-2)³은 8이 아니라 -8이에요.']
+    - [add, multiply, '음수끼리 곱하면 양수가 되는 규칙을 덧셈에도 쓰기 쉬워요. (-2) + (-3)은 -5예요.']
+    - [subtract, signed_number, '빼기 기호와 음의 부호를 헷갈리기 쉬워요. 3 - (-5)에는 둘 다 있어요.']
+    - [like_terms, omit_sign, '2x + 3을 5x로 합치기 쉬워요. 2x와 3은 동류항이 아니에요.']
+    - [expression_add, solve_equation, '식을 간단히 할 때 방정식처럼 양변을 나누기 쉬워요. 등호가 있을 때만 할 수 있어요.']
+    - [transpose, divide, 'x 앞의 수를 없앨 때 부호를 바꿔 옮기기 쉬워요. 2x = 6에서는 양변을 2로 나누어야 해요.']
+    - [direct_proportion, inverse_proportion, '한쪽이 커질 때 다른 쪽이 줄면 반비례라고 여기기 쉬워요. x와 y의 곱이 늘 같은지 봐야 해요.']
+    - [coordinate, quadrant, 'x좌표와 y좌표의 순서를 바꾸어 읽기 쉬워요. 앞이 가로, 뒤가 세로예요.']
+  SAME_PRINCIPLE:                # 같은 원리: 다른 단원에 있어도 바탕이 되는 생각이 같다 (방향 없음)
+    - [fraction_add, solve_complex, '둘 다 분모의 공배수를 이용해요. 다만 방정식에서는 양변에 곱해 분모를 없애요.']
+    - [like_terms, expression_multiply, '둘 다 분배법칙을 써요. 하나는 묶고, 하나는 풀어요.']
+    - [calculation_laws, like_terms, '둘 다 순서를 바꾸고 묶어서 계산하기 쉽게 모아요.']
+    - [subtract, transpose, '둘 다 부호가 바뀌는 까닭이 같아요. 빼는 것은 반대 부호의 수를 더하는 것과 같아요.']
+    - [divide, equality_property, '둘 다 역수를 곱해 1을 만들어요. 그래서 x 앞의 수를 없앨 수 있어요.']
+    - [ratio, direct_graph, '둘 다 비율이 일정하다는 생각이에요. 그래서 그래프가 원점을 지나는 직선이 돼요.']
+    - [equation_meaning, direct_graph, '둘 다 식을 참으로 만드는 값을 찾아요.']
+  USED_WITH:                     # 함께 씀: 한 문제 안에서 자주 함께 쓰인다 (방향 없음)
+    - [calculation_laws, add, '여러 수를 더할 때 함께 써요. 더하기 쉬운 수끼리 먼저 모아요.']
+    - [calculation_laws, multiply, '여러 수를 곱할 때 함께 써요. 곱하기 쉬운 수끼리 먼저 모아요.']
+    - [distributive, mixed_calculation, '괄호가 있는 계산을 간단히 할 때 함께 써요.']
+    - [ratio, word_problem, '속력이나 할인율 문제에서 함께 써요. 비율로 식을 세워요.']
+    - [expression_add, word_problem, '여러 양을 x의 식으로 나타내고 더할 때 함께 써요.']
+    - [substitute, solve_equation, '구한 해가 맞는지 확인할 때 함께 써요. 원래 식에 넣어 봐요.']
+    - [solve_equation, direct_proportion, 'y의 값을 알고 x를 구할 때 함께 써요.']
+    - [read_graph, word_problem, '그래프에서 읽은 값으로 식을 세울 때 함께 써요.']
+    - [read_graph, direct_graph, '그래프의 점을 보고 관계식을 찾을 때 함께 써요.']
+    - [quadrant, inverse_graph, '그래프가 어디를 지나는지 알아볼 때 함께 써요. a의 부호에 따라 사분면이 달라져요.']
+    - [quadrant, direct_graph, '그래프가 어디를 지나는지 알아볼 때 함께 써요. a의 부호에 따라 사분면이 달라져요.']
+    - [signed_number, quadrant, '점이 어느 사분면에 있는지 정할 때 함께 써요. 두 좌표의 부호를 봐요.']
+    - [number_types, compare, '조건에 맞는 정수를 찾을 때 함께 써요.']

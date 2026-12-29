@@ -1,0 +1,197 @@
+# Doorain HMI
+
+학습 비서 로봇의 학생 웹, 관리자 PC 앱, 백엔드, 학습 기록 DB다. 로그인 화면에서는 ‘두레인 선생님’, 그 밖에서는 `Doorain`이라는 이름을 쓴다.
+
+작업 관리자는 둘 중 하나를 고른다. **어느 쪽이든 실제 로봇은 아직 움직이지 않는다.**
+
+- 기본: `mock_manager.py`가 준비·채점·힌트·풀이·정리의 전체 흐름을 흉내 낸다.
+- `--manager`: [팀의 작업 관리자](../assistant_manager/README.md)와 ROS 2로 연결한다. 값의 이름은 [인터페이스 초안](../../docs/ros2_interfaces.md) v0.8을 참고한다. 교재 이송의 취소·정지 구분, `BLOCKED` 우선 안내와 관리자 복구 요청은 [5차 화면 설계](../../docs/planning/학습비서_화면_설계.md)의 연동 예정 사항이다.
+
+## 실행 (저장소 루트에서)
+
+처음 한 번은 `.env`에 `NEO4J_PASSWORD`를 8자 이상으로 정하고 가상환경을 만든다.
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r src/assistant_hmi/requirements.txt
+```
+
+DB를 켠 뒤 백엔드와 관리자 앱을 각각 다른 터미널에서 실행한다. 백엔드는 Ctrl+C로 끈다.
+
+```bash
+docker compose --env-file .env -f src/assistant_hmi/docker-compose.yml up -d
+./src/assistant_hmi/run_server.sh
+./src/assistant_hmi/run_operator.sh
+```
+
+| 화면 | 주소 |
+| --- | --- |
+| 학생 웹 | http://localhost:8000 |
+| API 점검 | http://localhost:8000/docs |
+| Neo4j | http://localhost:7474 (사용자 `neo4j`) |
+
+DB를 끌 때는 첫 명령의 `up -d`를 `stop`으로 바꾼다. `down -v`는 저장한 데이터를 모두 지운다.
+
+시험은 DB를 켜고 실행한다. 자신이 만든 데이터만 지운다. 작업 관리자 연결 시험은 `source install/setup.bash`를 먼저 적용해야 돌고, 아니면 건너뛴다.
+
+```bash
+set -a; source .env; set +a
+(cd src/assistant_hmi && ../../.venv/bin/python -m pytest -q test)
+```
+
+## 팀의 작업 관리자와 연결
+
+**전환 중** · 팀 통합 표준은 [Cyclone DDS](../../docs/cyclonedds.md)다. `main@52aa004`의 [ros_node.py](assistant_hmi/ros_node.py)는 백엔드와 `run_manager.sh`에 Fast DDS를 강제한다. 터미널에서 `RMW_IMPLEMENTATION`만 바꿔도 이 실행기가 덮어쓴다. 아래 두 명령을 함께 쓰는 기존 로컬 시험과 Cyclone DDS 팀 통합 시험을 구분한다.
+
+처음 한 번, 그리고 팀의 메시지 정의가 바뀔 때마다 빌드한다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install --packages-up-to assistant_manager
+```
+
+두 터미널에서 실행한다. 어느 것을 먼저 켜도 된다.
+
+```bash
+./src/assistant_hmi/run_manager.sh             # 모의. AI 노드와 함께 쓰면 hybrid:=true
+./src/assistant_hmi/run_server.sh --manager
+```
+
+| 요청 | 지금 되는지 |
+| --- | --- |
+| 풀이 | 문항 확인, 풀이, 미리보기 완료, 취소까지 된다. 관측과 판서는 작업 관리자 안에서 모의다. |
+| 준비, 채점, 힌트, 정리 | 작업 관리자에 아직 없어 “아직 할 수 없는 일이에요”가 나온다. |
+
+- 모의에서는 “3번 문제 풀이를 써 줘”, “이 문제 풀어 줘”, “4번 문제 풀이를 써 줘”(검산 실패)처럼 `manager.yaml`과 똑같은 문장만 알아듣는다.
+- 백엔드를 다시 켜면 하던 작업을 이어 간다. 작업 관리자가 다시 켜지면 하던 작업은 결과를 모르는 실패(`MANAGER_LOST`)로 남긴다.
+- 상태가 3초 동안 오지 않으면 연결이 끊긴 것으로 보고 새 요청을 막는다.
+- 관리자 앱의 로봇 조작은 잠긴다. 긴급 정지는 작업 취소만 요청하고 ‘정지 요청 실패’로 알리므로 **현장의 비상정지 버튼을 누른다.**
+- 기록은 `MOCK`으로 남는다. 실제 카메라와 로봇이 연결되면 `config/ros.yaml`의 `record_mode`를 바꾼다.
+
+### Cyclone DDS 전환 후의 팀 실행
+
+[파트별 전환 기준](../../docs/cyclonedds.md#hmi-실행-옵션의-전환-기준)에 맞춰 `ros_node.py`에서 Fast DDS 전용 XML과 Discovery Server 의존성을 제거하고 [설정](config/ros.yaml)과 통신 시험을 갱신한다. 기본은 52·`LOCALHOST`다. `--team`은 도메인을 50으로, `--network`는 탐색 범위를 `SUBNET`으로 바꾼다. Fast DDS의 `ROS_DISCOVERY_SERVER`는 사용하지 않는다.
+
+아래는 **전환 후** 여러 PC를 연결할 때의 예시다. 장비 없이 먼저 시험하려면 두 명령에서 `--team`만 빼고, AI와 PM의 별도 실행 터미널도 모두 `52`·`SUBNET`으로 맞춘다. PM이 작업 관리자를 이미 실행했다면 HMI 담당자는 백엔드만 실행한다. AI 연동에는 같은 통신 설정을 적용한 AI 노드가 필요하다.
+
+```bash
+# HMI PC
+./src/assistant_hmi/run_server.sh --manager --team --network
+
+# 별도 터미널 · PM이 작업 관리자를 따로 실행하지 않은 경우만
+./src/assistant_hmi/run_manager.sh --team --network hybrid:=true
+```
+
+학생 웹과 관리자 앱은 기존 백엔드로 접속한다. `--network`는 ROS 탐색 범위만 바꾸며 웹 서버나 Neo4j를 외부에 공개하지 않는다.
+
+### 로그인한 학생 알리기
+
+`--ros`를 붙이면 로그인한 학생이 바뀔 때 `/assistant/hmi/active_student`(`std_msgs/String`)로 학생 번호를, 로그아웃하면 빈 문자열을 보낸다. 통신 설정은 RELIABLE, TRANSIENT_LOCAL, depth 1이다. 작업 관리자가 받아서 이전 학생의 채점 결과와 힌트를 지우는 것은 시연 후에 연동한다.
+
+## 학습 흐름
+
+| 학생의 말 | 하는 일 |
+| --- | --- |
+| “다 풀었어요” | 페이지를 촬영·채점해 문항별 새 시도로 저장한다. 두 번 촬영해도 못 읽으면 저장하지 않는다. |
+| “3번 힌트 주세요” | 채점할 때 받아 둔 힌트를 문항마다 한 번 알려 준다. 채점 전이면 먼저 채점할지 묻는다. |
+| “3번 풀이해 주세요” | 번호와 식이 맞는지 확인받은 뒤 풀이를 보여 준다. |
+
+- 힌트는 요청한 뒤에, 정답은 검산을 통과한 풀이에서만 보여 준다.
+- 음성 요청은 작업 관리자로 바로 간다. 처음 보는 작업은 지금 로그인한 학생의 요청으로 기록한다.
+- 작업 관리자는 학생을 모르므로 저장할 세션 번호는 백엔드가 학생별로 계산한다. 새 학생은 먼저 채점을 받아야 한다.
+- 같은 문제는 쪽수와 번호로 찾는다. 쪽수가 없으면 같은 세션의 번호와 내용으로 찾는다(`textbook.py`).
+- DB가 꺼지면 저장만 다시 시도한다. 저장하기 전에 백엔드까지 끄면 그 기록은 사라진다.
+
+## 화면
+
+**학생 웹**은 `공부`, `실력`, `기록` 세 화면이다. `web/`의 파일을 고치고 새로고침하면 바로 반영된다. 폰(360px)부터 PC까지 쓰며, 색과 크기의 기준은 `style.css` 맨 위에 있다. 모의 실행에서는 아래에 상황 고르기, 음성 흉내, 시험용 문제가 나온다. 표지 그림은 `design/cover_source/make_cover.py`로 다시 만든다.
+
+**학생 계정**은 이름, 아이디, 네 글자 이상의 비밀번호로 만든다. 5번 틀리면 ‘아이디/비밀번호 찾기’를 안내하고, 관리자가 앱의 `학생 계정`에서 임시 비밀번호를 만들어 준다. 백엔드를 다시 켜면 다시 로그인한다.
+
+**관리자 앱**은 운영 현황, 로봇 조작, 작업 이력, 학생 계정을 보여 준다. 맨 위에 지금 상황과 할 일을 적고, 확인이 필요하면 노란색, 이상이면 빨간색을 켠다. 백엔드와 같은 PC에서 켠다.
+
+## 로봇 조작
+
+조그(X~RZ, J1~J6), 홈 이동, 그리퍼, 직접교시, 긴급 정지를 한다. **지금은 가짜 로봇만 움직인다.** 규칙은 `manual.py`, 속도는 `config/manual.yaml`에 있다.
+
+- 버튼을 누르고 있는 동안만 움직이고, 신호가 0.4초 끊기면 멈춘다. 속도는 10mm/초와 30mm/초 두 가지다.
+- 자동 작업과 수동 모드는 동시에 쓸 수 없다. 직접교시 중에는 이동 버튼과 그리퍼가 잠긴다.
+- 긴급 정지 뒤에는 작업 취소 → 수동 모드 → 정지 해제를 거친다. 해제해도 로봇은 움직이지 않는다. **현장의 비상정지 버튼을 대신하지 않는다.**
+- 홈 이동은 팔이 낮으면 홈의 높이까지만 수직으로 올린 뒤 홈으로 간다.
+
+실기에 연결하기 전에 로봇 제어 담당과 정할 것:
+
+- 수동 명령을 받을 곳. 드라이버를 부르는 곳이 하나가 되도록 로봇 제어부가 받는 안을 제안한다.
+- 두산 `motion/jog`는 속도 0을 보낼 때까지 움직이므로, 신호가 끊기면 멈추는 기능이 제어부에도 필요하다. 직선 속도는 `250mm/초 × speed%`라서 10mm/초는 4%, 30mm/초는 12%다.
+- 직접교시. 수동 모드는 `system/set_robot_mode` 0, 자동은 1이고, 손으로 움직이는 중은 `get_robot_state` 4다([API 문서](https://doosanrobotics.github.io/doosan-robotics-api-manual/GL013302/definitions/enum/system_session/robot_mode.html)). 로봇의 버튼도 눌러야 하는지와 툴 무게는 실기에서 확인한다.
+- 정지 해제의 `system/set_robot_control` 순서. 지난 프로젝트는 상태 3 → [3], 5 → [2], 9 → [4, 7], 10 → [5, 7]을 썼다. 6(비상정지)은 해제하지 않는다.
+- 홈 관절값, 관절 조그의 %와 실제 속도의 관계.
+
+### Gazebo로 보기
+
+`run_server.sh` 대신 `./src/assistant_hmi/run_sim.sh`를 실행한다. 창 없이 켜려면 `--no-window`를 붙인다. 화면의 요청과 관리자 앱의 조작이 그대로 보인다.
+흐름만 흉내 내므로 충돌이나 잡기 성공은 확인할 수 없다. 물건 위치는 가정이며 `config/sim.yaml`에서 바꾼다. `meshes/`의 M0609(Apache 2.0)와 RG2(MIT) 모델은 폴더 안의 라이선스를 따른다.
+
+## 취약점 분석
+
+학생 웹의 ‘실력’에 취약점 목록과 개념 관계도를 보여 준다. 기준은 `config/analysis.yaml`에 있다. 판정은 위에서부터 처음 맞는 것으로 정한다. ‘직접’은 관계도에서 한 칸, ‘간접’은 두 칸 떨어진 개념들의 오답률이다.
+
+| 판정 | 이 개념 | 직접 | 간접 |
+| --- | --- | --- | --- |
+| 의심 | 3문제 미만이고 오른쪽 중 하나, 또는 2문제를 풀어 50% 이상 | 30% 이상 | 30% 이상 |
+| 더 풀어 보기 | 3문제 미만 | | |
+| 취약 | 50% 이상 | | |
+| 연습 필요 | 30% 이상 | 또는 50% 이상 | |
+| 양호 | 10% 초과, 5문제 미만, 하루만 맞힘 | 또는 30% 이상 | 또는 50% 이상 |
+| 숙달 | 나머지 | | |
+
+- 오답률은 3문제 이상일 때만 계산한다. 분석 정확도는 푼 문제 수로 정한다(3개 낮음, 5개 보통, 10개 높음).
+- 이어진 개념은 선후, 헷갈림, 같은 원리만 센다. AI가 틀린 원인으로 짚은 개념(`cause_concept_ids`)도 틀린 것으로 센다.
+- 문제마다 도움 없이 낸 마지막 답만 쓴다. 힌트나 풀이를 받으면 `retry_days`(3)일 뒤에 푼 답부터 다시 센다.
+- 빈칸과 확인 필요는 세지 않고, 모의 실행과 실기의 기록은 섞지 않는다.
+
+### 개념 그래프
+
+원본은 `config/concepts.yaml`이고 백엔드를 켤 때 DB에 반영된다. 관계는 `PREREQUISITE_OF`(선후), `OPPOSITE_OF`(반대), `CONFUSED_WITH`(헷갈림), `SAME_PRINCIPLE`(같은 원리), `USED_WITH`(함께 씀)이며 `reason`은 학생에게 보여 줄 설명이다. 일반적인 중1-1 구성으로 만든 초안이라 교재와 대조해야 한다. 끝나면 `reviewed`를 `true`로 바꾼다.
+
+### 데모 기록과 시험용 문제
+
+화면을 보여 줄 때 쓰는 가짜 기록은 `config/demo.yaml`에 있다. 지워도 실제 기록은 남는다.
+
+```bash
+set -a; source .env; set +a
+(cd src/assistant_hmi && ../../.venv/bin/python -m assistant_hmi.demo_data 로그인아이디)            # 넣기
+(cd src/assistant_hmi && ../../.venv/bin/python -m assistant_hmi.demo_data 로그인아이디 --remove)   # 지우기
+```
+
+`config/problems.yaml`의 문제는 교재 없이 저장과 분석을 시험할 때 쓴다. `grading.py`가 AI 없이 채점한다.
+
+## 저장 구조
+
+```text
+(Student)-[:STARTED]->(StudySession)-[:HAS_TASK]->(Task)-[:HAS_EVENT]->(TaskEvent)
+                                                  (Task)-[:HAS_RESULT]->(Result)
+                                                  (Task)-[:ABOUT]->(Problem)
+(StudySession)-[:HAS_ATTEMPT]->(Attempt)
+(StudySession)-[:HAS_PROBLEM]->(Problem)
+(Student)-[:SUBMITTED]->(Attempt)-[:ON]->(Problem)-[:TESTS]->(Concept)
+(Attempt)-[:HAS_HINT]->(Hint)      (Attempt)-[:CAUSED_BY]->(Concept)
+(Student)-[:VIEWED_SOLUTION]->(Problem)
+(Curriculum)-[:HAS_UNIT]->(Unit)-[:HAS_CONCEPT]->(Concept)-[관계 5종]-(Concept)
+```
+
+`Task`는 요청 한 건이고 `mode`로 실기와 모의 실행을 구분한다. `Problem`은 교재에서 읽은 문제와 시험용 문제다. 검산을 통과한 해설과 답만 저장한다.
+
+## 코드 안내
+
+| 파일 (`assistant_hmi/`) | 맡은 일 |
+| --- | --- |
+| `server.py`, `operator_api.py` | 학생용 창구, 관리자용 창구 |
+| `schemas.py`, `replies.py` | 요청 형식, 함께 쓰는 응답 |
+| `service.py` | 작업 상태를 화면에 알리고 기록을 저장하는 흐름 |
+| `mock_manager.py`, `ros_manager.py`, `ros_node.py` | 가짜 작업 관리자, 팀 작업 관리자 연결, ROS 2 통신 범위 |
+| `records.py`, `textbook.py`, `accounts.py` | 학습 기록, 교재 문제와 채점 결과, 계정 |
+| `concept_graph.py`, `analysis.py` | 개념 그래프, 취약점 판정 |
+| `manual.py`, `mock_robot.py`, `arm.py` | 수동 조작 규칙, 가짜 로봇, 팔 계산 |
+| `sim_robot.py`, `sim_scene.py`, `gazebo.py` | Gazebo의 동작, 배치, 그리기 |
+| `operator_*.py` | 관리자 앱의 창, 화면, 통신, 부품 |

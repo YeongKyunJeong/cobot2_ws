@@ -5,12 +5,17 @@ import socket
 import subprocess
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 import rclpy
+import yaml
 from assistant_interfaces.msg import TaskState
 from assistant_interfaces.srv import AnswerPrompt, CancelTask, SubmitTask
 from rclpy.executors import SingleThreadedExecutor
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
+
+from assistant_manager.manager_node import TaskManager
 
 
 def reserve_domain():
@@ -79,6 +84,32 @@ class Client:
         self.node.destroy_node()
 
 
+def read_parameters(name, **changes):
+    """config 폴더의 설정을 읽어 changes로 바꾼 ROS 파라미터 목록을 반환한다."""
+    values = {}
+
+    def flatten(prefix, table):
+        """중첩된 설정을 '이름.항목' 형태로 편다."""
+        for key, value in table.items():
+            if isinstance(value, dict):
+                flatten(prefix + key + '.', value)
+            else:
+                values[prefix + key] = value
+    path = Path(__file__).resolve().parents[1] / 'config' / name
+    flatten('', yaml.safe_load(path.read_text())['/**']['ros__parameters'])
+    return [Parameter(key, value=value) for key, value in {**values, **changes}.items()]
+
+
+def make_manager(context, **changes):
+    """manager.yaml을 읽어 짧은 대기 시간으로 바꾼 작업 관리자를 만든다. changes는 바꿀 설정이다."""
+    return TaskManager(
+        namespace='assistant', context=context,
+        parameter_overrides=read_parameters('manager.yaml', **{
+            'use_mock': False, 'use_hybrid': True, 'use_speak': False, 'use_book_test': False,
+            'state_period_seconds': 0.05, 'mock.step_seconds': 0.02,
+            'server_wait_seconds': 0.5, 'server_lost_seconds': 0.4, **changes}))
+
+
 @contextmanager
 def launched(*arguments):
     """ros2 launch로 노드를 띄우고 블록이 끝나면 종료한다."""
@@ -97,12 +128,12 @@ def launched(*arguments):
 
 
 @contextmanager
-def launched_manager(context, mode):
-    """작업 관리자를 mode 인자로 띄우고 시험용 노드를 반환한다.
+def launched_manager(context, *modes):
+    """작업 관리자를 modes 인자로 띄우고 시험용 노드를 반환한다.
 
     끝나면 종료한 노드가 통신에서 사라진 것까지 확인해 다음 시험에 섞이지 않게 한다.
     """
-    with launched('assistant_manager', 'manager.launch.py', mode):
+    with launched('assistant_manager', 'manager.launch.py', *modes):
         client = Client(context)
         yield client
     client.gone('/assistant/task/state')
@@ -112,3 +143,15 @@ def launched_manager(context, mode):
 def submit(client, request_id, text='3번 문제 풀이를 써 줘', source='TEXT'):
     """요청을 제출하고 응답을 반환한다."""
     return client.call(SubmitTask, request_id=request_id, source=source, text=text)
+
+
+def reply(client, state, choice):
+    """state의 질문에 답하고 응답 코드를 반환한다."""
+    return client.call(AnswerPrompt, task_id=state.task_id, prompt_id=state.prompt_id,
+                       choice_id=choice).code
+
+
+def settle(client, ticks=6):
+    """늦은 결과가 반영될 시간을 주려고 상태가 ticks번 더 발행될 때까지 기다린다."""
+    count = len(client.states)
+    client.until(lambda: len(client.states) >= count + ticks)

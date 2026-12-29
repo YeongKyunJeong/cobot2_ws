@@ -9,3 +9,4 @@ nvidia-cudnn-cu12==9.29.0.40
 supertonic==1.3.1
 soundfile==0.14.0
 sounddevice==0.5.6
+openai==2.54.0

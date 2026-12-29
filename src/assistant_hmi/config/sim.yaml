@@ -1,0 +1,13 @@
+# Gazebo 모의 환경의 배치와 속도. 길이는 mm, 좌표는 로봇 베이스 기준이며 학생은 -y 쪽에서 +y를 보고 앉는다.
+# 판서 보드의 위치는 로봇 담당이 잰 teaching_points.yaml을 따랐고, 나머지 위치는 기획서의 배치를 보고 정한 가정이다.
+board: {center: [538, 100], size: [300, 240], scale: 0.9}
+places:                          # storage는 보관 위치, desk는 학생에게 놓아 줄 위치
+  math_book: {storage: [200, 330], desk: [380, -200]}
+  mechanical_pencil: {storage: [340, 330], desk: [610, -200]}
+  eraser: {storage: [540, 330], desk: [610, -62]}
+  board_marker: {storage: [442, 301]}
+# 흐름을 보기 좋게 정한 속도다. 실제 로봇은 이보다 느리다(로봇 담당의 시험값은 관절 5도/초, 판서 5~15mm/초).
+joint_deg_per_second: 45
+linear_mm_per_second: 150
+writing_mm_per_second: 90
+pause_seconds: 0.8               # 촬영이나 확인을 흉내 내며 멈춰 있는 시간

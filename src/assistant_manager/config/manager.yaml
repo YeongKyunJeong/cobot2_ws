@@ -1,5 +1,6 @@
 # 작업 관리자 설정. 토픽·서비스 이름은 /assistant 네임스페이스 기준 상대 이름이다.
 # 실행 방식(use_mock, use_hybrid, use_speak)은 launch 인자 mock, hybrid, speak로 정한다.
+# book_test는 물품 준비·정리를 시험용 관측·로봇 서버로 진행하는 인자다.
 /**:
   ros__parameters:
     submit_service: task/submit
@@ -15,6 +16,29 @@
     # 아래 두 시간은 state_period_seconds 간격으로 확인한다. 응답이 늦는 것은 실패로 보지 않는다.
     server_wait_seconds: 10.0   # 요청할 때 서버가 없으면 이만큼 기다린 뒤 실패로 끝낸다(초)
     server_lost_seconds: 5.0    # 처리 중이던 서버가 이만큼 계속 안 보이면 실패로 끝낸다(초)
+
+    # book_test:=true에서만 연결하는 시험 전용 이름. 실제 로봇·비전 이름을 적지 않는다.
+    book_test:
+      observe_action: test/ai/observe
+      execute_action: test/robot/execute
+      robot_state_topic: test/robot/state
+
+    # 물품 준비·가져오기·정리. 구역 이름은 로봇·비전 담당과 합의한 뒤 바꾼다.
+    default_subject: math       # 해석 결과에 과목이 없을 때 쓰는 과목
+    subjects:                   # 과목별 준비 목록. 적힌 순서대로 옮긴다
+      math: ["math_book"]
+    desk_zone: desk             # 책상 전체를 보는 구역
+    retreat_zone: standby       # 작업을 마치고 물러날 구역
+    area_zones: ["bookshelf", "desk"]   # 여러 칸을 담은 영역. 물체의 원래 칸으로 인정하지 않는다
+    # ai_ids: 해석과 비전이 쓰는 종류 ID, robot_id: 로봇이 쓰는 종류 ID, has_cover: 닫아야 옮기는 교재
+    # search_zone: 찾는 구역이자 원래 칸을 보는 구역, destination: 책상에서 놓을 구역
+    items:
+      math_book: {label: "수학책", ai_ids: ["math_book"], robot_id: math_book, has_cover: true,
+                  search_zone: bookshelf, destination: desk_book}
+      pen: {label: "펜", ai_ids: ["pen"], robot_id: pen, has_cover: false,
+            search_zone: pencil_cup, destination: desk_pen}
+      eraser: {label: "지우개", ai_ids: ["eraser"], robot_id: eraser, has_cover: false,
+               search_zone: eraser_tray, destination: desk_eraser}
 
     # 아래는 mock:=true와 hybrid:=true에서 읽는 시험 입력이다.
     # hybrid에서는 관측(page, number, text)과 판서만 모의이고 requests와 풀이 값은 쓰지 않는다.
@@ -44,7 +68,9 @@
           answer: "x=3"
           board_lines: ["5x-1=9", "x=3"]
           check_state: FAILED
-      # 요청문과 그 해석 결과. 요청문이 정확히 같을 때만 사용한다. number는 생략할 수 있다.
+      # 요청문과 그 해석 결과. 요청문이 정확히 같을 때만 사용한다.
+      # number·subject·class_ids·detail은 생략할 수 있다. class_ids는 FETCH에서 가져올 품목이다.
+      # 품목이 없으면 빈 목록([])을 적지 말고 class_ids를 생략한다.
       requests:
         solve: {text: "3번 문제 풀이를 써 줘", intent: SOLVE, number: "3"}
         solve_unclear: {text: "이 문제 풀어 줘", intent: SOLVE}
@@ -53,3 +79,6 @@
         grade: {text: "다 풀었어요", intent: GRADE}
         hint: {text: "3번 힌트 주세요", intent: HINT, number: "3"}
         cleanup: {text: "공부 끝났어. 정리해 줘", intent: CLEANUP}
+        cleanup_short: {text: "정리해 주세요", intent: CLEANUP}
+        fetch_book: {text: "수학책 주세요", intent: FETCH, class_ids: ["math_book"]}
+        fetch_two: {text: "펜과 지우개 주세요", intent: FETCH, class_ids: ["pen", "eraser"]}

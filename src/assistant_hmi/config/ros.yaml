@@ -1,0 +1,23 @@
+# ROS 2 연결 설정. 기본은 이 PC 안에서 통신한다.
+# run_server.sh와 run_manager.sh가 함께 쓴다.
+domain_id: 52         # HMI를 우리끼리 시험할 때
+team_domain_id: 50    # 팀과 통신할 때. run_server.sh에 --team을 붙이면 쓴다. 실제 로봇도 이 번호를 쓴다.
+# --network를 붙이면 터미널의 공유 Discovery 서버(ROS_DISCOVERY_SERVER)로 다른 PC와도 통신한다. 이때는
+# 도메인이 달라도 같은 서버에 붙은 노드끼리 이어진다.
+
+# --ros를 붙였을 때 지금 로그인한 학생을 알리는 토픽. 팀 문서에는 시연 후 연동할 제안으로 들어 있다.
+active_student_topic: /assistant/hmi/active_student
+
+# --manager를 붙였을 때 연결할 팀의 작업 관리자(src/assistant_manager)
+manager:
+  # 기록에 남길 실행 방식(MOCK / REAL). 관측과 판서가 아직 모의이므로 MOCK이다. 실제 카메라와 로봇이
+  # 연결되면 REAL로 바꾼다. 실력 분석은 두 기록을 섞지 않는다.
+  record_mode: MOCK
+  submit_service: /assistant/task/submit
+  answer_service: /assistant/task/answer
+  cancel_service: /assistant/task/cancel
+  state_topic: /assistant/task/state
+  robot_topic: /assistant/robot/state   # 아직 보내는 노드가 없다. 생기면 관리자 앱에 바로 보인다.
+  ai_topic: /assistant/ai/state         # 위와 같다.
+  lost_seconds: 3.0     # 상태가 이만큼 안 오면 연결이 끊긴 것으로 본다. 작업 관리자는 1초마다 보낸다.
+  reply_seconds: 3.0    # 요청의 접수 응답을 기다리는 시간. 작업이 끝날 때까지의 시간이 아니다.

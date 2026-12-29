@@ -1,7 +1,8 @@
-"""AI 노드의 액션(해석·풀이·음성)을 비동기로 호출한다. 로봇 액션은 다루지 않는다.
+"""액션 목표 하나를 비동기로 보내고 추적한다. AI 노드의 해석·풀이·음성 실행기를 담는다.
 
 출력: ai/interpret·ai/solve·ai/speak 목표와 취소 요청. 콜백 안에서 기다리지 않고 tick으로 시간을 확인한다.
 AI 계산은 움직이는 장비가 없으므로 서버가 사라져도 정지 미확인(BLOCKED)으로 다루지 않는다.
+로봇 동작의 정지·파지 판정은 robot_worker가 맡는다.
 """
 import uuid
 
@@ -36,9 +37,12 @@ class ActionPort:
 class ActionCall:
     """목표 하나를 보내기 전부터 끝날 때까지 추적하고 결과를 done(Outcome)으로 한 번만 알리는 객체."""
 
-    def __init__(self, port, goal, done):
-        """서버가 있으면 바로 목표를 보내고, 없으면 tick에서 다시 확인한다."""
-        self.port, self.goal, self.done = port, goal, done
+    def __init__(self, port, goal, done, on_feedback=None):
+        """서버가 있으면 바로 목표를 보내고, 없으면 tick에서 다시 확인한다.
+
+        on_feedback은 진행 피드백을 받을 함수이며 생략할 수 있다.
+        """
+        self.port, self.goal, self.done, self.on_feedback = port, goal, done, on_feedback
         self.deadline = port.now() + port.wait_seconds  # 서버를 기다리는 마감 시각
         self.servers = None  # 목표를 보낸 서버의 ID. None이면 아직 보내지 않았다
         self.lost_since = None  # 그 서버가 안 보이기 시작한 시각
@@ -66,7 +70,13 @@ class ActionCall:
     def send(self):
         """서버를 찾았을 때 호출한다. 목표를 한 번 보내고 수락 응답을 기다린다."""
         self.servers = self.port.servers()
-        self.follow(lambda: self.port.client.send_goal_async(self.goal), self.on_response)
+        self.follow(lambda: self.port.client.send_goal_async(
+            self.goal, feedback_callback=self.on_progress), self.on_response)
+
+    def on_progress(self, message):
+        """피드백 콜백. 끝나지 않은 목표의 진행 상황만 전달한다."""
+        if self.on_feedback and not self.ended:
+            self.on_feedback(message.feedback)
 
     def on_error(self, error):
         """통신 예외가 났을 때 호출한다. 목표를 실패로 끝낸다."""
@@ -101,9 +111,10 @@ class ActionCall:
             self.request_cancel()
 
     def on_result(self, response):
-        """최종 결과를 받는다. 서버가 보낸 코드와 설명을 보존한다."""
+        """최종 결과를 받는다. 서버가 보낸 코드와 설명을 보존한다. 관측 결과는 scene 안에 있다."""
         status, result = STATUS.get(response.status, 'ABORTED'), response.result
-        code, detail = result.code, result.detail
+        body = getattr(result, 'scene', result)
+        code, detail = body.code, body.detail
         if not code or (status != 'SUCCEEDED' and code == 'OK'):
             code = 'ACTION_FAILED'
         if code != 'OK':
@@ -151,14 +162,16 @@ class ActionWorker:
         """단계를 시작할 때 상태에 표시할 설명을 반환한다."""
         return 'AI 노드에 요청했습니다.'
 
-    def start(self, step_id, kind, state, finish, problem=None):
-        """작업 규칙이 단계를 시작할 때 호출한다. 목표를 보내고 끝나면 finish로 알린다."""
+    def start(self, step_id, kind, state, finish, request=None):
+        """작업 규칙이 단계를 시작할 때 호출한다. request는 풀이할 문항 원본이다."""
         ids = {'task_id': state.task_id, 'step_id': step_id}
         if kind == 'interpret':
             port, goal = self.interpret, InterpretRequest.Goal(**ids, text=state.request_text)
-        else:
+        elif kind == 'solve':
             port, goal = self.solve, SolveProblem.Goal(
-                **ids, observation_id=state.observation_id, problem=problem)
+                **ids, observation_id=state.observation_id, problem=request)
+        else:
+            raise ValueError(f'AI 실행기가 모르는 단계입니다: {kind}')
 
         def done(outcome):
             """목표가 끝나면 목록에서 지우고 작업 규칙에 알린다."""

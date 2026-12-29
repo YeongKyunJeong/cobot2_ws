@@ -1,0 +1,15 @@
+# 실시간 물건 인식 확인 설정. 값을 정한 이유는 README의 "설정값을 정한 이유"에 적는다.
+weights: src/assistant_ai/models/study_items.pt   # 저장소 루트 기준. 팀이 함께 쓰는 모델
+save_dir: datasets/live_check    # 스페이스바로 저장하는 폴더, Git 제외
+camera: page                     # capture.yaml의 카메라 이름
+imgsz: 960                       # 학습할 때와 같은 크기
+confidence: 0.5                  # 이보다 확신이 낮으면 표시하지 않는다(0~1)
+history_frames: 5                # 최근 이만큼의 화면을 함께 본다
+min_seen: 3                      # 그중 이만큼 이상에서 찾은 물건만 표시한다
+match_iou: 0.5                   # 화면 사이에 사각형이 이만큼 겹치면 같은 물건으로 본다(0~1)
+min_long_ratio: 1.8              # 긴 쪽이 짧은 쪽의 이 배수보다 짧게 보이면 방향을 모른다고 한다
+colors:                          # 물건별 표시 색(BGR)
+  math_book: [0, 200, 0]
+  pen: [0, 0, 255]
+  eraser: [0, 200, 255]
+  board_eraser: [255, 0, 255]

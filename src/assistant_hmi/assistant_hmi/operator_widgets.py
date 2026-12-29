@@ -1,0 +1,150 @@
+"""관리자 앱의 화면들이 함께 쓰는 표시 부품과 상태 문구를 모아 둔다.
+
+입력은 상태 코드와 글자, 출력은 PyQt 부품이다. 통신이나 로봇에는 접근하지 않는다.
+색은 확인하거나 조치할 것이 있을 때만 쓴다. 정상과 진행 중은 무채색으로 둔다.
+"""
+from datetime import datetime
+
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QTableWidget,
+                             QTableWidgetItem, QVBoxLayout)
+
+UNKNOWN = ('확인 불가', 'warn')
+
+# 상태 코드를 화면 문구와 색으로 바꾸는 표. 표에 없는 값은 코드를 그대로 보여 준다.
+PHASES = {
+    'INTERPRETING': ('요청 해석', 'info'), 'OBSERVING': ('관측', 'info'),
+    'WAITING_USER': ('학생 응답 대기', 'info'), 'GRADING': ('채점 · 안내', 'info'),
+    'SOLVING': ('풀이 · 검산', 'info'),
+    'EXECUTING': ('로봇 동작', 'info'), 'VERIFYING': ('결과 확인', 'info'),
+    'SUCCEEDED': ('완료', 'good'), 'PREVIEWED': ('미리보기 완료 · 실기 미실행', 'warn'),
+    'CANCELING': ('취소 중', 'warn'), 'CANCELED': ('취소 완료', 'plain'),
+    'FAILED': ('실패', 'bad'), 'BLOCKED': ('보류 · 현장 확인', 'bad')}
+ROBOT = {'OFFLINE': ('연결 안 됨', 'bad'), 'INITIALIZING': ('준비 중', 'warn'),
+         'READY': ('대기', 'good'), 'MOVING': ('이동 중', 'info'), 'HOLDING': ('물건 보유', 'info'),
+         'WRITING': ('판서 중', 'info'), 'STOPPED': ('정지', 'warn'), 'ERROR': ('오류', 'bad'),
+         'UNKNOWN': UNKNOWN}
+# 운영 현황 맨 위에 크게 적을 말. 여기 없는 상태는 정상 진행 중이다.
+VERDICTS = {'WAITING_USER': '학생의 답을 기다리는 중', 'SUCCEEDED': '작업을 마쳤습니다',
+            'PREVIEWED': '미리보기만 마쳤습니다', 'CANCELING': '취소하는 중',
+            'CANCELED': '작업을 취소했습니다', 'FAILED': '작업이 실패했습니다',
+            'BLOCKED': '현장 확인이 필요합니다'}
+SAFETY = {'NORMAL': ('정상', 'good'), 'PROTECTIVE_STOP': ('보호 정지', 'bad'),
+          'EMERGENCY_STOP': ('비상정지', 'bad'), 'UNKNOWN': UNKNOWN}
+GRIPPER = {'OPEN': ('열림', 'plain'), 'MOVING': ('움직이는 중', 'info'),
+           'CLOSED': ('닫힘', 'plain'), 'HOLDING': ('파지 확인', 'info'),
+           'UNKNOWN': ('파지 상태 확인 필요', 'warn'), 'ERROR': ('오류', 'bad')}
+AI = {'OFFLINE': ('연결 안 됨', 'bad'), 'LOADING': ('준비 중', 'warn'), 'READY': ('대기', 'good'),
+      'INTERPRETING': ('요청 해석 중', 'info'), 'DETECTING': ('물건 찾는 중', 'info'),
+      'READING': ('교재 판독 중', 'info'), 'GRADING': ('채점 중', 'info'),
+      'SPEAKING': ('음성 안내 중', 'info'), 'SOLVING': ('풀이 생성 중', 'info'),
+      'CHECKING': ('결과 확인 중', 'info'), 'ERROR': ('오류', 'bad'), 'UNKNOWN': UNKNOWN}
+CHECKS = {'PASSED': ('통과', 'good'), 'FAILED': ('실패', 'bad'), 'UNKNOWN': ('확인 불가', 'warn'),
+          '': ('아직 없음', 'plain')}
+OBJECTS = {'math_book': '수학책', 'mechanical_pencil': '샤프', 'eraser': '지우개',
+           'board_marker': '마카'}
+STAGES = {'WRITING': '판서', 'VIEWING': '촬영 자세로 이동', 'RETREATING': '물러나기',
+          'INTERPRET': '요청 확인', 'READ_PAGE': '페이지 읽기', 'SELECT_INTENT': '도움 종류 묻기',
+          'SELECT_PROBLEM': '문항 묻기', 'CONFIRM_PROBLEM': '문항 확인', 'SOLVE': '풀이 생성',
+          'WRITE': '판서'}
+INTENTS = {'GRADE': '채점', 'HINT': '힌트', 'SOLVE': '풀이', 'PREPARE': '준비', 'CLEANUP': '정리'}
+MODES = {'MOCK': '모의 환경', 'REAL': '실기 환경'}
+STEP_MARKS = {'DONE': ('✓', 'good'), 'ACTIVE': ('●', 'warn'), 'WAITING': ('○', 'plain'),
+              'STOPPED': ('■', 'bad'), 'SKIPPED': ('–', 'plain'), 'UNRESOLVED': ('!', 'warn')}
+PROBLEM_PHASES = ('FAILED', 'BLOCKED', 'CANCELED')
+
+
+def label(text='', name='', tone=''):
+    """글자 표시를 만든다. 요청 문장이 서식으로 해석되지 않도록 일반 글자로만 표시한다."""
+    result = QLabel(text)
+    result.setTextFormat(Qt.PlainText)
+    result.setObjectName(name)
+    result.setProperty('tone', tone)
+    return result
+
+
+def show(target, value):
+    """(문구, 색) 값을 글자 표시에 반영한다. 화면을 갱신할 때마다 사용한다."""
+    text, tone = value
+    target.setText(text)
+    if target.property('tone') != tone:
+        target.setProperty('tone', tone)
+        target.style().unpolish(target)
+        target.style().polish(target)
+
+
+def card(*rows):
+    """제목이나 내용을 세로로 담은 상자를 만들어 반환한다."""
+    frame = QFrame(objectName='card')
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(20, 16, 20, 16)
+    layout.setSpacing(12)
+    for row in rows:
+        layout.addLayout(row) if isinstance(row, (QHBoxLayout, QGridLayout)) \
+            else layout.addWidget(row)
+    return frame
+
+
+def side_by_side(*items):
+    """여러 요소를 한 줄에 놓은 배치를 반환한다. None 자리는 빈 공간으로 벌린다."""
+    layout = QHBoxLayout()
+    layout.setSpacing(14)
+    for item in items:
+        layout.addStretch() if item is None else layout.addWidget(item)
+    return layout
+
+
+def clear(layout):
+    """다시 그리기 전에 배치 안의 요소를 모두 없앤다."""
+    while layout.count():
+        widget = layout.takeAt(0).widget()
+        if widget:
+            widget.deleteLater()
+
+
+def local_time(text, pattern='%H:%M:%S'):
+    """백엔드의 시각 문자열을 이 PC의 시간대로 바꿔 반환한다. 없으면 '-'다."""
+    return datetime.fromisoformat(text).astimezone().strftime(pattern) if text else '-'
+
+
+def table(headers, stretch):
+    """읽기 전용 표를 만들어 반환한다. stretch는 남는 너비를 차지할 열 번호다."""
+    result = QTableWidget(0, len(headers))
+    result.setHorizontalHeaderLabels(headers)
+    result.setEditTriggers(QTableWidget.NoEditTriggers)
+    result.setSelectionBehavior(QTableWidget.SelectRows)
+    result.setSelectionMode(QTableWidget.SingleSelection)
+    result.setShowGrid(False)
+    result.setWordWrap(True)
+    result.verticalHeader().hide()
+    header = result.horizontalHeader()
+    header.setHighlightSections(False)
+    header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    header.setSectionResizeMode(QHeaderView.ResizeToContents)
+    header.setSectionResizeMode(stretch, QHeaderView.Stretch)
+    return result
+
+
+def fill(target, rows):
+    """표의 내용을 바꾼다. 각 칸은 문자열 또는 (문구, 색)이다."""
+    colors = {'warn': '#8a5200', 'bad': '#b3261e'}
+    target.setRowCount(len(rows))
+    for y, row in enumerate(rows):
+        for x, value in enumerate(row):
+            text, tone = value if isinstance(value, tuple) else (value, '')
+            item = QTableWidgetItem(text)
+            item.setToolTip(text)
+            if tone in colors:
+                item.setForeground(QColor(colors[tone]))
+            target.setItem(y, x, item)
+    target.resizeRowsToContents()
+
+
+def event_row(event):
+    """이력 한 건을 표의 (시각, 단계, 내용) 형식으로 바꾼다."""
+    note = ' · '.join(part for part in (
+        OBJECTS.get(event['current_object_id'], event['current_object_id']),
+        STAGES.get(event['stage'], event['stage']), event['detail']) if part)
+    return [local_time(event['at']), PHASES.get(event['phase'], (event['phase'], 'plain')),
+            note or '-']

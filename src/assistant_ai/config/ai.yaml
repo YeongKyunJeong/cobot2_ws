@@ -3,13 +3,29 @@
   ros__parameters:
     interpret_action: ai/interpret
     solve_action: ai/solve
-    # 의도 분류 키워드 (임시 규칙, 이후 LLM으로 교체)
-    prepare_keywords: ["준비"]
-    grade_keywords: ["풀었", "채점"]
-    hint_keywords: ["힌트"]
-    solve_keywords: ["풀이", "풀어"]
-    cleanup_keywords: ["정리", "끝났"]
+    # 물건 찾기(vision:=true). 인식 기준은 vision/live.yaml, 거리 계산은 vision/cloud.yaml에 있다
+    observe_action: ai/observe
+    color_topic: /camera/color/image_raw
+    camera_timeout_seconds: 3.0   # 새 영상을 이만큼 기다린 뒤 실패로 끝낸다(초)
+    point_pixels: 50              # 가운데에서 가까운 이만큼의 픽셀로 거리를 정한다
+    places:                       # 구역 전체를 볼 때 물건마다 답할 자리 이름. 없으면 요청한 구역 이름을 쓴다
+      bookshelf: {math_book: shelf_01}
+      desk: {math_book: desk_book, pen: desk_pen, eraser: desk_eraser}
+    # 명령 문장. 띄어쓰기와 문장 부호만 달라도 되고, N은 문항 번호다. 규칙이 모르는 말만 LLM에 묻는다
+    grade_keywords: ["다 풀었어요", "왼쪽 페이지 다 풀었어요", "오른쪽 페이지 다 풀었어요"]   # 쪽이 없으면 음성으로 묻는다
+    hint_keywords: ["N번 힌트 주세요"]
+    solve_keywords: ["N번 풀어 주세요"]
+    cleanup_keywords: ["정리해 주세요"]
     math_keywords: ["수학"]
+    # 물건 가져오기. 물건 이름 + 달라는 말 + 조사로만 된 문장을 인정한다
+    math_book_keywords: ["수학책", "수학 책", "수학 문제집", "문제집", "책"]
+    pen_keywords: ["펜", "팬"]          # "팬"은 받아쓰기 오류 대비
+    eraser_keywords: ["지우개"]
+    fetch_keywords: ["주세요", "주세용", "줘", "줘요", "줄래", "줄래요", "주실래요", "주시겠어요", "가져와"]
+    filler_keywords: ["이랑", "랑", "하고", "그리고", "과", "와", "을", "를", "도", "좀", "만", "하나", "한 개", "갖다", "가져다", "빨리"]
+    # 규칙이 모르는 말을 묻는 LLM. 모델 이름을 비우면 쓰지 않는다
+    llm_model: gpt-4o
+    llm_timeout_seconds: 4.0
     # 모의 풀이 예제. 판서 문자(숫자, x, +, -, =, 공백)만 사용한다.
     example_problem: "2x+3=11"
     example_explanation: "양변에서 3을 빼면 2x=8이다. 양변을 2로 나누면 x=4이다."
@@ -17,6 +33,11 @@
     example_board_lines: ["2x+3=11", "2x=8", "x=4"]
     # 음성 대화. 값을 정한 이유는 README.md의 "설정값을 정한 이유"에 기록한다.
     wake_word: "선생님"
+    call_hint: "선생님 수학책"   # 호출을 기다릴 때 Whisper에 미리 알려 주는 단어
+    listen_hint: "수학책 펜 지우개"   # 부른 뒤 명령을 기다릴 때 알려 주는 단어. 네/아니요를 기다릴 때는 쓰지 않는다
+    phantoms: ["(?:시청해 ?주셔서 )?감사합니다", "고맙습니다", "한글 ?자막.*"]   # 조용할 때 Whisper가 지어내는 말(정규식). 말끝에서 지운다
+    quiet_db: -34.0            # 이보다 작고(dB) 아래 확신보다도 낮으면 말이 아닌 소리로 보고 무시한다
+    quiet_logprob: -0.6        # Whisper의 확신(0에 가까울수록 확실). 작아도 또렷한 말은 남긴다
     whisper_model: large-v3-turbo
     sample_rate: 16000         # Hz. Whisper 입력 규격
     microphone: ""             # 마이크 이름. 비우면 시스템 기본 입력
@@ -34,5 +55,5 @@
     speak_action: ai/speak
     state_period_seconds: 1.0  # 입력 상태를 다시 발행하는 간격(초)
     idle_phases: ["", "IDLE", "SUCCEEDED", "PREVIEWED", "CANCELED", "FAILED"]   # 새 명령을 받을 수 있는 작업 상태
-    yes_words: ["네", "예", "응", "맞아", "맞아요", "맞습니다"]                  # 질문에 대한 긍정. 단어가 정확히 같아야 한다
-    no_words: ["아니", "아니요", "아니오", "아니에요", "아니야", "틀려요", "틀렸어요"]
+    yes_words: ["네", "예", "응", "그래", "그래요", "좋아", "좋아요", "맞아", "맞아요", "맞습니다"]   # 질문에 대한 긍정. 단어가 정확히 같아야 한다
+    no_words: ["아니", "아니요", "아니오", "아니에요", "아니야", "틀려요", "틀렸어요", "아뇨", "아냐", "싫어요", "취소"]

@@ -1,0 +1,266 @@
+// 학생 웹의 시작점과 공부 화면. 요청은 HTTP로 보내고, 진행 상태는 WebSocket으로 받아 그린다.
+// 작업의 성공과 완료는 스스로 판단하지 않고 백엔드가 보낸 내용만 표시한다. 로봇에는 직접 접근하지 않는다.
+import { openGate } from './account.js';
+import { $, api, attempt, make, place, sheetRow, state } from './common.js';
+import { loadProblems } from './practice.js';
+import { renderRecords } from './records.js';
+import { loadReview } from './skills.js';
+
+const ITEM_STATUS = { DONE: '완료', ACTIVE: '진행 중', WAITING: '대기', STOPPED: '완료 안 됨', UNRESOLVED: '확인 필요' };
+// 요청 종류마다 학생에게 보여 줄 단계와, 각 단계에 해당하는 phase.
+const FLOWS = {
+  GRADE: [['물러나기', 'EXECUTING'], ['촬영', 'OBSERVING'], ['채점', 'GRADING'], ['로봇 물러나기', 'RETREATING']],
+  SOLVE: [['문제 확인', 'OBSERVING', 'WAITING_USER'], ['풀이 만들기', 'SOLVING'], ['아크릴판에 쓰기', 'EXECUTING'], ['확인', 'VERIFYING']] };
+
+let socket = null;
+let unsent = null;     // 응답을 받지 못한 요청. 다시 보낼 때 같은 번호를 쓴다.
+let sending = false;
+let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
+let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
+
+/** 로그인이 끝나면 기록을 불러오고 실시간 연결을 시작한다. */
+function enter(account) {
+  state.student = account;
+  $('login').remove();
+  $('app').hidden = false;
+  $('account').textContent = $('account-name').textContent = account.name;
+  $('account-id').textContent = `아이디 ${account.login_id}`;
+  render();
+  connect();
+  loadRecords();
+  attempt(loadReview);
+}
+
+/** 실시간 연결을 만든다. 끊기면 로그인이 유효한 동안 다시 연결한다. */
+function connect() {
+  const current = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  socket = current;
+  current.onmessage = event => {
+    if (socket !== current) return;
+    const before = state.view, view = JSON.parse(event.data);
+    state.view = view;
+    state.online = true;
+    // 새로 접속했을 때 진행 중이거나, 말로 새 작업을 시작하면 공부 화면을 연다.
+    if (view.task_id && !view.finished && before?.task_id !== view.task_id) state.page = 'study';
+    render();
+    if (view.storage === 'SAVED' && before && before.storage !== 'SAVED') refresh();
+  };
+  current.onclose = async () => {
+    if (socket !== current) return;
+    state.online = false;
+    render();
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    if (socket !== current) return;
+    try {
+      if ((await api('me')).student_id !== state.student.student_id) return location.reload();
+    } catch (error) {
+      if (error.status === 401) return location.reload();
+    }
+    connect();
+  };
+}
+
+/** 푼 문제와 풀이 기록을 불러온다. 도중에 학생이 바뀌었으면 받은 내용을 버린다. */
+async function loadRecords() {
+  const owner = state.student;
+  await attempt(async () => {
+    const [solutions, attempts] = await Promise.all([api('history'), api('attempts')]);
+    if (owner === state.student) Object.assign(state, { solutions, attempts });
+  });
+  render();
+}
+
+/** 새 결과가 저장되면 기록과 실력을 다시 불러오고, 단계가 오른 개념을 공부 화면에 알린다. */
+function refresh() {
+  const task = state.view?.task_id;
+  loadRecords();
+  attempt(async () => { grown = { task, names: await loadReview() }; render(); });
+}
+
+/** 작업을 요청한다. 응답을 못 받아 다시 보낼 때는 같은 번호를 써서 두 번 실행되지 않게 한다. */
+async function ask(text) {
+  if (!text.trim() || sending) return;
+  sending = true;
+  render();
+  if (unsent?.text !== text) unsent = { request_id: crypto.randomUUID(), text };
+  await attempt(async () => {
+    try {
+      await api('tasks', unsent);
+      $('text').value = '';
+    } catch (error) {
+      // 504는 접수됐는지 알 수 없는 경우라 다시 누르면 같은 번호로 보낸다.
+      if (error.status && error.status !== 504) unsent = null;
+      throw error;
+    }
+    unsent = null;
+  });
+  sending = false;
+  render();
+}
+
+/** 지금 하는 일을 큰 제목 하나로 정해 [제목, 덧붙일 말]로 반환한다. */
+function headline(view) {
+  if (!view.task_id) {
+    if (view.notice) return ['잠시 기다려 주세요', ''];
+    if (view.desk_busy) return [view.message, '끝나면 바로 시작할 수 있어요.'];
+    return [`${state.student.name}, 한 페이지를 풀어 볼까요?`, '다 풀면 “선생님, 다 풀었어요”라고 말해 주세요.'];
+  }
+  if (view.prompt) return ['', ''];
+  if (view.phase === 'BLOCKED') return [view.message, '로봇이 저절로 다시 움직이지 않아요. 관리자를 불러 주세요.'];
+  if (view.intent === 'GRADE' && view.phase === 'SUCCEEDED') {
+    const right = view.grades.filter(grade => grade.grade_state === 'CORRECT').length;
+    return [`${view.grades.length}문제 중 ${right}문제를 맞혔어요`, right === view.grades.length
+      ? '모두 맞혔어요. 다음 페이지로 가 볼까요?' : '다시 풀어 보고, 막히면 힌트를 부탁하세요.'];
+  }
+  if (view.intent === 'PREPARE' && view.phase === 'SUCCEEDED') return ['준비가 끝났어요', '책을 펴고 한 페이지를 풀어 보세요.'];
+  return [view.message, ''];
+}
+
+/** 답안지에 보여 줄 제목과 문항을 고른다. 채점한 결과가 없으면 지난번에 푼 페이지를 쓴다. */
+function sheetContent(view) {
+  if (['GRADE', 'HINT'].includes(view.intent) && view.finished && view.grades.length) {
+    return [view.page ? `${view.page}쪽` : '채점 결과', view.grades.map(grade => ({ ...grade, number: grade.problem_number, text: grade.problem_text }))];
+  }
+  const last = state.attempts.find(item => !item.question);
+  if (view.intent === 'CLEANUP' && view.finished) {
+    // 같은 문제를 여러 번 풀었으면 마지막 결과만 보여 준다.
+    const today = new Map(state.attempts.filter(item => item.session_id === view.session_id).reverse().map(item => [item.problem_id, item]));
+    const order = (a, b) => a.localeCompare(b, 'ko', { numeric: true });
+    return ['오늘 푼 문제', [...today.values()].sort((a, b) => order(a.page ?? '', b.page ?? '') || order(a.number ?? '', b.number ?? ''))];
+  }
+  if (view.task_id || view.desk_busy || !last) return ['', []];
+  return [`지난번에 푼 ${last.page ? `${last.page}쪽` : '문제'}`, state.attempts.filter(item => item.submitted_at === last.submitted_at)];
+}
+
+/** 현재 작업의 질문, 채점 결과, 해설, 물건 상태를 공부 화면에 표시한다. */
+function renderStage(view) {
+  const running = !!view.task_id && !view.finished, solving = view.intent === 'SOLVE';
+  const [title, note] = headline(view);
+  $('stage').className = [running ? 'running' : '', ['FAILED', 'BLOCKED'].includes(view.phase) ? 'trouble' : ''].join(' ');
+  $('request').textContent = view.request_text ? `“${view.request_text}”` : '';
+  $('message').textContent = title;
+  $('message-note').textContent = note;
+  $('grown').hidden = running || !grown.names.length || grown.task !== view.task_id;
+  $('grown').textContent = grown.names.join(',  ');
+
+  const flow = running ? FLOWS[view.intent] ?? [] : [];
+  // 풀이가 나오기 전의 로봇 동작은 판서가 아니라 촬영 자세로 가는 것이다.
+  const phase = solving && view.phase === 'EXECUTING' && !view.check_state ? 'OBSERVING' : view.retreating ? 'RETREATING' : view.phase;
+  const now = flow.findIndex(step => step.includes(phase));
+  $('flow').hidden = !flow.length || now < 0;
+  $('flow').replaceChildren(...flow.map(([name], index) => {
+    const step = make('li', name, index < now ? 'done' : index === now ? 'now' : '');
+    if (index === now) step.setAttribute('aria-current', 'step');
+    return step;
+  }));
+
+  $('prompt').hidden = !view.prompt;
+  if (view.prompt && $('prompt').dataset.id !== view.prompt.prompt_id) {
+    const { prompt_id, question, choices } = view.prompt, task = view.task_id;
+    $('prompt').dataset.id = prompt_id;
+    $('question').textContent = question;
+    $('choices').replaceChildren(...choices.map(choice => {
+      const button = make('button', choice.label, choice.choice_id.toLowerCase() === 'confirm' ? 'primary' : '');
+      button.onclick = () => attempt(() => api(`tasks/${task}/answer`, { prompt_id, choice_id: choice.choice_id }));
+      return button;
+    }));
+  }
+  $('choices').querySelectorAll('button').forEach(button => { button.disabled = !state.online; });
+
+  $('items').hidden = !view.items?.length;
+  $('items').replaceChildren(...(view.items ?? []).map(item => {
+    const row = make('li', item.name, item.status);
+    row.append(make('span', ITEM_STATUS[item.status]));
+    return row;
+  }));
+
+  const [sheetTitle, rows] = sheetContent(view);
+  $('grades').hidden = !rows.length;
+  // 아직 보여 줄 결과가 없는 학생에게는 말하는 방법을 넓은 자리에 크게 보여 준다.
+  const empty = !rows.length && !view.task_id && !view.desk_busy;
+  if (empty !== $('stage').contains($('guide'))) (empty ? $('stage').append($('guide')) : $('ask-form').after($('guide')));
+  $('grades-title').textContent = sheetTitle;
+  const content = JSON.stringify(rows);
+  if (drawnSheet !== content) {
+    $('sheet').classList.toggle('fresh', view.intent === 'GRADE');
+    $('sheet').replaceChildren(...rows.map(sheetRow));
+    drawnSheet = content;
+  }
+
+  $('solution').hidden = !solving || !view.problem_text || !!view.prompt || view.phase === 'CANCELED';
+  if (!$('solution').hidden) renderSolution(view);
+
+  $('stop').hidden = !view.can_cancel;
+  $('cancel').disabled = !state.online;
+  $('stop-note').textContent = view.mode === 'MOCK' ? '모의 실행이라 로봇은 움직이지 않아요.' : '';
+  // 눈에 띄는 버튼은 한 화면에 하나만 둔다. 공부를 마친 뒤에는 실력 보기가 다음 할 일이다.
+  const done = view.intent === 'CLEANUP' && view.finished && rows.length > 0;
+  document.querySelector('.grade-button').classList.toggle('primary', !done);
+  $('summary').hidden = view.intent !== 'CLEANUP' || !view.finished || !rows.length;
+}
+
+/** 읽은 문제와 검산을 통과한 단계별 해설을 표시한다. */
+function renderSolution(view) {
+  $('number').textContent = place({ page: view.page, number: view.problem_number });
+  $('problem').textContent = view.problem_text;
+  const lines = view.explanation ? view.explanation.split('\n')
+    : [view.check_state === 'FAILED' ? '풀이가 맞는지 확인하지 못해 보여 드리지 않아요.' : '풀이를 만들고 맞는지 확인하고 있어요.'];
+  $('steps').replaceChildren(...lines.map(line => {
+    // 해설이 판서용 식으로 끝나면 식을 따로 강조한다.
+    const formula = view.board_lines.find(text => line.endsWith(text) && line !== text);
+    const row = make('li');
+    row.append(make('span', formula ? line.slice(0, -formula.length).trim() : line));
+    if (formula) row.append(make('b', formula, 'math'));
+    return row;
+  }));
+  $('answer').textContent = view.answer ? `정답  ${view.answer}` : '';
+}
+
+/** 기억하고 있는 상태로 현재 화면을 다시 그린다. */
+function render() {
+  const { view, online, page } = state, busy = view?.desk_busy ?? false;
+  for (const name of ['study', 'review', 'records', 'practice']) $(name).hidden = page !== name;
+  document.querySelectorAll('nav button').forEach(button => (button.dataset.page === page
+    ? button.setAttribute('aria-current', 'page') : button.removeAttribute('aria-current')));
+  $('offline').hidden = online || !view;
+  $('notice').hidden = !online || !view?.notice;
+  $('notice').textContent = view?.notice ?? '';
+  $('unsaved').hidden = view?.storage !== 'UNSAVED';
+  $('desk').textContent = !online ? '상태 확인 중' : (view.mode === 'MOCK' ? '모의 실행 · ' : '') + (view.notice ? '장비 확인 중' : busy ? '학습대 사용 중' : '학습대 비어 있음');
+  $('desk').className = 'desk' + (!online ? ' off' : busy ? ' busy' : '');
+  $('tools').hidden = view?.mode !== 'MOCK';
+  $('scenario-row').hidden = !view?.scenarios;
+  document.querySelectorAll('[data-ask], #ask-form button, #voice button').forEach(button => { button.disabled = !online || busy || sending; });
+  $('ask').hidden = !view || busy;
+  if (view) renderStage(view);
+  if (page === 'records') renderRecords();
+}
+
+document.querySelectorAll('[data-page]').forEach(button => {
+  button.onclick = () => {
+    state.page = button.dataset.page;
+    render();
+    scrollTo(0, 0);
+    if (state.page === 'practice') attempt(loadProblems);
+  };
+});
+document.querySelectorAll('[data-ask]').forEach(button => { button.onclick = () => ask(button.dataset.ask); });
+document.addEventListener('graded', refresh);
+$('ask-form').onsubmit = event => { event.preventDefault(); ask($('text').value); };
+$('voice').onsubmit = event => {
+  event.preventDefault();
+  attempt(async () => { await api('mock/voice', { text: $('voice-text').value }); $('voice-text').value = ''; });
+};
+$('cancel').onclick = () => attempt(() => api(`tasks/${state.view.task_id}/cancel`, {}));
+$('scenario').onchange = event => attempt(() => api('mock/scenario', { name: event.target.value }));
+$('zoom').onclick = () => { $('big').querySelector('p').textContent = state.view.problem_text; $('big').showModal(); };
+$('account').onclick = () => $('account-box').showModal();
+// 새로고침해 화면과 입력란에 남은 이전 학생의 내용을 모두 없앤다.
+$('logout').onclick = () => attempt(async () => {
+  await api('logout', {});
+  document.querySelectorAll('input:not([type=checkbox])').forEach(input => { input.value = ''; });
+  location.reload();
+});
+
+// 새로고침했을 때 이미 로그인했으면 바로 복원한다.
+api('me').then(enter, () => openGate(enter));

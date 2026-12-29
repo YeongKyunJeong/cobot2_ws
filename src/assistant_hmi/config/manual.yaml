@@ -1,0 +1,8 @@
+# 관리자 앱의 수동 조작 설정. 화면은 아래 속도 이름만 고를 수 있고 숫자를 직접 보내지 못한다.
+speeds:                          # joint·rotation은 도/초, linear는 mm/초
+  SLOW: {joint: 2, rotation: 2, linear: 10}
+  NORMAL: {joint: 5, rotation: 5, linear: 30}   # 로봇 담당의 실기 시험 속도(관절 5도/초)와 같다.
+hold_timeout_seconds: 0.4        # 누르고 있다는 신호가 이만큼 끊기면 멈춘다.
+# 모의 로봇의 홈 자세와 바닥. 실제 홈은 로봇 담당의 assistant_robot/config/m0609_home.yaml이 기준이다.
+home_joints_deg: [0, 0, 90, 0, 90, 0]
+floor_z_mm: 50                   # 끝점이 이 높이면 손끝이 책상에 거의 닿는다. 모의 로봇은 여기서 멈춘다.

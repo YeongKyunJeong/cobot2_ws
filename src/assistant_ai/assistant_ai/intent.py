@@ -1,21 +1,106 @@
-"""요청 문장에서 의도·과목·문항 번호를 뽑는다. ROS와 외부 API를 사용하지 않는다."""
+"""요청 문장에서 의도·과목·문항 번호·물건을 뽑는다. ROS와 외부 API를 사용하지 않는다."""
 import re
 
-INTENTS = ('PREPARE', 'GRADE', 'HINT', 'SOLVE', 'CLEANUP')
+INTENTS = ('GRADE', 'HINT', 'SOLVE', 'CLEANUP')  # 정해진 문장으로만 받는 명령
+ITEMS = ('math_book', 'pen', 'eraser')  # 학생에게 가져다줄 수 있는 물건
+KEYWORDS = (*INTENTS, 'math', *ITEMS, 'fetch', 'filler')  # 설정에서 읽는 단어 목록
+
+
+def either(words):
+    """단어 목록 중 하나와 맞는 정규식을 반환한다. 겹치면 긴 단어를 먼저 맞춘다."""
+    return '|'.join(re.escape(word) for word in sorted(words, key=len, reverse=True))
+
+
+def match_sentence(text, sentences):
+    """문장이 목록의 문장과 같으면 (True, 문항 번호)를, 다르면 (False, '')를 반환한다.
+
+    띄어쓰기와 문장 부호는 무시한다. 목록의 N은 문항 번호 숫자 자리다.
+    """
+    def squeeze(sentence):
+        """받아쓸 때마다 달라지는 띄어쓰기와 문장 부호를 뺀다."""
+        return re.sub(r'[\s,.!?~]', '', sentence)
+
+    for sentence in sentences:
+        if found := re.fullmatch(squeeze(sentence).replace('N', r'(\d+)'), squeeze(text)):
+            return True, ''.join(found.groups())
+    return False, ''
+
+
+def ask_number(text, keywords):
+    """문항 번호만 빠진 힌트·풀이 문장이면 ('number', 번호 자리가 N인 명령 문장)을, 아니면 None을 반환한다.
+
+    'number'는 번호를 묻는 안내 음성의 이름이다.
+    """
+    for sentence in (*keywords['HINT'], *keywords['SOLVE']):
+        if match_sentence(text, [sentence.replace('N번', '')])[0]:
+            return 'number', sentence
+    return None
+
+
+def find_number(text):
+    """번호를 물은 뒤의 대답에서 (문항 번호, 숫자로 적혔는지)를 반환한다. 하나로 정해지지 않으면 ('', False)다.
+
+    "한 번", "십이 번"처럼 글자로 적힌 번호는 잘못 받아쓴 것일 수 있어 구분한다.
+    """
+    digits = re.findall(r'\d+', text)
+    if digits:
+        return (digits[0], True) if len(digits) == 1 else ('', False)
+    native = ('한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열')
+    if found := re.match(rf'\s*({"|".join(native)})\s*번', text):
+        return str(native.index(found.group(1)) + 1), False
+    ones = '영일이삼사오육칠팔구'
+    if found := re.match(rf'\s*(?:([{ones[2:]}]?)(십))?([{ones[1:]}]?)\s*번', text):
+        tens, ten, one = found.groups()
+        value = (ones.index(tens or '일') * 10 if ten else 0) + (ones.index(one) if one else 0)
+        return (str(value), False) if value else ('', False)
+    return '', False
+
+
+def ask_page(text, keywords):
+    """채점 문장에 어느 쪽 페이지인지 없으면 ('page', 쪽 자리가 PAGE인 명령 문장)을, 아니면 None을 반환한다.
+
+    'page'는 왼쪽인지 오른쪽인지 묻는 안내 음성의 이름이다.
+    """
+    if match_sentence(text, keywords['GRADE'])[0] and not find_page(text):
+        return 'page', f'PAGE 페이지 {text}'
+    return None
+
+
+def find_page(text):
+    """문장에서 '왼쪽'이나 '오른쪽'을 반환한다. 둘 다 있거나 "왼쪽 말고"처럼 부정하면 빈 문자열이다."""
+    sides = [side for side in ('왼쪽', '오른쪽') if side in text.replace(' ', '')]
+    return sides[0] if len(sides) == 1 and not re.search('말고|아니|아냐|아뇨', text) else ''
+
+
+def find_items(text, keywords):
+    """물건을 달라는 문장이면 말한 순서대로 물건 이름 목록을, 아니면 빈 목록을 반환한다.
+
+    로봇이 움직이는 명령이라 물건 이름, 달라는 말, 조사 외에 다른 말이 섞이면 인정하지 않는다.
+    "랑 펜 주세요"처럼 조사로 시작하면 앞 물건이 잘린 것이므로 인정하지 않는다.
+    """
+    if re.match(r'\s*(이랑|랑|하고|과|와)\s', text):
+        return []
+    names = {word: item for item in ITEMS for word in keywords[item]}
+    found = re.findall(either(names), text)
+    rest, asked = re.subn(either(keywords['fetch']), ' ', re.sub(either(names), ' ', text))
+    rest = re.sub(either(keywords['filler']) + r'|[\s,.!?~]', '', rest)
+    return list(dict.fromkeys(names[word] for word in found)) if asked and not rest else []
 
 
 def interpret(text, keywords):
-    """해석 액션에서 호출한다. (의도, 과목, 문항 번호)를 반환한다.
+    """해석 액션에서 호출한다. (의도, 과목, 문항 번호, 물건 목록)을 반환한다.
 
-    keywords는 INTENTS와 math를 키로 하는 단어 목록이다.
-    의도가 없거나 둘 이상이면 UNKNOWN이다. 과목과 번호가 없으면 빈 문자열이다.
+    keywords는 KEYWORDS를 키로 하는 단어 목록이다.
+    아는 명령이 아니면 UNKNOWN이다. 과목과 번호가 없으면 빈 문자열이다.
+    물건 목록은 의도가 FETCH(말한 물건만 가져오기)일 때만 채운다.
     """
-    matched = [intent for intent in INTENTS
-               if any(word in text for word in keywords[intent])]
-    intent = matched[0] if len(matched) == 1 else 'UNKNOWN'
     subject = 'math' if any(word in text for word in keywords['math']) else ''
-    number = re.search(r'(\d+)\s*번', text)
-    return intent, subject, number.group(1) if number else ''
+    for intent in INTENTS:
+        matched, number = match_sentence(text, keywords[intent])
+        if matched:
+            return intent, subject, number, []
+    items = find_items(text, keywords)
+    return 'FETCH' if items else 'UNKNOWN', subject, '', items
 
 
 def choose(text, choices, yes_words, no_words):

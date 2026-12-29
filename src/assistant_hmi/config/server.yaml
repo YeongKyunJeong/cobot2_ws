@@ -1,0 +1,5 @@
+# 학습 서비스(백엔드) 설정.
+host: 127.0.0.1
+port: 8000
+allowed_hosts: [127.0.0.1, localhost]
+save_retry_seconds: 2            # DB 저장에 실패했을 때 다시 시도하는 간격(초)

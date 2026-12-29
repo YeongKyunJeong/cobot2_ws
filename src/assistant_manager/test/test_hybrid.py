@@ -3,44 +3,20 @@
 시험용 액션 서버로 지연·거절·종료를 재현한다. 마이크, GPU, 로봇, API를 사용하지 않는다.
 """
 from collections import defaultdict
-from pathlib import Path
 
 import pytest
 import rclpy
-import yaml
 from action_msgs.msg import GoalStatusArray
 from assistant_interfaces.action import InterpretRequest, SolveProblem, Speak
-from assistant_interfaces.srv import AnswerPrompt, CancelTask
+from assistant_interfaces.srv import CancelTask
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
-from rclpy.parameter import Parameter
 from rclpy.task import Future
-from support import LATCHED, Client, launched, launched_manager, submit
-
-from assistant_manager.manager_node import TaskManager
+from support import (LATCHED, Client, launched, launched_manager, make_manager, reply, settle,
+                     submit)
 
 KINDS = {'interpret': InterpretRequest, 'solve': SolveProblem, 'speak': Speak}
 SOLUTION = {'code': 'OK', 'answer': 'x=42', 'explanation': '시험 풀이', 'check_state': 'PASSED',
             'board_lines': ['x=40+2', 'x=42']}
-
-
-def make_manager(context, **changes):
-    """manager.yaml을 읽어 짧은 대기 시간으로 바꾼 작업 관리자를 만든다. changes는 바꿀 설정이다."""
-    path = Path(__file__).resolve().parents[1] / 'config/manager.yaml'
-    values = {}
-
-    def flatten(prefix, table):
-        """중첩된 설정을 '이름.항목' 형태로 편다."""
-        for key, value in table.items():
-            if isinstance(value, dict):
-                flatten(prefix + key + '.', value)
-            else:
-                values[prefix + key] = value
-    flatten('', yaml.safe_load(path.read_text())['/**']['ros__parameters'])
-    values.update({'use_mock': False, 'use_hybrid': True, 'use_speak': False,
-                   'state_period_seconds': 0.05, 'mock.step_seconds': 0.02,
-                   'server_wait_seconds': 0.5, 'server_lost_seconds': 0.4, **changes})
-    return TaskManager(namespace='assistant', context=context, parameter_overrides=[
-        Parameter(key, value=value) for key, value in values.items()])
 
 
 class FakeAi:
@@ -128,23 +104,11 @@ def start(context):
         manager.destroy_node()
 
 
-def reply(client, state, choice):
-    """state의 질문에 답하고 응답 코드를 반환한다."""
-    return client.call(AnswerPrompt, task_id=state.task_id, prompt_id=state.prompt_id,
-                       choice_id=choice).code
-
-
 def confirmed(client, request_id='r1'):
     """요청을 내고 확인 질문에 동의해 풀이를 시작시킨 뒤 작업 ID를 반환한다."""
     task = submit(client, request_id).task_id
     assert reply(client, client.reach(task, 'WAITING_USER'), 'confirm') == 'OK'
     return task
-
-
-def settle(client, ticks=6):
-    """늦은 결과가 반영될 시간을 주려고 상태가 ticks번 더 발행될 때까지 기다린다."""
-    count = len(client.states)
-    client.until(lambda: len(client.states) >= count + ticks)
 
 
 def test_real_ai_node(context):
@@ -168,7 +132,7 @@ def check_real_ai(client):
                 bytes(item.goal_info.goal_id.uuid) for item in message.status_list), LATCHED)
     count('interpret')
     count('solve')
-    task = submit(client, 'r1').task_id
+    task = submit(client, 'r1', '3번 풀어 주세요').task_id
     asked = client.reach(task, 'WAITING_USER')
     assert asked.question == '3번, 2x 더하기 3은 11, 맞나요?'
     client.until(lambda: calls['interpret'])
@@ -182,7 +146,7 @@ def check_real_ai(client):
     assert 'SVG는 생성되지 않았습니다' in done.detail
 
     # 고정 예제가 아닌 4번은 미구현이고, 연결하지 않은 의도도 성공이 아니다.
-    task = submit(client, 'r2', '4번 문제 풀이를 써 줘').task_id
+    task = submit(client, 'r2', '4번 풀어 주세요').task_id
     assert reply(client, client.reach(task, 'WAITING_USER'), 'confirm') == 'OK'
     failed = client.reach(task, 'FAILED')
     assert (failed.code, failed.stage, failed.answer) == ('NOT_IMPLEMENTED', 'SOLVE', '')

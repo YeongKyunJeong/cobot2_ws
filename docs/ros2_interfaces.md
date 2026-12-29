@@ -1,8 +1,10 @@
 # ROS 2 메시지·서비스·액션 정의 초안
 
-[통신 구조와 토픽명](ros2_communication.md) · v0.6 · 2026-12-28
+[통신 구조와 토픽명](ros2_communication.md) · v0.9 · 2026-12-29
 
-공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 4개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. v0.6은 학생 전환을 위한 표준 메시지 사용 방식을 추가하며 기존 21개 타입은 그대로 유지한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
+v0.9는 `InterpretRequest` 결과에 `class_ids` 배열을 추가하고 `FETCH` 의도를 반영했다. **액션 형식이 바뀌었으므로 이 액션을 쓰는 모든 환경에서 공통 패키지와 의존 패키지를 함께 다시 빌드한다.** 이송 XYZ, 취소·실패 판정, QoS와 [Cyclone DDS 팀 통합 기준](cyclonedds.md)은 v0.8과 같다. 아래 규칙에는 04단계 구현 예정 사항이 포함된다.
+
+공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 4개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
 ## 1. 공통 규칙
 
@@ -68,6 +70,8 @@ string code
 string detail
 ```
 
+시연은 종류별 한 개를 대상으로 한다. `current_object_id`·`completed_ids`·`unresolved_ids`에는 `math_book`·`mechanical_pencil`·`eraser` 등 품목 종류 키를 넣는다. 검증한 대상만 완료로 표시하고 제외된 품목은 미확인으로 세지 않는다. 세션·관측·로봇 목표·피드백·`held_object_id`는 개별 ID(예시 `book_7`)를 사용한다. 같은 종류를 여러 개 이송하려면 표시 규칙을 다시 정한다. 후퇴는 `operation=RETREAT`, `phase=EXECUTING`, `stage=RETREATING`으로 구분한다.
+
 `grades`는 채점·힌트 작업에서만 채우고 정답은 넣지 않는다. HINT 요청 전에는 각 결과의 `hint`를 비워서 발행한다. `request_text`는 호출어 “선생님”을 뺀 요청 문장(예: “다 풀었어요”), `page`는 Scene에서 읽은 쪽수, `problem_number`는 HINT·SOLVE의 대상 문항이다. `check_state`는 SOLVE에서만 채우고, `answer`는 SOLVE의 `check_state=PASSED`일 때만 채운다. `phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
 
 판서 경로만 확인한 작업은 `phase=PREVIEWED`, `code=PREVIEW_ONLY`로 종료하는 안을 제안한다. 결과를 표시할 때까지 해당 작업과 단계 ID를 유지한다. `RobotState.state=WRITING`은 실제 판서 중일 때만 쓴다.
@@ -91,6 +95,8 @@ string detail
 ```
 
 `safety_state`는 NORMAL / PROTECTIVE_STOP / EMERGENCY_STOP / UNKNOWN, `gripper_state`는 OPEN / MOVING / CLOSED / HOLDING / UNKNOWN / ERROR를 제안한다. 닫힘과 파지 확인은 구분한다. `can_execute`는 새 목표 수락 가능 여부이고 `motion_inhibited`는 제어부가 재시작을 차단한 상태다. 둘 다 현장 안전 확인을 대신하지 않는다. 보호 상태를 확인할 수 없으면 새 동작을 허용하지 않는다.
+
+책을 닫았다는 답변 후에는 답변 이후 발행된 상태에서 차단 해제와 동작 가능 여부를 다시 확인한다. `RobotState`는 상태 보고용이다. 현재 공통 서비스에는 재시작 차단이나 해제를 지시하는 기능이 없다.
 
 ### msg/AiState.msg
 
@@ -144,7 +150,9 @@ bool grasp_valid
 geometry_msgs/Pose grasp_pose
 ```
 
-`grasp_pose`는 Scene의 좌표계와 촬영 시각을 따른다. `grasp_valid=false`면 위치와 회전을 무시한다. 파지 기준점의 축과 도구 오프셋을 합의하기 전에는 유효로 보내지 않는다. `confidence`는 0~1 범위의 인식 점수이며 파지 가능 여부와 별개다.
+교재·필기구 `TRANSFER`에서 `grasp_valid=true`는 품목별로 합의한 **파지 기준점 XYZ 한 점**이 유효함을 뜻한다. AI는 `Scene.header`의 촬영 시각과 카메라 광학 프레임을 기준으로 `grasp_pose.position`을 m 단위로 채운다. 깊이가 없거나 기준점을 정할 수 없으면 `false`로 보내고 수신자는 좌표를 폐기한다. `confidence`는 0~1의 인식 점수이며 동작 허가를 뜻하지 않는다.
+
+`grasp_pose.orientation`은 관례상 `(x,y,z,w)=(0,0,0,1)`로 채운다. 이송에서는 수신한 회전을 사용하거나 그 값으로 후보를 거절하지 않는다. AI가 최종 도구 자세·오프셋, 윤곽·네 꼭짓점·면 방향·점군을 보낼 필요는 없다. 이 규칙은 마카 판서 계약을 변경하지 않는다.
 
 ### msg/ProblemCandidate.msg
 
@@ -282,6 +290,8 @@ string detail
 
 작업 ID가 다르면 현재 작업에 영향을 주지 않는다. 취소 처리 중 같은 작업에 들어온 요청은 기존 처리 상태를 반환하며 중복 동작을 만들지 않는다.
 
+`CancelTask`는 일반 취소만 요청한다. 긴급 정지 구분 필드가 없고 응답은 정지 완료를 보증하지 않는다. [통신 설계 4절](ros2_communication.md)의 종료 조건을 적용한다.
+
 ## 4. 하위 액션
 
 각 블록은 목표, 결과, 피드백 순이다. 작업 관리자는 해당 목표의 UUID와 작업·단계 ID로 늦은 응답을 걸러낸다.
@@ -296,6 +306,7 @@ string text
 string intent
 string subject
 string problem_number
+string[] class_ids
 assistant_interfaces/Choice[] choices
 string code
 string detail
@@ -303,7 +314,9 @@ string detail
 string stage
 ```
 
-`intent`는 PREPARE / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+`intent`는 PREPARE / FETCH / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+
+`class_ids`는 FETCH에서 가져올 물품의 종류 ID를 말한 순서대로 담는다. “펜과 지우개 주세요”는 `["pen", "eraser"]`다. 다른 의도는 빈 배열을 보내며 작업 관리자도 FETCH에서만 읽는다. 목록이 비었거나 공백·미등록 ID가 섞이면 동작 전에 전체를 `INVALID_ITEMS`로 거절한다. `detail`은 설명과 오류 사유에만 쓰고 품목을 넣지 않는다.
 
 ### action/Observe.action
 
@@ -405,7 +418,7 @@ string object_id
 | operation | 필수 정보 | 로봇 담당의 완료 판정 |
 | --- | --- | --- |
 | VIEW | 관측할 `zone_id` | 관측 자세 도달과 정지 확인 |
-| TRANSFER | 출발 구역, 목적지, 관측 ID, 물체 ID·종류, 시각과 프레임이 있는 파지 자세 | 파지·이송·내려놓기와 이탈 확인. 작업 관리자가 영상으로 배치를 별도 검증 |
+| TRANSFER | 출발 구역, 목적지, 관측 ID, 개별 ID·종류, 촬영 시각과 광학 프레임을 보존한 기준점 XYZ | 내려놓기·이탈·정지·미보유 확인 후 관리자가 영상으로 배치를 별도 검증 |
 | WRITE · 미리보기 전용 서버 | `task_id`, `step_id`, `operation=WRITE`, 비어 있지 않은 `board_lines` | 경로만 생성하고 `code=PREVIEW_ONLY`를 반환한다. 파지 자세를 읽거나 장비를 호출하지 않는다. |
 | WRITE · 향후 실기 | 마카 거치 구역, 판서 목적지, 마카 관측 ID·물체 ID·종류·파지 자세, 판서 줄 | 전체 판서와 마카 반납, 이탈 확인. 중단 시 보유 상태 보고 |
 | RETREAT | 사전에 정의한 대기 구역 ID | 후퇴와 정지 확인 |
@@ -433,7 +446,11 @@ detail: "SVG 경로 생성 완료 · 실기 미실행"
 
 시험과 실기 서버는 동시에 같은 액션 이름으로 실행하지 않는다. 배포 시 서버의 동작 모드를 명시적으로 맞춘다. 모드를 확인할 수 없으면 목표를 보내지 않는다. 누락된 파지 정보만으로 미리보기 모드를 추론하지 않는다. 미리보기의 미관측 장비 필드는 실제 정지·파지 상태의 근거로 쓰지 않는다.
 
-실기에서 작업 관리자는 `grasp_valid`인 후보만 선택해 Scene의 Header와 Pose를 하나의 PoseStamped로 묶는다. 로봇 제어부는 목표를 받았을 때 시각·좌표계·자세·대상·목적지와 실행 조건을 독립적으로 검사한다. 알 수 없는 동작이나 필수값 누락은 거절한다. 좌표가 필요 없는 VIEW·RETREAT에서 기본값 자세를 목표로 해석하지 않는다.
+`TRANSFER`에서 작업 관리자는 대상·구역·관측 ID와 `grasp_valid=true`, 촬영 시각(`header.stamp ≥ not_before`), 프레임, 유한한 XYZ와 양의 광학축 깊이 Z를 확인한다. `Scene.header`를 목표의 `grasp_pose.header`에, 후보의 `grasp_pose.position`을 `grasp_pose.pose.position`에 그대로 넣고 회전은 단위 회전으로 채운다. 로봇은 촬영 시각의 TF로 점을 변환하고 품목별 자세와 도구 보정을 적용한다. 대상·목적지·동작 조건을 독립적으로 검사하고 변환 불가, 미지원 동작, 필수값 누락은 거절한다. VIEW·RETREAT는 기본 자세를 사용하지 않는다.
+
+**교재·필기구 이송 종료** — 잡기 전 취소는 목표 종료·정지·미보유를 확인한 뒤 `CANCELED`로 처리한다. 물체를 들었다면 일반 취소·일반 실패 시 검증된 조건에서만 같은 목표 안에서 내려놓고 이탈한다. 목표 종료, 내려놓기·이탈 확인, `motion_stopped=true`, 빈 `held_object_id`, `gripper_state=OPEN`이 모두 확인되어야 각각 `CANCELED`·`FAILED`로 끝낸다. 정상 이송도 같은 물리적 완료 조건이 필요하다. 결과 필드만으로 배치 확인을 대체하지 않는다.
+
+비상·보호 정지, 로봇 단절, 파지 불명, 안전하게 놓을 수 없거나 이탈을 확인하지 못한 경우에는 `BLOCKED`가 우선이며 자동 이동·개방을 금한다. 상태 판정은 작업 관리자가 수행한다. 로봇 서버의 결과 보고 방식과 안전 절차는 실기 전에 합의한다.
 
 ## 5. 화면 없이 맞춰 볼 예시
 
@@ -483,6 +500,15 @@ choice_id: confirm
 | 코드 예시 | 작업 관리자 동작 |
 | --- | --- |
 | BUSY · ID_CONFLICT · STALE_PROMPT · INVALID_CHOICE | 기존 작업을 유지하고 거절 사유를 입력기에 반환 |
+| INVALID_REQUEST | `request_id` 또는 요청문이 비어 있어 거절 |
+| ALREADY_FINISHED | 이미 종료된 작업의 취소 요청 |
+| MODE_MISMATCH | 미리보기에서 PREVIEW_ONLY 이외의 성공 결과를 받아 BLOCKED |
+| NOT_IMPLEMENTED | 아직 구현하거나 연결하지 않은 기능 |
+| SERVER_UNAVAILABLE | 발송 전 대기 중 서버 미발견 |
+| SERVER_LOST | 처리 중 AI·비전 서버 소실 또는 재시작 |
+| GOAL_REJECTED | 서버가 목표를 명시적으로 거절 |
+| ACTION_FAILED | 사유 코드 없는 비정상 종료 또는 통신 예외. 발송 후 로봇 상태 불명은 BLOCKED 우선 |
+| ROBOT_LOST | 04단계 신설 예정. 로봇 목표 발송 후 서버 소실로 결과 불명. 취소 중에도 BLOCKED |
 | NOT_FOUND · INVALID_DEPTH · STALE_OBSERVATION · TF_UNAVAILABLE | 목표 좌표 폐기, 재관측 또는 사용자 확인 |
 | PAGE_UNREADABLE | 한 번 다시 촬영하고, 또 실패하면 책을 바로 놓아 달라고 음성으로 안내 |
 | API_ERROR · CHECK_FAILED · UNSUPPORTED_GLYPH · BOARD_OCCUPIED | 판서 보류, 사유 표시 |

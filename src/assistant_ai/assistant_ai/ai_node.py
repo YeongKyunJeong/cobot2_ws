@@ -6,11 +6,10 @@ from rclpy.action import ActionServer
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
-from .intent import INTENTS, interpret
+from .intent import KEYWORDS, interpret
 from .solver import solve
 
-CHOICES = {'PREPARE': '학습 준비', 'GRADE': '채점', 'HINT': '힌트',
-           'SOLVE': '문제 풀이', 'CLEANUP': '정리'}
+CHOICES = {'GRADE': '채점', 'HINT': '힌트', 'SOLVE': '문제 풀이', 'CLEANUP': '정리'}
 
 
 class AiNode(Node):
@@ -20,7 +19,7 @@ class AiNode(Node):
         """YAML 파라미터를 읽고 두 액션 서버를 연다. 누락된 값이 있으면 예외가 난다."""
         super().__init__('ai_worker')
         self.keywords = {key: self.param(key.lower() + '_keywords', Parameter.Type.STRING_ARRAY)
-                         for key in (*INTENTS, 'math')}
+                         for key in KEYWORDS}
         self.example = {key: self.param('example_' + key, Parameter.Type.STRING)
                         for key in ('problem', 'explanation', 'answer')}
         self.example['board_lines'] = self.param(
@@ -41,7 +40,7 @@ class AiNode(Node):
     def on_interpret(self, goal):
         """해석 목표 콜백. 의도를 분류하고 모호하면 선택지를 담아 반환한다."""
         result = InterpretRequest.Result()
-        result.intent, result.subject, result.problem_number = interpret(
+        result.intent, result.subject, result.problem_number, result.class_ids = interpret(
             goal.request.text, self.keywords)
         result.code = 'OK'
         if result.intent == 'UNKNOWN':

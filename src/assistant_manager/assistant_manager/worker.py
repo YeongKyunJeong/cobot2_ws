@@ -1,7 +1,8 @@
-"""하위 단계(해석·관측·풀이·판서)를 맡는 실행기와 결과 형식을 정의한다.
+"""하위 단계(해석·관측·풀이·판서·물품)를 맡는 실행기와 결과 형식을 정의한다.
 
 작업 규칙(task_logic)은 실행기의 describe·start·cancel만 호출하고 결과를 finish(step_id, Outcome)로
-받는다. 이 파일은 모의 실행기를 담으며 장비나 API를 쓰지 않는다. 실제 액션은 action_worker에 있다.
+받는다. 이 파일은 모의 실행기를 담으며 장비나 API를 쓰지 않는다. 실제 액션은
+action_worker와 robot_worker에 있다.
 """
 import uuid
 from dataclasses import dataclass, field
@@ -9,10 +10,12 @@ from dataclasses import dataclass, field
 from assistant_interfaces.msg import ProblemCandidate
 
 MOCK_LABEL = '모의 실행'
-# 모의 설정 항목과 자료형. number는 요청에서만 생략할 수 있다.
+# 모의 설정 항목과 자료형. 요청의 number·subject·class_ids·detail은 생략할 수 있다.
 PROBLEM_FIELDS = {'number': str, 'text': str, 'explanation': str, 'answer': str,
                   'board_lines': list, 'check_state': str}
-REQUEST_FIELDS = {'text': str, 'intent': str, 'number': str}
+REQUEST_FIELDS = {'text': str, 'intent': str, 'number': str, 'subject': str, 'class_ids': list,
+                  'detail': str}
+OPTIONAL_FIELDS = ('number', 'subject', 'class_ids', 'detail')
 CHECK_STATES = ('PASSED', 'FAILED', 'UNKNOWN')
 
 
@@ -31,8 +34,9 @@ def check_mock(step_seconds, page, problems, requests):
         errors.append('step_seconds: 0 이상의 숫자(초)가 필요합니다.')
     if not isinstance(page, str):
         errors.append('page: 따옴표로 감싼 문자열이 필요합니다.')
-    for section, rows, fields, optional in (('problems', problems, PROBLEM_FIELDS, ()),
-                                            ('requests', requests, REQUEST_FIELDS, ('number',))):
+    for section, rows, fields, optional in (
+            ('problems', problems, PROBLEM_FIELDS, ()),
+            ('requests', requests, REQUEST_FIELDS, OPTIONAL_FIELDS)):
         if not rows:
             errors.append(f'{section}: 항목이 하나 이상 필요합니다.')
         for name, row in rows.items():
@@ -74,7 +78,7 @@ class UnavailableWorker:
         """상태에 표시할 설명이 없으므로 빈 문자열을 반환한다."""
         return ''
 
-    def start(self, step_id, kind, state, finish, problem=None):
+    def start(self, step_id, kind, state, finish, request=None):
         """작업 규칙이 단계를 시작할 때 호출한다. 바로 실패 결과를 돌려준다."""
         finish(step_id, Outcome('ABORTED', 'NOT_IMPLEMENTED',
                                 '아직 연결되지 않은 기능입니다. '
@@ -95,9 +99,9 @@ class SplitWorker:
         """단계를 맡은 실행기의 설명을 반환한다. 작업이 없을 때는 빈 문자열이다."""
         return self.workers[kind].describe(kind) if kind else ''
 
-    def start(self, step_id, kind, state, finish, problem=None):
+    def start(self, step_id, kind, state, finish, request=None):
         """작업 규칙이 단계를 시작할 때 호출한다. 맡은 실행기에 넘긴다."""
-        self.workers[kind].start(step_id, kind, state, finish, problem)
+        self.workers[kind].start(step_id, kind, state, finish, request)
 
     def cancel(self, step_id):
         """취소 요청 때 호출한다. 해당 단계를 모르는 실행기는 무시하므로 모두에 알린다."""
@@ -120,7 +124,7 @@ class MockWorker:
         """화면에서 모의 실행임을 구분할 표시를 반환한다."""
         return MOCK_LABEL
 
-    def start(self, step_id, kind, state, finish, problem=None):
+    def start(self, step_id, kind, state, finish, request=None):
         """작업 규칙이 단계를 시작할 때 호출한다. 결과를 만들어 두고 나중에 finish로 돌려준다."""
         self.schedule(step_id, getattr(self, kind)(state), finish)
 
@@ -140,11 +144,13 @@ class MockWorker:
         self.running[step_id] = self.delay(deliver), finish
 
     def interpret(self, state):
-        """요청문이 설정과 같으면 의도와 문항 번호를, 아니면 NOT_IMPLEMENTED를 반환한다."""
+        """요청문이 설정과 같으면 실제 AI와 같은 형식의 해석 결과를 반환한다."""
         for item in self.requests:
             if item['text'] == state.request_text:
-                return Outcome(data={'intent': item['intent'],
-                                     'problem_number': item.get('number', '')})
+                return Outcome(detail=item.get('detail', ''), data={
+                    'intent': item['intent'], 'subject': item.get('subject', ''),
+                    'problem_number': item.get('number', ''),
+                    'class_ids': item.get('class_ids', [])})
         return Outcome('ABORTED', 'NOT_IMPLEMENTED',
                        f'{MOCK_LABEL} · 모의 결과가 준비되지 않은 요청입니다.')
 
