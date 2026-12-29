@@ -8,7 +8,7 @@ def test_service_args():
     assert arguments(PenCommand.Request(command='record', point='p0')) == ['--record', 'p0']
     assert arguments(PenCommand.Request(command='plan', lines=['--write'])) == [
         '--plan', '--', '--write']
-    for req in [dict(command='record', point='p2'), dict(command='air'), dict(command='record', point='home'),
+    for req in [dict(command='record', point='p2'), dict(command='write'), dict(command='record', point='home'),
                 dict(command='write', point='p1', lines=['1']), dict(command='bad')]:
         with pytest.raises(ValueError):
             arguments(PenCommand.Request(**req))
@@ -30,7 +30,7 @@ def test_trigger_file(tmp_path, monkeypatch):
     assert arguments(from_file('write')) == ['--write', '--', '123', 'x=9']
     path.write_text("board_lines: []")
     with pytest.raises(ValueError):
-        from_file('air')
+        from_file('write')
 
 
 def test_bringup_has_one_camera_and_no_rg2_server():

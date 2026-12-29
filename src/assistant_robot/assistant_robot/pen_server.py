@@ -20,20 +20,20 @@ def arguments(req):
         return ['--'+req.command]
     if req.command == 'record' and req.point in POINTS and not req.lines:
         return ['--record', req.point]
-    if req.command in ('plan', 'preflight', 'air', 'write', 'air_pen', 'write_pen') and not req.point and req.lines:
+    if req.command in ('plan', 'preflight', 'write', 'write_pen') and not req.point and req.lines:
         return ['--'+req.command, '--', *req.lines]
-    raise ValueError('check | record + point | plan/air/write + lines')
+    raise ValueError('check | record + point | plan/write + lines')
 
 
 TRIGGERS = {**{key: key for key in STAGES}, 'check': 'check', 'grip_status': 'grip_status', 'open_grip': 'open_grip',
             'check_camera': 'camera', 'check_write': 'preflight',
-            'air_pen': 'air_pen', 'write_pen': 'write_pen',
-            'plan_write': 'plan', 'air_write': 'air', 'write': 'write'}
+            'write_pen': 'write_pen',
+            'plan_write': 'plan', 'write': 'write'}
 
 
 def from_file(command):
     lines = []
-    if command in ('plan', 'preflight', 'air', 'write', 'air_pen', 'write_pen'):
+    if command in ('plan', 'preflight', 'write', 'write_pen'):
         path = Path('scripts/board_lines.yaml')
         if not path.is_file():
             path = Path('src/assistant_robot/config/cycle_example.yaml')

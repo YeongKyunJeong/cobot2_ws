@@ -6,7 +6,7 @@ import subprocess
 import yaml
 
 parser = argparse.ArgumentParser()
-parser.add_argument('mode', nargs='?', default='plan', choices=['plan', 'air', 'write'])
+parser.add_argument('mode', nargs='?', default='plan', choices=['plan', 'write'])
 team = Path('scripts/board_lines.yaml')
 example = Path('src/assistant_robot/config/cycle_example.yaml')
 parser.add_argument('--file', type=Path, default=team if team.exists() else example)

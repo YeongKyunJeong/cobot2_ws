@@ -1,4 +1,4 @@
-# check, record, plan, air, write
+# check, record, plan, write
 string command
 string point
 string[] lines

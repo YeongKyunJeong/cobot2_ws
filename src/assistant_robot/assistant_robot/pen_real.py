@@ -12,29 +12,35 @@ import rclpy
 from rclpy.signals import SignalHandlerOptions
 import yaml
 from dsr_msgs2 import srv
+from scipy.spatial.transform import Rotation, Slerp
+from std_msgs.msg import Float64MultiArray
 from .pen_board import Board, segment_distance
-from .pen_path import POINTS, angle, generate, pickup_top, require, vector
+from .pen_path import POINTS, angle, board_ready_pose, check_writing_angle, generate, pickup_top, place_pose, require, vector, waypoints
 
 LOG = logging.getLogger('pen_cycle')
 BASE = '/dsr01/dsr_controller2/'
+MOVES = (srv.MoveJoint, srv.MoveLine, srv.MoveSplineTask)
 
 
 class Arm:
-    def __init__(self, node):
+    zone = 'line'  # 속도 구분: line 이송, write 보드 위 필기, long_line 긴 직선, place 거치대로 내려놓기
+
+    def __init__(self, node, cfg):
         self.node = node
+        self.cfg = cfg
         self.clients = {}
 
-    def call(self, name, kind, **args):
+    def call(self, name, kind, /, **args):
         if name not in self.clients:
             self.clients[name] = self.node.create_client(kind, BASE+name)
         client = self.clients[name]
         require(client.wait_for_service(timeout_sec=4), 'unavailable: '+name)
         require(self.node.count_services(BASE+name) == 1, 'ambiguous: '+name)
         request = kind.Request(**args)
-        if kind in (srv.MoveJoint, srv.MoveLine, srv.MoveStop):
+        if kind in (*MOVES, srv.MoveStop):
             LOG.info('dispatch %s', name)
         f = client.call_async(request)
-        rclpy.spin_until_future_complete(self.node, f, timeout_sec=70 if kind in (srv.MoveLine, srv.MoveJoint) else 4)
+        rclpy.spin_until_future_complete(self.node, f, timeout_sec=70 if kind in MOVES else 4)
         require(f.done() and f.result().success, 'failed/timeout: '+name)
         return f.result()
 
@@ -66,15 +72,28 @@ class Arm:
 
     def joint(self, joints, target):
         self.motion('motion/move_joint', srv.MoveJoint, pos=joints.tolist(),
-                    vel=5., acc=10., mode=0, sync_type=0)
+                    vel=float(self.cfg['joint_speed_deg_s']),
+                    acc=float(self.cfg['joint_acc_deg_s2']), mode=0, sync_type=0)
         self.check_joints(joints)
         self.check_pose(target)
 
     def line(self, target, slow):
+        # slow는 펜촉이 보드로 내려가는 구간에만 쓴다. 단위는 mm/s, 회전은 deg/s다.
+        speed = float(self.cfg['touch_speed_mm_s' if slow else self.zone+'_speed_mm_s'])
+        acc = float(self.cfg['write_acc_mm_s2' if self.zone == 'write' else 'line_acc_mm_s2'])
         self.motion('motion/move_line', srv.MoveLine, pos=target.tolist(),
-                    vel=[5. if slow else 15., 5.], acc=[20., 10.],
+                    vel=[speed, 5. if slow else 30.],
+                    acc=[20., 10.] if slow else [acc, 60.],
                     ref=0, mode=0, sync_type=0)
         self.check_pose(target)
+
+    def curve(self, targets):
+        """현재 위치에서 targets(N x 6, mm와 도)를 멈추지 않고 지나 마지막 점에 선다."""
+        self.motion('motion/move_spline_task', srv.MoveSplineTask,
+                    pos=[Float64MultiArray(data=p.tolist()) for p in targets], pos_cnt=len(targets),
+                    vel=[float(self.cfg['curve_speed_mm_s']), 30.],
+                    acc=[float(self.cfg['curve_acc_mm_s2']), 60.], ref=0, mode=0, opt=0, sync_type=0)
+        self.check_pose(targets[-1])
 
     def motion(self, name, kind, **kwargs):
         try:
@@ -104,12 +123,17 @@ class RG2:
         require(r[17] <= 1100, 'RG2 invalid width')
         return status & 1, (status >> 1) & 1, r[17]/10
 
+    def verify_idle(self):
+        """거치대에서 펜을 놓기 전에 RG2가 정지했고 오류가 없는지 확인한다."""
+        require(not self.read()[0], 'RG2 busy')
+
     def verify(self, held, initial=False):
         busy, grip, width = self.read()
         require(not busy, 'RG2 busy')
         require(grip == int(held), f'RG2 grip signal {grip}, expected {int(held)}')
         if not initial:
-            require(self.matches(held, width), 'RG2 width mismatch')
+            require(self.matches(held, width),
+                    f'RG2 width mismatch: 폭 {width} mm. 펜이 비뚤게 잡혔는지 확인하세요')
 
     def matches(self, held, actual):
         expected = self.cfg.get('held_mm') if held else self.cfg['open_mm']
@@ -148,7 +172,8 @@ class RG2:
 
 
 RECOVERY = ('release_at_pick', 'retract_empty', 'home_empty')
-STAGES = (*RECOVERY, 'go_pen', 'grip_pen', 'place_pen', 'check_pick', 'pick_pen', 'lift_pen', 'return_pen')
+BOARD_MOVES = ('board_ready', 'board_back')
+STAGES = (*RECOVERY, *BOARD_MOVES, 'touch_contact', 'lift_clear', 'release_by_hand', 'go_pen', 'grip_pen', 'place_pen', 'check_pick', 'pick_pen', 'lift_pen', 'return_pen')
 
 
 def pickup_joints(arm, cfg, home):
@@ -190,14 +215,21 @@ def recover(stage, arm, hand, cfg, home, joints):
     pick = vector(cfg['pick'], 6)
     top = pickup_top(cfg)
     arm.ready(cfg['tcp'])
-    arm.check_pose(top if stage == 'home_empty' else pick)
+    if stage == 'home_empty':
+        arm.check_pose(top)
+    else:
+        # 집은 높이와 조금 위의 놓는 높이 사이에서 멈춘 경우를 모두 받는다.
+        level = pick.copy()
+        level[2] = np.clip(arm.pose()[2], pick[2], place_pose(cfg)[2])
+        arm.check_pose(level)
     if stage == 'release_at_pick':
         # Only requested by the operator after confirming holder support.
-        hand.verify(False, initial=True)
+        # 펜을 잡은 상태에서도 열 수 있어야 하므로 파지 신호는 보지 않는다.
+        hand.verify_idle()
         hand.command(False)
     elif stage == 'retract_empty':
         hand.verify(False)
-        arm.line(top, True)
+        arm.line(top, False)
         arm.check_joints(joints)
     elif stage == 'home_empty':
         arm.check_joints(joints)
@@ -208,6 +240,217 @@ def recover(stage, arm, hand, cfg, home, joints):
         raise ValueError('unknown recovery stage')
     hand.verify(False)
     print(stage, 'OK')
+
+
+def reach(arm, home, pose):
+    """자세의 관절각(도)을 구하고, 팔이 닿지 않거나 거의 다 펴지는 자세를 거부한다. 이동 명령은 없다."""
+    q = vector(arm.call('motion/ikin', srv.Ikin, pos=pose.tolist(),
+                        sol_space=home['solution_space'], ref=0).conv_posj, 6)
+    require(max(abs(q)) < 350 and 20 < abs(q[2]) < 150, f'팔이 닿지 않는 위치 {np.round(pose[:3]).tolist()}')
+    require(abs(q[4]) > 10, 'near wrist singularity')
+    return q
+
+
+def check_reach(arm, home, steps):
+    """판서 경로의 모든 점에 팔이 닿고 관절이 갑자기 바뀌지 않는지 쓰기 전에 검사한다."""
+    print('팔이 닿는지 검사 중 (이동 없음)', flush=True)
+    previous = None
+    # 곡선 점은 1.4 mm 간격으로 촘촘하므로 네 점마다 하나와 끝점만 본다.
+    route = [(label, target[3::4]) if label == 'curve' else (label, target) for label, target in board_only(steps)]
+    ends = [(label, target[-1]) for label, target in steps if label == 'curve']
+    for pose in waypoints(route)+waypoints(ends):
+        q = reach(arm, home, pose)
+        back = vector(arm.call('motion/fkin', srv.Fkin, pos=q.tolist(), ref=0).conv_posx, 6)
+        require(np.linalg.norm(back[:3]-pose[:3]) < 1, f'팔이 닿지 않는 위치 {np.round(pose[:3]).tolist()}')
+        near = previous is not None and np.linalg.norm(pose[:3]-previous[0][:3]) < 30
+        require(not near or max(abs(q-previous[1])) < 20, 'IK jump')
+        previous = pose, q
+
+
+def check_line(arm, cfg, home, board, start, end):
+    """MoveLine 전에 P2, TCP 범위, 역기구학 연속성을 표본 검사한다. 이동 명령은 없다."""
+    board.guard(start, end)
+    turn = Slerp([0, 1], Rotation.from_euler('ZYZ', [start[3:], end[3:]], degrees=True))
+    previous = None
+    for t in np.linspace(0, 1, 13):
+        pose = np.r_[start[:3]+t*(end[:3]-start[:3]), turn(t).as_euler('ZYZ', degrees=True)]
+        for key, sign in (('minimum', 1), ('maximum', -1)):
+            require(cfg.get(key) is not None, '미측정: '+key)
+            require(np.all((pose[:3]-vector(cfg[key], 3))*sign >= 0), 'outside TCP limits')
+        q = reach(arm, home, pose)
+        require(previous is None or max(abs(q-previous)) < 15, 'IK jump')
+        previous = q
+
+
+def board_route(stage, cfg, pose):
+    """거치대 위와 보드 위 50 mm 사이의 경유점을 반환한다. 접촉 기록 준비에만 쓴다."""
+    board = Board(np.array([vector(cfg[f'p{i}'], 6) for i in range(4)]), cfg)
+    if stage == 'board_ready':
+        return board, [board_ready_pose(cfg, board)]
+    require(np.all(board.A @ pose[:2] <= board.b+1e-5), 'not over the board')
+    height = (pose[:3]-board.center) @ board.normal
+    require(-15 <= height <= 80, 'unexpected height over board')
+    up = pose.copy()
+    up[:3] += max(0., 50-height)*board.normal
+    return board, [up, pickup_top(cfg)]
+
+
+def board_move(stage, arm, hand, cfg, home, joints, pose):
+    """펜을 잡은 채 보드 위로 가거나, 보드에서 띄운 뒤 거치대 위로 돌아온다."""
+    hand.verify(True)
+    if stage == 'board_ready':
+        arm.check_pose(pickup_top(cfg))
+        arm.check_joints(joints)
+    board, route = board_route(stage, cfg, pose)
+    for start, end in zip([pose, *route], route):
+        check_line(arm, cfg, home, board, start, end)
+    previous = pose
+    for target in route:
+        arm.ready(cfg['tcp'])
+        arm.check_pose(previous)
+        hand.verify(True)
+        LOG.info('stage %s', stage)
+        arm.line(target, False)
+        previous = target
+    if stage == 'board_back':
+        arm.check_joints(joints)
+    hand.verify(True)
+    print(stage, 'OK')
+
+
+def probe_contact(arm, hand, cfg, home, start, near=20.):
+    """순응 제어로 보드 법선 방향으로 조금씩 내려가 펜촉 접촉 자세(mm, 도)를 측정한다.
+
+    힘 증가가 probe_force_n을 넘으면 4 mm 들어 힘이 빠지는지 보고, 다시 내려 한 번 더 잰다.
+    두 높이의 차이가 1 mm 이내일 때만 평균을 접촉 높이로 쓴다.
+    near(mm)보다 높으면 2 mm씩, 그 아래는 probe_step_mm씩 내린다.
+    성공하거나 접촉이 없으면 시작 높이로 올라온 뒤 순응 제어를 끝낸다.
+    """
+    board = Board(np.array([vector(cfg[f'p{i}'], 6) for i in range(4)]), cfg)
+    n = board.normal
+    require(np.all(board.A @ start[:2] <= board.b+1e-5), 'not over the board')
+    top = float((start[:3]-board.center) @ n)
+    require(20 <= top <= 80, f'보드 추정면 위 20~80 mm에서 시작해야 함. 현재 {top:.1f} mm')
+    check_writing_angle(cfg, start, n)
+    bottom = -8.
+    step, limit = float(cfg['probe_step_mm']), float(cfg['probe_force_n'])
+    require(0 < step <= 1 and 2 <= limit <= 10, 'invalid probe settings')
+    hand.verify(True)
+
+    def at(height):
+        return np.r_[start[:3]+(height-top)*n, start[3:]]
+
+    def push():
+        """보드가 펜을 미는 힘(N). 세 번 읽은 중앙값이다."""
+        values = [vector(arm.call('aux_control/get_tool_force', srv.GetToolForce, ref=0).tool_force, 6)[:3] @ n
+                  for _ in range(3) if time.sleep(.05) is None]
+        return float(np.median(values))
+
+    def move(height, speed):
+        arm.ready(cfg['tcp'])
+        arm.motion('motion/move_line', srv.MoveLine, pos=at(height).tolist(), vel=[speed, 5.],
+                   acc=[40., 10.], ref=0, mode=0, sync_type=0)
+
+    check_line(arm, cfg, home, board, start, at(bottom))
+    arm.call('force/task_compliance_ctrl', srv.TaskComplianceCtrl,
+             stx=[float(v) for v in cfg['probe_stiffness']], ref=0, time=.5)
+    try:
+        time.sleep(.7)
+        base, height, touches, reason = push(), top, [], '보드 접촉을 확인하지 못함'
+        while height > bottom and len(touches) < 2:
+            # 첫 접촉 뒤에는 이미 아는 높이 근처이므로 계속 작은 걸음으로 내린다.
+            height = max(bottom, height-(2. if not touches and height-2 >= near else step))
+            move(height, 5.)
+            force = push()-base
+            actual = float((arm.pose()[:3]-board.center) @ n)
+            LOG.info('probe command=%.2f actual=%.2f force=%.2f', height, actual, force)
+            print(f'목표 {height:.1f} mm, 실제 {actual:.1f} mm, 힘 {force:.1f} N', flush=True)
+            if force < limit:
+                continue
+            height += 4.
+            move(height, 5.)
+            released = push()-base
+            LOG.info('probe released force=%.2f', released)
+            if released > force*.4:
+                reason = f'4 mm 들어도 힘이 남음 ({force:.1f} -> {released:.1f} N). 접촉이 아님'
+                break
+            touches.append(actual)
+        # 눌린 채로 순응 제어를 끄지 않도록 먼저 시작 높이로 올라온다.
+        move(top, 20.)
+    finally:
+        arm.call('force/release_compliance_ctrl', srv.ReleaseComplianceCtrl)
+    LOG.info('probe touches=%s', touches)
+    hand.verify(True)
+    require(len(touches) == 2, reason)
+    require(abs(touches[0]-touches[1]) <= 1, f'두 접촉 높이가 다름: {np.round(touches, 2).tolist()} mm. 펜 고정을 확인하세요')
+    found = float(np.mean(touches))
+    print(f'접촉 높이: 추정 보드면 기준 {found:+.2f} mm')
+    return at(found)
+
+
+def probe_surface(arm, hand, cfg, home, start):
+    """페이지 중앙과 네 귀퉁이의 접촉 높이를 재고 시작 자세로 돌아온다. (중앙 자세, 접촉점 5개)를 반환한다."""
+    contact = probe_contact(arm, hand, cfg, home, start)
+    points = [contact[:3]]
+    board = Board(np.array([vector(cfg[f'p{i}'], 6) for i in range(4)]), cfg)
+    previous = start
+
+    def go(target):
+        # 순응 제어를 끝내면 명령 위치에서 1 mm쯤 밀린 채 멈추므로 실제 자세에서 출발한다.
+        now = arm.pose()
+        require(np.linalg.norm(now[:3]-previous[:3]) < 3 and angle(now, previous) < 2,
+                f'측정 뒤 위치가 {np.linalg.norm(now[:3]-previous[:3]):.1f} mm 벗어남')
+        check_line(arm, cfg, home, board, now, target)
+        arm.ready(cfg['tcp'])
+        hand.verify(True)
+        arm.line(target, False)
+
+    # 글자가 놓이는 영역의 네 귀퉁이
+    left, right = 25., float(cfg.get('page_right', 285))-10
+    for xy in ((left, 25), (right, 25), (right, 215), (left, 215)):
+        # 중앙과 높이가 비슷하므로 추정면 22 mm 위에서 시작해 마지막 6 mm만 천천히 내린다.
+        above = np.r_[board.point(xy, 22), start[3:]]
+        go(above)
+        previous = above
+        points.append(probe_contact(arm, hand, cfg, home, above, near=6.)[:3])
+    go(start)
+    heights = np.array([(p-board.center) @ board.normal for p in points])
+    print('중앙 기준 높이 차 (왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래)', (heights[1:]-heights[0]).round(2).tolist(), 'mm')
+    board.level(points)
+    print(f'보드 평면 오차 {board.fit_error:.2f} mm')
+    LOG.info('surface heights=%s error=%.3f', heights.round(3).tolist(), board.fit_error)
+    return contact, points
+
+
+def save_point(cfg, path, name, pose, surface=None):
+    """측정 자세를 YAML에 저장하고 이전 승인 표시를 해제한다. contact를 바꾸면 접촉점도 함께 바꾼다."""
+    cfg.update({name: np.asarray(pose).tolist()}, verified=False)
+    if name == 'contact':
+        cfg['surface'] = None if surface is None else np.asarray(surface).round(3).tolist()
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    tmp.replace(path)
+    print('기록 완료', name, np.round(pose, 2).tolist())
+
+
+def lift_clear(arm, hand, cfg, joints, pose):
+    """거치대 위아래로 이동하다 멈췄을 때, 그리퍼 상태를 바꾸지 않고 거치대 위 50 mm로 곧게 올린다."""
+    pick, top = vector(cfg['pick'], 6), pickup_top(cfg)
+    require(np.linalg.norm(pose[:2]-pick[:2]) < 3 and angle(pose, pick) < 2 and
+            pick[2]-2 <= pose[2] <= top[2]+1, '거치대 바로 위가 아님. 자동으로 올리지 않습니다')
+    hand.verify_idle()
+    arm.line(top, False)
+    arm.check_joints(joints)
+    print('lift_clear OK. RG2 (busy, grip, mm)', hand.read())
+
+
+def release_by_hand(arm, hand, cfg):
+    """거치대 위 50 mm에서 팔은 그대로 두고 그리퍼만 연다. 사람이 펜을 받칠 때만 쓴다."""
+    arm.ready(cfg['tcp'])
+    arm.check_pose(pickup_top(cfg))
+    hand.verify_idle()
+    hand.command(False)
+    print('release_by_hand OK. 다음은 home_empty')
 
 
 def stage_steps(stage, cfg, home):
@@ -223,7 +466,7 @@ def stage_steps(stage, cfg, home):
     if stage == 'lift_pen':
         return [('lift', top)]
     require(stage == 'return_pen', 'unknown stage')
-    return [('replace', pick), ('release', None), ('lift', top),
+    return [('replace', place_pose(cfg)), ('release', None), ('lift', top),
             ('home', vector(home['home_tcp_base_mm_deg'], 6))]
 
 
@@ -268,18 +511,32 @@ def execute(arm, hand, cfg, home, steps, *, stage=None, joints=None):
             held = label == 'grip'
             if stage in ('pick_pen', 'grip_pen') and held:
                 hand.command(True, close_only=True)
-                print('닫힘 동작 완료. 펜 파지 여부 미판정. 상승 전 육안 확인 필요.')
+                # 닫힘 직후 신호가 안정된 뒤 확인한다. 실패해도 자동으로 열지 않는다.
+                time.sleep(.5)
+                state = hand.read()
+                LOG.info('after grip (busy, grip, mm) %s', state)
+                print('RG2 (busy, grip, mm)', state)
+                hand.verify(True)
+                print('파지 신호 확인. 상승 전 육안 확인 필요.')
                 return
             hand.command(held)
             continue
+        arm.zone = 'write' if label in ('clear', 'stroke') else 'place' if label == 'replace' else 'line'
+        # 보드에 닿은 채 긋는 긴 직선은 떨림을 줄이도록 천천히 긋는다.
+        if (label == 'stroke' and steps[i-1][0] != 'clear' and
+                np.linalg.norm(target[:3]-previous[:3]) >= cfg.get('long_line_mm', np.inf)):
+            arm.zone = 'long_line'
         if label == 'joint approach':
             arm.check_home(home)
             arm.joint(joints, target)
         elif label == 'home':
             arm.check_joints(joints)
             arm.joint(vector(home['home_joints_deg'], 6), target)
+        elif label == 'curve':
+            arm.curve(target)
+            target = target[-1]
         else:
-            arm.line(target, label in ('pick', 'replace', 'stroke', 'clear', 'lift'))
+            arm.line(target, label == 'stroke' and steps[i-1][0] == 'clear')
         previous = target
     hand.verify(held)
     if stage in ('board', 'place_pen'):
@@ -292,8 +549,13 @@ def execute(arm, hand, cfg, home, steps, *, stage=None, joints=None):
 def contact_width(cfg, pose, hand):
     corners = np.array([vector(cfg[f'p{i}'], 6) for i in range(4)])
     board = Board(corners, cfg)
+    # 네 모서리로 추정한 보드면에서 너무 멀면 펜촉이 닿지 않은 위치로 본다.
+    height = (pose[:3]-board.center) @ board.normal
     board.calibrate(pose)
+    limit = float(cfg.get('contact_height_tolerance_mm', 15.))
+    require(abs(height) <= limit, f'보드 추정면에서 {height:.1f} mm 떨어짐. 펜촉을 보드에 댄 뒤 기록하세요')
     board.guard(pose, pose)
+    print(f'필기 각도 {check_writing_angle(cfg, pose, board.normal):.1f}도')
     samples = []
     for _ in range(3):
         busy, grip, width = hand.read()
@@ -324,7 +586,7 @@ def check_camera(node):
 def run(args, cfg, home, path, node, steps):
     if args.camera:
         return check_camera(node)
-    arm = Arm(node)
+    arm = Arm(node, cfg)
     arm.ready(cfg['tcp'])
     pose = arm.pose()
     print('TCP', cfg['tcp'], pose.tolist())
@@ -336,11 +598,7 @@ def run(args, cfg, home, path, node, steps):
             finally:
                 hand.client.close()
         arm.check_pose(pose)
-        cfg.update({args.record: pose.tolist()}, verified=False, air_test_passed=False)
-        tmp = path.with_suffix('.tmp')
-        tmp.write_text(yaml.safe_dump(cfg, sort_keys=False))
-        tmp.replace(path)
-        print('기록 완료', args.record)
+        save_point(cfg, path, args.record, pose)
         return
     hand = RG2(node, cfg)
     try:
@@ -356,6 +614,15 @@ def run(args, cfg, home, path, node, steps):
             joints = pickup_joints(arm, cfg, home)
             if stage in RECOVERY:
                 return recover(stage, arm, hand, cfg, home, joints)
+            if stage == 'lift_clear':
+                return lift_clear(arm, hand, cfg, joints, pose)
+            if stage == 'release_by_hand':
+                return release_by_hand(arm, hand, cfg)
+            if stage == 'touch_contact':
+                contact, surface = probe_surface(arm, hand, cfg, home, pose)
+                return save_point(cfg, path, 'contact', contact, surface)
+            if stage in BOARD_MOVES:
+                return board_move(stage, arm, hand, cfg, home, joints, pose)
             if stage == 'check_pick':
                 print('검사만 완료. 이동 명령 없음. 실제 픽업 서비스는 /pen_server/pick_pen')
                 return
@@ -365,7 +632,7 @@ def run(args, cfg, home, path, node, steps):
             hand.verify(False, initial=True)
             hand.command(False)
             print('RG2 opened at HOME')
-        elif args.air or args.write or args.preflight:
+        elif args.write or args.preflight:
             require(not node.count_services('/onrobot/sendCommand'), 'RG2 driver conflict')
             require(arm.call('system/get_robot_mode', srv.GetRobotMode).robot_mode == 1,
                     'not autonomous')
@@ -373,9 +640,11 @@ def run(args, cfg, home, path, node, steps):
                 arm.check_home(home)
                 hand.verify(False, initial=True)
                 pickup_joints(arm, cfg, home)
+                check_reach(arm, home, steps)
                 print('HOME, RG2 and configured path OK')
                 return
-            if args.air_pen or args.write_pen:
+            check_reach(arm, home, steps)
+            if args.write_pen:
                 route = board_only(steps)
                 if np.linalg.norm(pose[:3]-vector(cfg['pick'], 6)[:3]) < .5:
                     route = stage_steps('lift_pen', cfg, home) + route
@@ -393,11 +662,10 @@ def cli():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--record', choices=POINTS)
-    for key in ('air_pen', 'write_pen', 'check', 'plan', 'air', 'write', 'preflight', 'camera', 'grip_status', 'open_grip', *STAGES):
+    for key in ('write_pen', 'check', 'plan', 'write', 'preflight', 'camera', 'grip_status', 'open_grip', *STAGES):
         mode.add_argument('--'+key, action='store_true')
     parser.add_argument('lines', nargs='*')
     args = parser.parse_args()
-    args.air = args.air or args.air_pen
     args.write = args.write or args.write_pen
     path = Path('src/assistant_robot/config/pen_real.yaml')
     if not path.exists():
@@ -407,32 +675,26 @@ def cli():
         cfg = yaml.safe_load(path.read_text())
         home = yaml.safe_load(path.with_name('m0609_home.yaml').read_text())
         steps = []
-        if args.plan or args.air or args.write or args.preflight:
-            steps = generate(cfg, home, args.lines, contact=not args.air, preview=args.plan)
+        if args.plan or args.write or args.preflight:
+            steps = generate(cfg, home, args.lines, preview=args.plan)
             if args.plan:
-                targets = [p[:3] for _, p in steps if p is not None]
+                targets = [p[:3] for p in waypoints(steps)]
                 distance = np.linalg.norm(np.diff([targets[-1], *targets], axis=0), axis=1).sum()
                 print(f'TCP waypoint chord length {distance:.1f} mm')
                 for label, target in steps:
                     print(label, '' if target is None else target.round(3))
                 return
+            require(all(cfg[k] > 0 for k in ('joint_speed_deg_s', 'joint_acc_deg_s2', 'line_speed_mm_s',
+                                             'line_acc_mm_s2', 'touch_speed_mm_s',
+                                             'curve_speed_mm_s', 'curve_acc_mm_s2',
+                                             'write_speed_mm_s', 'write_acc_mm_s2', 'place_speed_mm_s',
+                                             'long_line_speed_mm_s')), 'invalid speed')
             require(cfg['verified'] is True, 'verify measured setup first')
-            require(not args.write or cfg['air_test_passed'] is True, 'air test required')
         require(os.getenv('ROS_DOMAIN_ID') == '50', 'ROS_DOMAIN_ID=50 required')
-        proof = Path('build/pen_board_air.yaml' if args.air_pen or args.write_pen else 'build/pen_air.yaml')
-        trial = dict(route_version=5, config={k: v for k, v in cfg.items() if k != 'air_test_passed'},
-                     home=home, lines=args.lines)
-        if args.write:
-            require(proof.exists() and yaml.safe_load(proof.read_text()) == trial,
-                    'run --air with identical settings and text first')
-        if args.air or args.record:
-            proof.unlink(missing_ok=True)
         rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
         node = rclpy.create_node('pen_real')
         try:
             run(args, cfg, home, path, node, steps)
-            if args.air:
-                proof.write_text(yaml.safe_dump(trial))
         finally:
             node.destroy_node()
             rclpy.shutdown()
