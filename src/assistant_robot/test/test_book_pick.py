@@ -86,6 +86,23 @@ def test_resume_rejects_unknown_position(monkeypatch):
     assert fake.log == []
 
 
+def test_auto_does_not_wait_but_still_checks_grip(monkeypatch):
+    def no_input(_):
+        raise AssertionError('입력을 기다리면 안 됨')
+    monkeypatch.setattr(book, 'AUTO', True)
+    good, empty = Fake(), Fake(3.)
+    poses = book.targets({k: dict(tcp_base_mm_deg=v) for k, v in (
+        ('book_grasp_rough', GRASP), ('book_carry', CARRY), ('book_place', PLACE))})
+    points = {k: (v, np.zeros(6)) for k, v in poses.items()}
+    points['home'] = np.zeros(6), np.zeros(6)
+    monkeypatch.setattr('builtins.input', no_input)
+    book.cycle(good, good, dict(tcp='t'), points)
+    assert len(good.log) == 9
+    with pytest.raises(ValueError, match='잡지 못함'):
+        book.cycle(empty, empty, dict(tcp='t'), points)
+    assert len(empty.log) == 4
+
+
 def test_empty_hand_never_lifts(monkeypatch):
     fake = Fake(3.)
     with pytest.raises(ValueError, match='잡지 못함'):

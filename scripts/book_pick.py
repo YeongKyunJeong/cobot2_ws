@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""저장한 자세에서 책을 잡아 옮겨 놓는 시험. 움직이기 전마다 Enter를 기다린다.
+"""저장한 자세에서 책을 잡아 옮겨 놓는 시험. 움직이기 전마다 Enter를 기다리며, --auto면 기다리지 않는다.
 
 사용법: python3 scripts/book_pick.py plan    계산만. 이동 없음
         python3 scripts/book_pick.py open    팔은 그대로 두고 그리퍼만 96 mm로 연다
@@ -13,13 +13,14 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
+import time
 
 import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT/'src/assistant_robot/config'
-OPEN_MM, CLOSE_MM, FORCE_N = 96., 3., 20.
+OPEN_MM, CLOSE_MM, FORCE_N = 96., 3., 25.
 BACK_MM = 100.       # 책 앞에서 멈추는 거리
 # 책 위치에서 곧장 50 mm 올리면 팔이 다 펴져 닿지 않는다. 10 mm만 들고 뒤로 빼면서 나머지를 올린다.
 FIRST_LIFT_MM, LIFT_MM, PULL_X_MM = 10., 50., -250.  # 베이스 Z, Z, X
@@ -101,7 +102,13 @@ def plan(arm, cfg, home, poses):
     return points
 
 
+AUTO = False  # --auto를 주면 True. 확인 입력만 건너뛰고 위치, 관절, 파지 검사는 그대로 한다.
+
+
 def ask(text):
+    if AUTO:
+        print(text, flush=True)
+        return
     input(f'\n{text}\n비상정지에 손을 두고 Enter, 그만두려면 Ctrl+C: ')
 
 
@@ -196,7 +203,10 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'open', 'pick', 'cycle', 'resume', 'back', 'home'))
     parser.add_argument('--pose', default='book_grasp_rough')
+    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
     args = parser.parse_args()
+    global AUTO
+    AUTO = args.auto
     if os.getenv('ROS_DOMAIN_ID') != '50':
         parser.error('먼저 source scripts/pen_env.bash')
     import rclpy
@@ -229,6 +239,9 @@ def main():
                 print('열림', hand.read())
                 return
             require(arm.call('system/get_robot_mode', srv.GetRobotMode).robot_mode == 1, '자동 모드가 아님')
+            if AUTO:
+                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
+                time.sleep(3)
             dict(pick=pick, cycle=cycle, resume=resume, back=back, home=return_home)[args.stage](arm, hand, cfg, points)
         except (KeyboardInterrupt, EOFError):
             raise SystemExit('\n작업자가 멈춤')
