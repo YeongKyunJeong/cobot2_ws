@@ -11,20 +11,22 @@ class Dialog:
     """
 
     def __init__(self, wake_word, listen_seconds, is_command, guess=lambda text: None,
-                 agree=lambda text: None, phantoms=(), ask_page=lambda text: None):
+                 agree=lambda text: None, phantoms=(), ask_page=lambda text: None,
+                 reply=lambda text: None):
         """is_command는 문장이 아는 명령인지 True/False로 답하는 함수다.
 
         guess는 모르는 문장의 (확인 질문, 명령 문장)이나 None을 준다. 명령 문장에 N번이 있으면
         번호를 묻는 질문이다. agree는 대답이 긍정이면 True,
         부정이면 False, 알 수 없으면 None을 주는 함수다. phantoms는 말끝에서 지울 정규식 목록이다.
         ask_page는 쪽이 빠진 채점 명령의 (안내 음성 이름, 쪽 자리가 PAGE인 명령 문장)이나 None을 준다.
+        reply는 시간을 묻는 말처럼 로봇 없이 바로 답할 수 있는 말의 대답이나 None을 준다.
         """
         self.wake = re.compile(rf'\s*{re.escape(wake_word)}(?:[\s,.!?~]+|$)')
         self.tail = re.compile(
             rf'(?:[\s,.!?~]*(?:^|(?<=[\s,.!?~]))(?:{"|".join([re.escape(wake_word), *phantoms])})[\s,.!?~]*)+$')
         self.listen_seconds = listen_seconds
         self.is_command, self.guess, self.agree = is_command, guess, agree
-        self.ask_page = ask_page
+        self.ask_page, self.reply = ask_page, reply
         self.pending = None  # 확인 질문을 하고 긍정을 기다리는 명령 문장
         self.deadline = None  # 명령을 기다리는 마감 시각. None이면 호출어 대기 중
         self.retried = False
@@ -49,6 +51,9 @@ class Dialog:
         listening = self.deadline is not None
         if not (called or listening) or not (called or text):
             return None, None
+        if said := self.reply(text):
+            self.deadline = self.pending = None
+            return said, None
         command = self.is_command(text)
         pending, self.pending = self.pending, None
         if busy:
@@ -135,7 +140,7 @@ class Dialog:
         if choice:
             return None, choice
         if called:
-            return ('called' if not text else 'busy' if self.is_command(text) else None), None
+            return self.reply(text) or ('called' if not text else 'busy' if self.is_command(text) else None), None
         if not text or self.asked == prompt_id:
             return None, None
         self.asked = prompt_id

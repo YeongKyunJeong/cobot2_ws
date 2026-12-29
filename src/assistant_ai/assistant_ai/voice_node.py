@@ -23,6 +23,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
+from .clock import answer_time
 from .intent import KEYWORDS, ask_number, ask_page, choose, interpret
 from .llm import Guesser
 from .reading import to_speech
@@ -56,13 +57,16 @@ class VoiceNode(Node):
             'sample_rate', 'block_seconds', 'end_silence_seconds', 'speech_threshold',
             'speech_pad_seconds', 'max_seconds', 'microphone', 'wake_word', 'idle_phases',
             'yes_words', 'no_words', 'call_hint', 'listen_hint',
-            'phantoms', 'quiet_db', 'quiet_logprob', 'log_heard')}
+            'phantoms', 'quiet_db', 'quiet_logprob', 'log_heard', 'time_sentences',
+            'utc_offset_hours')}
         self.keywords = {key: self.get_parameter(key.lower() + '_keywords').value
                          for key in KEYWORDS}
         self.dialog = Dialog(self.config['wake_word'], self.get_parameter('listen_seconds').value,
                              lambda text: interpret(text, self.keywords)[0] != 'UNKNOWN',
                              self.guess, self.agree, self.config['phantoms'],
-                             lambda text: ask_page(text, self.keywords))
+                             lambda text: ask_page(text, self.keywords),
+                             lambda text: answer_time(text, self.config['time_sentences'],
+                                                      self.config['utc_offset_hours']))
         self.guesser = self.open_guesser()
         self.sounds = Path(get_package_share_directory('assistant_ai')) / 'sounds'
         config = yaml.safe_load((self.sounds / 'sounds.yaml').read_text())
