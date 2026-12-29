@@ -26,11 +26,44 @@ def match_sentence(text, sentences):
     return False, ''
 
 
+def ask_number(text, keywords):
+    """문항 번호만 빠진 힌트·풀이 문장이면 ('number', 번호 자리가 N인 명령 문장)을, 아니면 None을 반환한다.
+
+    'number'는 번호를 묻는 안내 음성의 이름이다.
+    """
+    for sentence in (*keywords['HINT'], *keywords['SOLVE']):
+        if match_sentence(text, [sentence.replace('N번', '')])[0]:
+            return 'number', sentence
+    return None
+
+
+def find_number(text):
+    """번호를 물은 뒤의 대답에서 (문항 번호, 숫자로 적혔는지)를 반환한다. 하나로 정해지지 않으면 ('', False)다.
+
+    "한 번", "십이 번"처럼 글자로 적힌 번호는 잘못 받아쓴 것일 수 있어 구분한다.
+    """
+    digits = re.findall(r'\d+', text)
+    if digits:
+        return (digits[0], True) if len(digits) == 1 else ('', False)
+    native = ('한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열')
+    if found := re.match(rf'\s*({"|".join(native)})\s*번', text):
+        return str(native.index(found.group(1)) + 1), False
+    ones = '영일이삼사오육칠팔구'
+    if found := re.match(rf'\s*(?:([{ones[2:]}]?)(십))?([{ones[1:]}]?)\s*번', text):
+        tens, ten, one = found.groups()
+        value = (ones.index(tens or '일') * 10 if ten else 0) + (ones.index(one) if one else 0)
+        return (str(value), False) if value else ('', False)
+    return '', False
+
+
 def find_items(text, keywords):
     """물건을 달라는 문장이면 말한 순서대로 물건 이름 목록을, 아니면 빈 목록을 반환한다.
 
     로봇이 움직이는 명령이라 물건 이름, 달라는 말, 조사 외에 다른 말이 섞이면 인정하지 않는다.
+    "랑 펜 주세요"처럼 조사로 시작하면 앞 물건이 잘린 것이므로 인정하지 않는다.
     """
+    if re.match(r'\s*(이랑|랑|하고|과|와)\s', text):
+        return []
     names = {word: item for item in ITEMS for word in keywords[item]}
     found = re.findall(either(names), text)
     rest, asked = re.subn(either(keywords['fetch']), ' ', re.sub(either(names), ' ', text))

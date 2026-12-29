@@ -21,6 +21,8 @@ PROMPT = """너는 책상에서 수학 공부를 돕는 로봇의 명령 분류�
 - SOLVE: 풀이 과정이나 답을 알려 달라
 - CLEANUP: 공부를 마쳤거나 그만하겠으니 치워 달라
 - NONE: 위에 없는 요청, 잡담, 뜻이 분명하지 않은 말, 하지 말라는 말, 물건 이름 없이 공부를 준비해 달라는 말
+음성을 받아쓴 글이라 발음이 비슷한 다른 말로 적힐 수 있다. "지옥 해주세요", "디옥 해주세요"는 지우개 주세요,
+"수학찍 주세요"는 수학책 주세요다. 발음이 분명히 비슷할 때만 고쳐 읽고, 아니면 NONE이다.
 목록에 없는 물건(칠판지우개, 보드마카, 물 등)을 달라고 하면 NONE이다.
 problem_number에는 학생이 말한 문항 번호를 숫자로만 넣고, 없으면 빈 문자열을 넣는다.
 힌트나 풀이를 달라는 말에서는 문항 번호가 "한 번", "두 번", "삼번"처럼 잘못 적힐 수 있다. 1, 2, 3으로 바꾼다.
@@ -37,11 +39,13 @@ SCHEMA = {
 def to_sentences(intent, items, number):
     """LLM의 답을 (확인 질문, 명령 문장)으로 바꾼다. 명령이 아니면 None을 반환한다.
 
-    물건 없는 가져오기와 문항 번호 없는 힌트·풀이도 명령이 아니다.
+    물건 없는 가져오기도 명령이 아니다. 힌트·풀이에 문항 번호가 없으면 번호를 묻는 안내 음성 이름과
+    번호 자리가 N인 명령 문장을 반환한다.
     """
-    if (intent not in SENTENCES or intent == 'FETCH' and not items
-            or intent in ('HINT', 'SOLVE') and not number.isdigit()):
+    if intent not in SENTENCES or intent == 'FETCH' and not items:
         return None
+    if intent in ('HINT', 'SOLVE') and not number.isdigit():
+        return 'number', SENTENCES[intent][1].format(number='N')
     names = ', '.join(NAMES[item] for item in dict.fromkeys(items))
     return tuple(text.format(number=number, items=names) for text in SENTENCES[intent])
 

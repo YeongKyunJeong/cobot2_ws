@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from assistant_ai.intent import KEYWORDS as KEYS
-from assistant_ai.intent import choose, interpret
+from assistant_ai.intent import ask_number, choose, find_number, interpret
 from assistant_ai.llm import to_sentences
 from assistant_ai.solver import solve
 
@@ -40,7 +40,8 @@ def test_fetch(text, items):
 
 @pytest.mark.parametrize('text', [
     '펜', '주세요', '칠판지우개 주세요', '칠판 지우개 주세요', '펜 주지 마세요', '펜 말고 지우개 주세요',
-    '책상 주세요', '펜 쓰는 법 알려줘', '지우개로 지워 주세요', '친구가 펜 줬어요', '물 주세요'])
+    '책상 주세요', '펜 쓰는 법 알려줘', '지우개로 지워 주세요', '친구가 펜 줬어요', '물 주세요',
+    '랑 펜 주세요', '이랑 지우개 주세요', '하고 펜 주세요'])
 def test_not_fetch(text):
     """다른 말이 섞이면 로봇이 움직이는 명령으로 보지 않는지 확인한다."""
     assert interpret(text, KEYWORDS)[0] == 'UNKNOWN'
@@ -57,8 +58,8 @@ def test_llm_sentence(intent, items, number):
 
 
 def test_llm_nothing():
-    """명령이 아니거나 물건·문항 번호가 없는 답은 버리는지 확인한다."""
-    for intent in ('NONE', 'FETCH', 'HINT', 'SOLVE'):
+    """명령이 아니거나 물건이 없는 답은 버리는지 확인한다."""
+    for intent in ('NONE', 'FETCH'):
         assert to_sentences(intent, [], '') is None
 
 
@@ -84,3 +85,23 @@ YES, NO = CONFIG['yes_words'], CONFIG['no_words']
 def test_choose(text, choices, expected):
     """대답이 선택지 하나와 확실히 맞을 때만 고르는지 확인한다."""
     assert choose(text, choices, YES, NO) == expected
+
+
+def test_ask_number():
+    """번호만 빠진 문장과 LLM의 번호 없는 답이 번호를 묻는 같은 명령이 되는지 확인한다."""
+    for text, intent in (('힌트 주세요', 'HINT'), ('풀어주세요.', 'SOLVE')):
+        name, command = ask_number(text, KEYWORDS)
+        assert name == 'number' and to_sentences(intent, [], '')[0] == name
+        for sentence in (command, to_sentences(intent, [], '')[1]):
+            assert interpret(sentence.replace('N', '3'), KEYWORDS)[::2] == (intent, '3')
+    assert ask_number('3번 힌트 주세요', KEYWORDS) is None and ask_number('펜 주세요', KEYWORDS) is None
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('3번', ('3', True)), ('12번이요.', ('12', True)), ('7', ('7', True)), ('한 번', ('1', False)),
+    ('삼번이요', ('3', False)), ('십이 번', ('12', False)), ('이십 번', ('20', False)),
+    ('네 번', ('4', False)), ('네', ('', False)), ('2번 3번', ('', False)), ('번', ('', False)),
+    ('몰라요', ('', False))])
+def test_find_number(text, expected):
+    """번호 하나만 찾고, 글자로 적힌 번호는 구분하는지 확인한다."""
+    assert find_number(text) == expected

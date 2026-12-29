@@ -22,6 +22,8 @@ def test_perfect_transcript_scores_all():
         assert actual == (text, expected)
     for text, expected in LISTS['answers']['sentences'].items():
         assert sentences.hear_answer([text], lambda speech, _: speech, VOICE)[1] is expected
+    for text, expected in LISTS['numbers']['sentences'].items():
+        assert sentences.hear_number([text], lambda speech, _: speech)[1] == expected
 
 
 def test_judge():

@@ -1,6 +1,11 @@
 """호출어 대화의 응답·명령·무시·시간 초과를 검사한다."""
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
+from assistant_ai.speaker import trim_tail
+from assistant_ai.speech import transcribe
 from assistant_ai.voice import Dialog
 
 
@@ -100,3 +105,82 @@ def test_guess_expires(guessing):
     guessing.hear('선생님 필기할 것 좀요')
     assert guessing.hear('네', busy=True) == (None, None)
     assert guessing.hear('선생님, 네') == (None, None)
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('선생님 준비해 줘 선생님', (None, '준비해 줘')), ('선생님, 준비해 줘 감사합니다.', (None, '준비해 줘')),
+    ('선생님 준비해 줘 한글자막 by 한글자막', (None, '준비해 줘')), ('선생님 선생님', ('called', None)),
+    ('감사합니다.', (None, None)), ('선생님, 감사합니다.', ('called', None))])
+def test_phantom_tail(text, expected):
+    """Whisper가 말끝에 지어낸 말을 지우고, 지어낸 말만 있으면 무시하는지 확인한다."""
+    phantoms = ['(?:시청해 ?주셔서 )?감사합니다', '고맙습니다', '한글 ?자막.*']
+    assert Dialog('선생님', 5.0, lambda text: '준비' in text, phantoms=phantoms).hear(text) == expected
+
+
+def test_phantom_while_listening():
+    """명령을 기다리는 동안 지어낸 말이 들려도 되묻지 않고 계속 기다리는지 확인한다."""
+    talk = Dialog('선생님', 5.0, lambda text: False, phantoms=['감사합니다'])
+    assert talk.hear('선생님')[0] == 'called'
+    assert talk.hear('감사합니다.') == (None, None) and talk.deadline is not None
+
+
+def test_hint():
+    """부르기, 명령, 네/아니요를 기다릴 때 서로 다른 힌트를 쓰는지 확인한다."""
+    talk = Dialog('선생님', 5.0, lambda text: False, lambda text: ('펜 드릴까요?', '펜 주세요'))
+    assert talk.hint('call', 'listen') == 'call'
+    talk.hear('선생님')
+    assert talk.hint('call', 'listen') == 'listen'
+    talk.hear('쓸 게 없어')
+    assert talk.hint('call', 'listen') is None
+
+
+def test_trim_tail():
+    """들리는 소리는 남기고 끝의 무음만 0.1초 남기고 자르는지 확인한다."""
+    sound = np.r_[np.full(1000, 9000), np.zeros(9000)].astype(np.int16)
+    assert len(trim_tail(sound, 1000)) == 1099
+    assert len(trim_tail(sound / 32768, 1000)) == 1099 and len(trim_tail(sound[2000:], 1000)) == 0
+
+
+@pytest.mark.parametrize('first,expected', [
+    ('수학책 펜 지우개', '다시 들음'), ('수학책, 펜.', '다시 들음'), ('펜', '펜'),
+    ('수학책이랑 펜 주세요', '수학책이랑 펜 주세요')])
+def test_hint_echo(first, expected):
+    """힌트의 단어들만 베낀 글이면 힌트 없이 다시 받아쓰는지 확인한다."""
+    def fake(speech, hotwords, **options):
+        """힌트가 있으면 first를, 없으면 다른 글을 돌려주는 가짜 모델이다."""
+        return [SimpleNamespace(text=first if hotwords else '다시 들음', avg_logprob=-0.3)], None
+    assert transcribe(SimpleNamespace(transcribe=fake), None, '수학책 펜 지우개') == expected
+
+
+@pytest.mark.parametrize('level,logprob,expected', [
+    (0.001, -1.0, ''), (0.001, -0.3, '펜 주세요'), (0.1, -1.0, '펜 주세요')])
+def test_quiet_sound(level, logprob, expected):
+    """작고 확신도 낮은 소리만 무시하는지 확인한다."""
+    model = SimpleNamespace(transcribe=lambda *_, **__: (
+        [SimpleNamespace(text='펜 주세요', avg_logprob=logprob)], None))
+    config = {'quiet_db': -34.0, 'quiet_logprob': -0.6, 'wake_word': '선생님'}
+    assert transcribe(model, np.full(100, level), None, config) == expected
+    config['wake_word'] = '펜'  # 호출어가 들어 있으면 작아도 남긴다
+    assert transcribe(model, np.full(100, level), None, config) == '펜 주세요'
+
+
+def test_repeated_words():
+    """같은 말을 되풀이해 적으면 하나만 남기는지 확인한다."""
+    model = SimpleNamespace(transcribe=lambda *_, **__: (
+        [SimpleNamespace(text='선생님, 선생님, 선생님.', avg_logprob=-0.3)], None))
+    assert transcribe(model, np.ones(100), None) == '선생님.'
+
+
+@pytest.mark.parametrize('answers,expected', [
+    (['3번'], [(None, '3번 힌트 주세요')]), (['펜 주세요'], [(None, '펜 주세요')]),
+    (['한 번', '네'], [('1번 맞나요?', None), (None, '1번 힌트 주세요')]),
+    (['몰라요', '4번이요'], [('number', None), (None, '4번 힌트 주세요')]),
+    (['몰라요', '글쎄요'], [('number', None), ('standby', None)]), (['아니요'], [('standby', None)])])
+def test_ask_number_dialog(answers, expected):
+    """번호를 물은 뒤 대답에 따라 명령, 확인, 다시 묻기, 대기로 이어지는지 확인한다."""
+    talk = Dialog('선생님', 5.0, lambda text: text == '펜 주세요',
+                  lambda text: ('number', 'N번 힌트 주세요') if '힌트' in text else None,
+                  lambda text: {'네': True, '아니요': False}.get(text))
+    assert talk.hear('선생님, 힌트 주세요') == ('number', None)
+    assert talk.hint('call', 'listen') is None
+    assert [talk.hear(text) for text in answers] == expected
