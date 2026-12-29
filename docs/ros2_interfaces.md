@@ -1,8 +1,8 @@
 # ROS 2 메시지·서비스·액션 정의 초안
 
-[통신 구조와 토픽명](ros2_communication.md) · v0.8 · 2026-12-29
+[통신 구조와 토픽명](ros2_communication.md) · v0.9 · 2026-12-29
 
-v0.8은 교재·필기구 이송의 XYZ 전달 방식, 표시용 품목 ID, 취소·실패 판정과 오류 코드를 정리했다. [Cyclone DDS 팀 통합 기준](cyclonedds.md), QoS와 공통 인터페이스 파일은 유지한다. 아래 규칙에는 04단계 구현 예정 사항이 포함된다.
+v0.9는 `InterpretRequest` 결과에 `class_ids` 배열을 추가하고 `FETCH` 의도를 반영했다. **액션 형식이 바뀌었으므로 이 액션을 쓰는 모든 환경에서 공통 패키지와 의존 패키지를 함께 다시 빌드한다.** 이송 XYZ, 취소·실패 판정, QoS와 [Cyclone DDS 팀 통합 기준](cyclonedds.md)은 v0.8과 같다. 아래 규칙에는 04단계 구현 예정 사항이 포함된다.
 
 공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 4개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
@@ -306,6 +306,7 @@ string text
 string intent
 string subject
 string problem_number
+string[] class_ids
 assistant_interfaces/Choice[] choices
 string code
 string detail
@@ -313,7 +314,9 @@ string detail
 string stage
 ```
 
-`intent`는 PREPARE / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+`intent`는 PREPARE / FETCH / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+
+`class_ids`는 FETCH에서 가져올 물품의 종류 ID를 말한 순서대로 담는다. “펜과 지우개 주세요”는 `["pen", "eraser"]`다. 다른 의도는 빈 배열을 보내며 작업 관리자도 FETCH에서만 읽는다. 목록이 비었거나 공백·미등록 ID가 섞이면 동작 전에 전체를 `INVALID_ITEMS`로 거절한다. `detail`은 설명과 오류 사유에만 쓰고 품목을 넣지 않는다.
 
 ### action/Observe.action
 

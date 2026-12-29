@@ -31,3 +31,12 @@ def problem_labels(problems):
     numbers = [item.problem_number for item in problems]
     return [f'{item.problem_number}번' if numbers.count(item.problem_number) == 1
             else f'{item.problem_number}번 · {item.text}' for item in problems]
+
+
+def name_objects(objects):
+    """(이름, 구역, 개별 ID) 목록을 서로 다른 선택지 문구로 바꾼다. 겹칠 때만 구역과 ID를 덧붙인다."""
+    names = [name for name, _, _ in objects]
+    for parts in (1, 2):
+        names = [name if names.count(name) == 1 else ' '.join([item[0], *item[1:1 + parts]])
+                 for name, item in zip(names, objects)]
+    return names

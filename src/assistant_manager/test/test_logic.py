@@ -363,6 +363,8 @@ def test_mock_config_ok():
     (('problems', 'q3', 'board_lines'), [4], 'problems.q3.board_lines: 문자열 목록이'),
     (('problems', 'q3', 'check_state'), 'PASS', 'problems.q3.check_state: PASSED'),
     (('requests', 'solve', 'intent'), None, 'requests.solve.intent: 항목이 없습니다'),
+    (('requests', 'fetch_book', 'class_ids'), 'pen', 'fetch_book.class_ids: 문자열 목록이'),
+    (('requests', 'fetch_book', 'class_ids'), ['pen', 1], 'fetch_book.class_ids: 문자열 목록이'),
     (('requests', 'solve', 'nubmer'), '3', 'requests.solve.nubmer: 알 수 없는')])
 def test_mock_config_errors(path, value, message):
     """잘못된 항목의 위치를 알려 주는지 확인한다. value가 None이면 항목을 지운다."""

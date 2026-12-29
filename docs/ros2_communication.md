@@ -1,8 +1,8 @@
 # 학습 비서 로봇 ROS 2 통신 설계
 
-**v0.8 · 2026-12-29 · ROS 2 Jazzy**
+**v0.9 · 2026-12-29 · ROS 2 Jazzy**
 
-교재·필기구 이송의 기준점 XYZ, 로봇 상태 확인, 취소·단절 처리와 시험 기준을 갱신했다. [PM 개발 요청 04](planning/PM/04_교재_준비_정리_및_로봇_비전_연동_개발_요청서.md)는 교재 한 권으로 모의 검증하는 단계다.
+`FETCH` 의도와 품목 배열 `class_ids`를 추가했다. 이송 기준점, 로봇 상태 확인, 취소·단절 처리는 v0.8과 같다. [PM 개발 요청 04](planning/PM/04_교재_준비_정리_및_로봇_비전_연동_개발_요청서.md)는 교재 한 권으로 모의 검증하는 단계다.
 
 **팀 확정 사항** — 통합 환경은 Cyclone DDS(`rmw_cyclonedds_cpp`)와 도메인 `50`을 사용한다. 여러 PC는 `SUBNET`으로 탐색하고 필요할 때만 상대 PC를 지정한다. 한 PC의 모의 시험은 별도 도메인과 `LOCALHOST`를 쓴다. Fast DDS Discovery Server는 팀 통합에 사용하지 않는다.
 
@@ -98,7 +98,7 @@ flowchart LR
 
 | 액션 | 타입 · 서버 | 목표 → 피드백 → 결과 |
 | --- | --- | --- |
-| `/assistant/ai/interpret` | InterpretRequest · AI | 최종 요청문 → 해석 중 → PREPARE / GRADE / HINT / SOLVE / CLEANUP, 과목, 문항 번호 또는 확인용 선택지 |
+| `/assistant/ai/interpret` | InterpretRequest · AI | 최종 요청문 → 해석 중 → PREPARE / FETCH / GRADE / HINT / SOLVE / CLEANUP, 과목, 문항 번호, 가져올 물품의 `class_ids` 또는 확인용 선택지 |
 | `/assistant/ai/observe` | Observe · AI | 구역·찾을 대상·관측 목적 → 촬영·검출·판독 → 시각이 있는 Scene과 후보 목록 |
 | `/assistant/ai/grade` · 신규 제안 | GradePage · AI | 푼 페이지의 관측 ID → 판독·채점·피드백·힌트 생성 → 문항별 채점 상태, 피드백, 힌트 |
 | `/assistant/ai/speak` · 신규 제안 | Speak · AI | 읽을 문장 → 재생 중 → 재생 완료 여부 |
