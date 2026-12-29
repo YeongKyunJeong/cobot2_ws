@@ -168,7 +168,7 @@ def check_real_ai(client):
                 bytes(item.goal_info.goal_id.uuid) for item in message.status_list), LATCHED)
     count('interpret')
     count('solve')
-    task = submit(client, 'r1').task_id
+    task = submit(client, 'r1', '3번 풀어 주세요').task_id
     asked = client.reach(task, 'WAITING_USER')
     assert asked.question == '3번, 2x 더하기 3은 11, 맞나요?'
     client.until(lambda: calls['interpret'])
@@ -182,7 +182,7 @@ def check_real_ai(client):
     assert 'SVG는 생성되지 않았습니다' in done.detail
 
     # 고정 예제가 아닌 4번은 미구현이고, 연결하지 않은 의도도 성공이 아니다.
-    task = submit(client, 'r2', '4번 문제 풀이를 써 줘').task_id
+    task = submit(client, 'r2', '4번 풀어 주세요').task_id
     assert reply(client, client.reach(task, 'WAITING_USER'), 'confirm') == 'OK'
     failed = client.reach(task, 'FAILED')
     assert (failed.code, failed.stage, failed.answer) == ('NOT_IMPLEMENTED', 'SOLVE', '')
