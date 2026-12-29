@@ -1,4 +1,4 @@
-// 로그인, 계정 만들기, 비밀번호 바꾸기.
+// 로그인, 계정 만들기, 이름과 비밀번호 바꾸기.
 import { $, api, reason, toast } from './common.js';
 
 const SHORTEST = 4;   // 비밀번호의 최소 글자 수. 서버도 같은 기준으로 확인한다.
@@ -24,6 +24,19 @@ export function openGate(enter) {
     enter(await api('accounts', { name, login_id, password }));
   });
   $('login-form').login_id.focus();
+}
+
+/** 이름을 바꾸는 양식을 켠다. show는 저장된 새 이름을 화면에 보여 줄 함수다. */
+export function openRename(show) {
+  send($('name-form'), async ({ name }) => {
+    if (!name.trim()) {
+      $('name-form').querySelector('[role=alert]').textContent = '이름을 입력해 주세요';
+      return;
+    }
+    show((await api('name', { name })).name);
+    $('account-box').close();
+    toast('이름을 바꿨어요');
+  });
 }
 
 /** 새 비밀번호의 길이와 다시 쓴 값을 확인하고, 맞지 않으면 입력란 아래에서 알린다. */
@@ -78,7 +91,12 @@ document.querySelectorAll('[data-gate]').forEach(button => {
 });
 
 $('account-close').onclick = () => $('account-box').close();
-$('account-box').onclose = () => { $('password-form').reset(); $('password-form').querySelector('[role=alert]').textContent = ''; };
+$('account-box').onclose = () => {
+  for (const form of [$('name-form'), $('password-form')]) {
+    form.reset();
+    form.querySelector('[role=alert]').textContent = '';
+  }
+};
 send($('password-form'), async ({ current, new: password, again }) => {
   if (!usable($('password-form'), password, again)) return;
   await api('password', { current, new: password });

@@ -25,6 +25,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from .intent import KEYWORDS, ask_number, ask_page, choose, interpret
 from .llm import Guesser
+from .reading import to_speech
 from .speaker import Voice, play, read_sound
 from .speech import load_model, split_speech, transcribe
 from .voice import Dialog
@@ -258,7 +259,7 @@ class VoiceNode(Node):
         goal = job.goal
         try:
             goal.publish_feedback(Speak.Feedback(stage='SYNTHESIZING'))
-            audio = self.voice.say(goal.request.text)
+            audio = self.voice.say(to_speech(goal.request.text))
             goal.publish_feedback(Speak.Feedback(stage='PLAYING'))
             finished = play(audio, self.voice.rate, lambda: goal.is_cancel_requested)
             job.code = 'OK' if finished else 'CANCELED'

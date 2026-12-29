@@ -9,28 +9,28 @@
 | 실행 환경 | `RMW_IMPLEMENTATION` | `ROS_DOMAIN_ID` | `ROS_AUTOMATIC_DISCOVERY_RANGE` |
 | --- | --- | --- | --- |
 | 여러 PC의 팀 통합과 실기 | `rmw_cyclonedds_cpp` | `50` | `SUBNET` |
-| 한 PC의 HMI 연동 시험 목표 | `rmw_cyclonedds_cpp` | `52` | `LOCALHOST` |
+| 한 PC의 HMI 연동 시험 | `rmw_cyclonedds_cpp` | `52` | `LOCALHOST` |
 | 한 PC의 작업 관리자·AI 시험 예시 | `rmw_cyclonedds_cpp` | `77` | `LOCALHOST` |
 
-같은 시험에 참여하는 노드와 ROS CLI는 같은 행을 사용한다. 단독 모의 시험은 다른 빈 도메인도 쓸 수 있다. 여러 PC에서 장비 없이 먼저 시험할 때는 다 같이 별도 시험 도메인과 `SUBNET`을 사용한다. 예를 들어 HMI 전환 후에는 `--network`만 추가하고 PM·AI도 `export ROS_DOMAIN_ID=52 ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`으로 맞춘다. `50`에는 실기 장비가 있을 수 있다. 도메인 분리는 장비 안전장치를 대신하지 않는다.
+같은 시험에 참여하는 노드와 ROS CLI는 같은 행을 사용한다. 단독 모의 시험은 다른 빈 도메인도 쓸 수 있다. 여러 PC에서 장비 없이 먼저 시험할 때는 다 같이 별도 시험 도메인과 `SUBNET`을 사용한다. 예를 들어 HMI 실행 명령에 `--network`만 추가하고 PM·AI도 `export ROS_DOMAIN_ID=52 ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`으로 맞춘다. `50`에는 실기 장비가 있을 수 있다. 도메인 분리는 장비 안전장치를 대신하지 않는다.
 
-**적용 현황** · `main@52aa004`의 HMI 실행기와 로봇 환경 스크립트에는 Fast DDS 설정이 남아 있다. 로봇 `feature/update@cae943f`는 Cyclone DDS로 변경했다. 한 PC에서 HMI 통신 모듈의 설정을 임시로 바꾸고 작업 관리자와 AI를 연결해 풀이·확인·취소를 검증했다. 기본 HMI 실행기 전환, 여러 PC 및 비전 컨테이너를 포함한 통합 시험은 남아 있다.
+**적용 현황** · HMI 백엔드와 작업 관리자 실행기, 로봇의 `pen_env.bash`는 Cyclone DDS를 사용한다. 여러 PC와 비전 컨테이너를 포함한 통합 시험은 별도로 진행한다.
 
 ## 각 담당자가 바꿀 부분
 
 | 담당 | 수정·확인할 위치 | 완료 기준 |
 | --- | --- | --- |
 | PM · 작업 관리자 | [작업 관리자 실행법](../src/assistant_manager/README.md)에 따라 실행 환경을 통일한다. 작업 관리자 자체는 터미널 설정을 상속한다. 팀에서 한 PC만 `task_manager`를 실행하고 각 PC의 브랜치·도메인·탐색 범위를 대조한다. | HMI에서 제출·확인·취소가 되고, AI 액션 결과와 같은 `task_id`의 최종 상태를 받는다. |
-| 로봇 제어 | [pen_env.bash](../scripts/pen_env.bash)의 Fast DDS 지정과 고정된 홈 경로를 확인한다. `feature/update` 병합 시 Cyclone DDS 설정을 유지하고, 경로는 스크립트 위치에서 저장소 루트를 찾도록 수정한다. 브링업·제어 노드·점검 CLI의 설정을 맞춘다. | 기존 브링업과 제어 노드가 같은 도메인에서 보이고 상태 조회가 된다. 통신 시험에는 이동·파지 명령을 사용하지 않는다. |
+| 로봇 제어 | [pen_env.bash](../scripts/pen_env.bash)의 Cyclone DDS 설정을 유지하고 고정된 홈 경로를 확인한다. 브링업·제어 노드·점검 CLI의 설정을 맞춘다. | 기존 브링업과 제어 노드가 같은 도메인에서 보이고 상태 조회가 된다. 통신 시험에는 이동·파지 명령을 사용하지 않는다. |
 | AI · 비전·음성 | [Docker 실행 환경](../src/assistant_ai/README.md)과 이미지 빌드 설정을 확인한다. ROS 노드가 실행되는 곳에 RMW를 설치하고 실행 시 환경변수를 전달한다. 호스트와 컨테이너에서 같은 `assistant_interfaces`를 각각 빌드한다. | 다른 PC에서 `ai/interpret`와 `ai/solve` 액션을 호출해 결과를 받는다. 음성을 켜면 `ai/speak`, 비전을 연결하면 카메라 입력도 점검한다. |
-| HMI · DB | [ros_node.py](../src/assistant_hmi/assistant_hmi/ros_node.py)의 `read_config()`, `ros_environment()`와 [ros.yaml](../src/assistant_hmi/config/ros.yaml)을 수정한다. [run_server.sh](../src/assistant_hmi/run_server.sh)와 [run_manager.sh](../src/assistant_hmi/run_manager.sh)가 같은 설정을 쓰는지 확인한다. | 백엔드와 작업 관리자가 각각 다른 PC에서도 연결된다. 학생 웹, 관리자 앱의 HTTP·WebSocket과 Neo4j 접속 방식은 유지한다. |
+| HMI · DB | [run_server.sh](../src/assistant_hmi/run_server.sh)와 [run_manager.sh](../src/assistant_hmi/run_manager.sh)는 [ros_node.py](../src/assistant_hmi/assistant_hmi/ros_node.py)와 [ros.yaml](../src/assistant_hmi/config/ros.yaml)을 공유한다. 두 실행기에 같은 옵션을 준다. | 백엔드와 작업 관리자가 각각 다른 PC에서도 연결된다. 학생 웹, 관리자 앱의 HTTP·WebSocket과 Neo4j 접속 방식은 유지한다. |
 
 ### HMI 실행 옵션의 전환 기준
 
 - `--team`은 도메인만 52에서 50으로 바꾼다. `--network`는 다른 PC 탐색을 허용한다. 두 옵션은 독립적으로 유지하고, 기본 실행은 로컬로 격리한다.
-- `rmw_fastrtps_cpp` 강제 지정, [Fast DDS 전용 XML](../src/assistant_hmi/config/ros_local.xml) 주입, `ROS_DISCOVERY_SERVER` 필수 검사와 공유 서버 시작 절차를 제거한다. 로컬에서는 외부 피어와 사용자 XML이 격리를 깨지 않게 한다. 네트워크 모드에서는 팀이 지정한 `ROS_STATIC_PEERS` 또는 `CYCLONEDDS_URI`를 지우지 않는다.
+- Fast DDS 전용 XML과 Discovery Server는 사용하지 않는다. 로컬에서는 `ROS_STATIC_PEERS`와 `CYCLONEDDS_URI`를 지우고, 네트워크 모드에서는 두 설정을 유지한다.
 - `--manager`는 팀 작업 관리자를 사용한다. `--ros`는 로그인 학생 변경을 알리는 별도 옵션이다. [학생 알림](../src/assistant_hmi/assistant_hmi/student_topic.py)도 같은 통신 환경을 적용한다. 이 변경으로 학생 전환 기능의 시연 범위가 달라지지 않는다.
-- [작업 관리자 통신 시험](../src/assistant_hmi/test/test_ros_manager.py)과 [학생 알림 시험](../src/assistant_hmi/test/test_student_topic.py)에서 기존 Fast DDS 전용 가정을 대체한다. 서버 주소 없이 네트워크 모드가 시작되는지, 로컬 격리·연결 복구·늦은 구독이 유지되는지 확인한다.
+- [작업 관리자 통신 시험](../src/assistant_hmi/test/test_ros_manager.py)과 [학생 알림 시험](../src/assistant_hmi/test/test_student_topic.py)에서 서버 주소 없는 네트워크 모드와 로컬 설정, 연결 복구, 늦은 구독을 확인한다.
 
 ## 실행 환경 준비
 

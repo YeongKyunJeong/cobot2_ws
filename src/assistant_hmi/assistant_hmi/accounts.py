@@ -100,6 +100,12 @@ def set_password(store, student_id, password):
         id=student_id, hash=hashed).single()))
 
 
+def set_name(store, student_id, name):
+    """학생의 이름을 바꾼다. 아이디와 학습 기록은 그대로다."""
+    store._write(lambda tx: tx.run('MATCH (u:Student {student_id: $id}) SET u.name = $name',
+                                   id=student_id, name=name).consume())
+
+
 def temporary_password():
     """관리자가 학생에게 알려 줄 임시 비밀번호를 만들어 반환한다."""
     return ''.join(secrets.choice(EASY_LETTERS) for _ in range(10))

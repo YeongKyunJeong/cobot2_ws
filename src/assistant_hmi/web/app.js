@@ -1,6 +1,6 @@
 // 학생 웹의 시작점과 공부 화면. 요청은 HTTP로 보내고, 진행 상태는 WebSocket으로 받아 그린다.
 // 작업의 성공과 완료는 스스로 판단하지 않고 백엔드가 보낸 내용만 표시한다. 로봇에는 직접 접근하지 않는다.
-import { openGate } from './account.js';
+import { openGate, openRename } from './account.js';
 import { $, api, attempt, make, place, sheetRow, state } from './common.js';
 import { loadProblems } from './practice.js';
 import { renderRecords } from './records.js';
@@ -18,12 +18,19 @@ let sending = false;
 let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
 let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
 
+/** 이름을 화면 위와 계정 창에 보여 준다. 양식은 닫으면 이 이름으로 되돌아온다. */
+function showName(name) {
+  state.student.name = name;
+  $('account').textContent = $('account-name').textContent = $('name-form').elements.name.defaultValue = name;
+}
+
 /** 로그인이 끝나면 기록을 불러오고 실시간 연결을 시작한다. */
 function enter(account) {
   state.student = account;
   $('login').remove();
   $('app').hidden = false;
-  $('account').textContent = $('account-name').textContent = account.name;
+  showName(account.name);
+  openRename(name => { showName(name); render(); });
   $('account-id').textContent = `아이디 ${account.login_id}`;
   render();
   connect();
@@ -103,7 +110,7 @@ function headline(view) {
   if (!view.task_id) {
     if (view.notice) return ['잠시 기다려 주세요', ''];
     if (view.desk_busy) return [view.message, '끝나면 바로 시작할 수 있어요.'];
-    return [`${state.student.name}, 한 페이지를 풀어 볼까요?`, '다 풀면 “선생님, 다 풀었어요”라고 말해 주세요.'];
+    return [`${state.student.name}님, 한 페이지를 풀어 볼까요?`, '다 풀면 “선생님, 다 풀었어요”라고 말해 주세요.'];
   }
   if (view.prompt) return ['', ''];
   if (view.phase === 'BLOCKED') return [view.message, '로봇이 저절로 다시 움직이지 않아요. 관리자를 불러 주세요.'];

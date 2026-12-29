@@ -4,7 +4,7 @@
 
 ## 실행
 
-[팀 통신 기준](../../docs/cyclonedds.md)은 Cyclone DDS입니다. 작업 관리자는 실행 환경을 상속합니다. 아래는 한 PC에서 시험하는 예시입니다. 여러 PC의 팀 통합에는 도메인 `50`과 `SUBNET`을 적용합니다. HMI에서 `run_manager.sh`를 실행한다면 이 노드를 중복 실행하지 마세요. 현재 HMI 실행기는 Fast DDS를 지정하므로 전환 전에는 아래 예시와 섞지 않습니다.
+[팀 통신 기준](../../docs/cyclonedds.md)은 Cyclone DDS입니다. 작업 관리자는 실행 환경을 상속합니다. 아래는 한 PC에서 시험하는 예시입니다. 여러 PC의 팀 통합에는 도메인 `50`과 `SUBNET`을 적용합니다. HMI에서 `run_manager.sh`를 실행한다면 이 노드를 중복 실행하지 마세요. HMI와 한 PC에서 시험할 때는 아래 예시의 도메인 77을 HMI 기본값인 52로 바꾸세요.
 
 ```bash
 cd ~/Project/Cobot2/cobot2_ws

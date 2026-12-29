@@ -1,11 +1,10 @@
 """팀의 작업 관리자를 모의로 켜고 실제 ROS 2 통신으로 요청·확인·취소·재시작을 시험한다.
 
-시험용 도메인을 쓰고 공유 서버도 따로 켜며, 로봇과 카메라는 쓰지 않는다. 팀 패키지를 빌드하지
+시험용 도메인을 쓰며, 로봇과 카메라는 쓰지 않는다. 팀 패키지를 빌드하지
 않았거나 install/setup.bash를 적용하지 않았으면 건너뛴다.
 """
 import os
 import signal
-import socket
 import subprocess
 import time
 from contextlib import contextmanager
@@ -25,11 +24,9 @@ RUN = Path(__file__).parents[1] / 'run_manager.sh'
 
 
 @contextmanager
-def team_manager(*options, server='192.0.2.1:11811'):
+def team_manager(*options):
     """팀의 작업 관리자를 모의로 켜고 블록이 끝나면 끈다."""
-    # 192.0.2.1은 아무도 쓰지 않는 문서용 주소다. 공유 서버가 설정된 터미널에서도 연결돼야 한다.
-    shared = {**os.environ, 'ROS_DISCOVERY_SERVER': server, 'ROS_SUPER_CLIENT': 'TRUE'}
-    process = subprocess.Popen([RUN, *options], env=shared, start_new_session=True,
+    process = subprocess.Popen([RUN, *options], start_new_session=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         yield process
@@ -180,34 +177,37 @@ def test_operator_never_pretends(env, course):
         assert wait(client, 'CANCELED')['task_id'] == task       # 작업 취소는 함께 요청한다.
 
 
-def test_network_only_when_asked(env, course, monkeypatch):
-    """--network를 붙이면 공유 서버로 이어지고, 붙이지 않으면 서버가 설정된 터미널에서도 쓰지 않는다."""
+@pytest.mark.parametrize('options, domain, discovery', [
+    ([], '52', 'LOCALHOST'),
+    (['--team'], '50', 'LOCALHOST'),
+    (['--network'], '52', 'SUBNET'),
+    (['--team', '--network'], '50', 'SUBNET'),
+])
+def test_cyclone_environment(options, domain, discovery, monkeypatch):
+    """도메인과 탐색 범위는 독립적이며 외부 피어 설정은 네트워크 모드에서만 유지한다."""
+    monkeypatch.setenv('ROS_DISCOVERY_SERVER', '192.0.2.1:11811')
+    monkeypatch.setenv('ROS_STATIC_PEERS', '192.0.2.2')
+    monkeypatch.setenv('CYCLONEDDS_URI', 'file:///tmp/team.xml')
+    values = ros_environment(read_config(options))
+    assert values['RMW_IMPLEMENTATION'] == 'rmw_cyclonedds_cpp'
+    assert values['ROS_DOMAIN_ID'] == domain
+    assert values['ROS_AUTOMATIC_DISCOVERY_RANGE'] == discovery
+    assert values['ROS_DISCOVERY_SERVER'] is None
+    assert values['FASTRTPS_DEFAULT_PROFILES_FILE'] is None
+    for key in ('ROS_STATIC_PEERS', 'CYCLONEDDS_URI'):
+        assert values.get(key, os.environ[key]) == (os.environ[key] if '--network' in options else None)
+
+
+def test_network_without_discovery_server(env, course, monkeypatch):
+    """공유 서버 없이 --network로 연결한다. 시험용 트래픽은 루프백에만 보낸다."""
     _, store, prefix = env
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
-        free.bind(('127.0.0.1', 0))
-        port = str(free.getsockname()[1])
-    server = f'127.0.0.1:{port}'
-    monkeypatch.setenv('ROS_DISCOVERY_SERVER', server)
-    assert ros_environment(read_config(()))['ROS_DISCOVERY_SERVER'] is None
-    assert read_config(['--team'])['domain_id'] == 50 and read_config(())['domain_id'] == 52
-    discovery = subprocess.Popen(['fastdds', 'discovery', '-i', '0', '-l', '127.0.0.1', '-p', port],
-                                 start_new_session=True, stdout=subprocess.DEVNULL)
-    try:
-        with team_manager('--network', server=server), \
-                backend(store, course, '--network') as client:
-            login(client, prefix + 'a')
-            connect_team(client)
-            ask(client)
-            reply(client, 'confirm')
-            assert wait(client, 'PREVIEWED')['answer'] == 'x=4'
-    finally:
-        os.killpg(discovery.pid, signal.SIGTERM)
-        discovery.wait()
-
-
-@pytest.mark.parametrize('server', ['', ';;;', '8.8.8.8:11811', 'example.com:11811'])
-def test_network_needs_a_private_server(monkeypatch, server):
-    """공유 서버 주소가 없거나 잘못됐으면 이유를 알리고 끝낸다."""
-    monkeypatch.setenv('ROS_DISCOVERY_SERVER', server)
-    with pytest.raises(SystemExit, match='공유 서버'):
-        read_config(['--network'])
+    monkeypatch.delenv('ROS_DISCOVERY_SERVER', raising=False)
+    monkeypatch.setenv('ROS_STATIC_PEERS', '127.0.0.1')
+    monkeypatch.setenv('CYCLONEDDS_URI', '<CycloneDDS><Domain><General><Interfaces>'
+                       '<NetworkInterface name="lo"/></Interfaces></General></Domain></CycloneDDS>')
+    with team_manager('--network'), backend(store, course, '--network') as client:
+        login(client, prefix + 'a')
+        connect_team(client)
+        ask(client)
+        reply(client, 'confirm')
+        assert wait(client, 'PREVIEWED')['answer'] == 'x=4'

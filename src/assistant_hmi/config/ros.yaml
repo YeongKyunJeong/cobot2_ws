@@ -2,8 +2,7 @@
 # run_server.sh와 run_manager.sh가 함께 쓴다.
 domain_id: 52         # HMI를 우리끼리 시험할 때
 team_domain_id: 50    # 팀과 통신할 때. run_server.sh에 --team을 붙이면 쓴다. 실제 로봇도 이 번호를 쓴다.
-# --network를 붙이면 터미널의 공유 Discovery 서버(ROS_DISCOVERY_SERVER)로 다른 PC와도 통신한다. 이때는
-# 도메인이 달라도 같은 서버에 붙은 노드끼리 이어진다.
+# --network를 붙이면 Cyclone DDS의 탐색 범위가 LOCALHOST에서 SUBNET으로 바뀐다.
 
 # --ros를 붙였을 때 지금 로그인한 학생을 알리는 토픽. 팀 문서에는 시연 후 연동할 제안으로 들어 있다.
 active_student_topic: /assistant/hmi/active_student

@@ -38,6 +38,12 @@ class PasswordChange(BaseModel):
     new: NewPassword
 
 
+class NameChange(BaseModel):
+    """이름 바꾸기 요청. 이름은 다른 학생과 같아도 된다."""
+
+    name: Text
+
+
 class TaskRequest(BaseModel):
     """작업 요청. request_id는 버튼을 한 번 누를 때 화면이 만드는 고유 번호다."""
 

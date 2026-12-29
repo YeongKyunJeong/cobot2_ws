@@ -3,7 +3,7 @@
 # --manager는 가짜 대신 팀의 작업 관리자(run_manager.sh)와 연결하고,
 # --ros는 로그인한 학생이 바뀔 때 ROS 2 노드에 알린다. 함께 쓸 수 있다.
 # 시험용 도메인(52)을 쓰며, --team을 더하면 실제 로봇도 쓰는 팀 도메인(50)을 쓴다.
-# --network를 더하면 터미널에 설정된 공유 Discovery 서버로 다른 PC와도 통신한다.
+# --network를 더하면 Cyclone DDS가 같은 서브넷의 다른 PC도 탐색한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 set -a
