@@ -3,6 +3,7 @@
 
 입력: 마이크, config/ai.yaml, sounds/*.wav. 출력: 화면과 스피커.
 GPU를 사용한다. 음성을 저장하거나 외부로 보내지 않으며 ROS를 사용하지 않는다.
+--llm을 붙이면 호출어 뒤에 한 말을 규칙이 모를 때 받아쓴 글자를 OpenAI로 보낸다.
 """
 import argparse
 import sys
@@ -14,9 +15,9 @@ import yaml
 
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE))
-from assistant_ai.intent import KEYWORDS, interpret  # noqa: E402
-from assistant_ai.speaker import play, read_sound  # noqa: E402
-from assistant_ai.speech import load_model, split_speech, transcribe  # noqa: E402
+from assistant_ai.intent import KEYWORDS, ask_number, choose, interpret  # noqa: E402
+from assistant_ai.speaker import Voice, play, read_sound  # noqa: E402
+from assistant_ai.speech import load_model, loudness, split_speech, transcribe  # noqa: E402
 from assistant_ai.voice import Dialog  # noqa: E402
 
 
@@ -25,12 +26,24 @@ def main():
     import sounddevice as sd
     parser = argparse.ArgumentParser(description='호출어 대화 시험')
     parser.add_argument('--busy', action='store_true', help='로봇이 작업 중인 상황을 시험')
-    busy = parser.parse_args().busy
+    parser.add_argument('--llm', action='store_true', help='모르는 말을 GPT-4o로 추측해 되묻기')
+    args = parser.parse_args()
+    busy = args.busy
     config = yaml.safe_load((PACKAGE / 'config/ai.yaml').read_text())['/**']['ros__parameters']
     keywords = {key: config[f'{key.lower()}_keywords'] for key in KEYWORDS}
-    phrases = yaml.safe_load((PACKAGE / 'sounds/sounds.yaml').read_text())['phrases']
+    sounds = yaml.safe_load((PACKAGE / 'sounds/sounds.yaml').read_text())
+    phrases = sounds['phrases']
+    guess = lambda text: None  # noqa: E731
+    voice = Voice(sounds)
+    if args.llm:
+        from assistant_ai.llm import Guesser
+        guess = Guesser(config['llm_model'], config['llm_timeout_seconds']).guess
     dialog = Dialog(config['wake_word'], config['listen_seconds'],
-                    lambda text: interpret(text, keywords)[0] != 'UNKNOWN')
+                    lambda text: interpret(text, keywords)[0] != 'UNKNOWN',
+                    lambda text: ask_number(text, keywords) or guess(text),
+                    lambda text: choose(text, [(True, '맞아요'), (False, '아니에요')],
+                                        config['yes_words'], config['no_words']),
+                    config['phantoms'])
     print('모델을 불러오는 중...')
     model = load_model(config['whisper_model'])
     empty = np.zeros(0, np.float32)
@@ -49,17 +62,20 @@ def main():
                 sound = dialog.check_timeout(time.monotonic(),
                                              len(audio) > config['sample_rate'] // 2)
             else:
-                hint = config['wake_word'] if dialog.deadline is None else None
-                text = transcribe(model, speech, hint)
+                hint = dialog.hint(config['call_hint'], config['listen_hint'])
+                text = transcribe(model, speech, hint, config)
                 sound, command = dialog.hear(text, busy)
-                print(f'들은 말  {text}')
+                print(f'들은 말  {text or "(작은 소리, 무시)"}  [{loudness(speech):.0f} dB]')
                 if command:
                     intent, _, number, items = interpret(command, keywords)
                     print('  ▶ 명령 ', ' '.join([intent, number and f'{number}번', *items]))
             if sound:
                 stream.stop()  # 로봇의 목소리를 듣지 않게 한다
-                print(f'  로봇  {phrases[sound]}')
-                play(*read_sound(PACKAGE / 'sounds' / f'{sound}.wav'))
+                print(f'  로봇  {phrases.get(sound, sound)}')
+                if sound in phrases:
+                    play(*read_sound(PACKAGE / 'sounds' / f'{sound}.wav'))
+                else:
+                    play(voice.say(sound), voice.rate)
                 audio = empty
                 stream.start()
                 dialog.start_timer(time.monotonic())

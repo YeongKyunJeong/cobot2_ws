@@ -1,6 +1,8 @@
 """호출어 대화의 순서를 정한다. 글자와 시각만 받으며 마이크·스피커·ROS를 사용하지 않는다."""
 import re
 
+from .intent import find_number
+
 
 class Dialog:
     """알아들은 말마다 재생할 안내 음성과 실행할 명령을 정하는 객체.
@@ -9,13 +11,16 @@ class Dialog:
     """
 
     def __init__(self, wake_word, listen_seconds, is_command, guess=lambda text: None,
-                 agree=lambda text: None):
+                 agree=lambda text: None, phantoms=()):
         """is_command는 문장이 아는 명령인지 True/False로 답하는 함수다.
 
-        guess는 모르는 문장의 (확인 질문, 명령 문장)이나 None을, agree는 대답이 긍정이면 True,
-        부정이면 False, 알 수 없으면 None을 주는 함수다.
+        guess는 모르는 문장의 (확인 질문, 명령 문장)이나 None을 준다. 명령 문장에 N번이 있으면
+        번호를 묻는 질문이다. agree는 대답이 긍정이면 True,
+        부정이면 False, 알 수 없으면 None을 주는 함수다. phantoms는 말끝에서 지울 정규식 목록이다.
         """
         self.wake = re.compile(rf'\s*{re.escape(wake_word)}(?:[\s,.!?~]+|$)')
+        self.tail = re.compile(
+            rf'(?:[\s,.!?~]*(?:^|(?<=[\s,.!?~]))(?:{"|".join([re.escape(wake_word), *phantoms])})[\s,.!?~]*)+$')
         self.listen_seconds = listen_seconds
         self.is_command, self.guess, self.agree = is_command, guess, agree
         self.pending = None  # 확인 질문을 하고 긍정을 기다리는 명령 문장
@@ -24,11 +29,14 @@ class Dialog:
         self.asked = None  # 이미 한 번 되물은 질문 ID
 
     def split_wake(self, text):
-        """문장을 받을 때마다 호출한다. (호출어로 시작했는지, 호출어를 뺀 문장)을 반환한다."""
+        """문장을 받을 때마다 호출한다. (호출어로 시작했는지, 호출어를 뺀 문장)을 반환한다.
+
+        Whisper가 말끝에 지어낸 말과 호출어도 뺀다.
+        """
         called = False
         while match := self.wake.match(text):
             called, text = True, text[match.end():]
-        return called, text.strip()
+        return called, self.tail.sub('', text).strip()
 
     def hear(self, text, busy=False):
         """한 마디를 알아들을 때마다 호출한다. (안내 음성 이름, 명령 문장)을 반환한다.
@@ -50,6 +58,8 @@ class Dialog:
         if not text:
             self.retried = False
             return self.wait('called')
+        if pending and 'N번' in pending:
+            return self.take_number(text, pending)
         agreed = self.agree(text) if pending else None
         if agreed:
             self.deadline = None
@@ -66,6 +76,25 @@ class Dialog:
             return 'standby', None
         self.retried = True
         return self.wait('retry')
+
+    def take_number(self, text, pending):
+        """번호를 물은 뒤 명령이 아닌 말을 들으면 hear에서 호출한다. hear와 같은 값을 반환한다.
+
+        글자로 적힌 번호는 맞는지 확인한다. 번호가 없으면 한 번 더 묻고, 거절하면 대기로 돌아간다.
+        """
+        number, sure = find_number(text)
+        if number:
+            command = pending.replace('N', number)
+            if sure:
+                self.deadline = None
+                return None, command
+            self.pending = command
+            return self.wait(f'{number}번 맞나요?')
+        if self.retried or self.agree(text) is False:
+            self.deadline = None
+            return 'standby', None
+        self.retried, self.pending = True, pending
+        return self.wait('number')
 
     def answer(self, text, prompt_id, choose):
         """작업 관리자의 질문을 받은 동안 hear 대신 호출한다. (안내 음성 이름, 선택지 ID)를 반환한다.
@@ -89,6 +118,12 @@ class Dialog:
         """hear에서 호출한다. 명령을 기다리는 상태로 바꾸고 (안내 음성, None)을 반환한다."""
         self.deadline = float('inf')  # 안내 음성이 끝난 뒤 start_timer가 정한다
         return sound, None
+
+    def hint(self, call_hint, listen_hint):
+        """받아쓰기 직전에 호출한다. 지금 기다리는 말에 맞는 힌트를, 네/아니요를 기다리면 None을 반환한다."""
+        if self.deadline is None:
+            return call_hint
+        return None if self.pending else listen_hint
 
     def start_timer(self, now):
         """안내 음성 재생이 끝나면 호출한다. 기다리는 중이면 마감 시각(초)을 정한다."""

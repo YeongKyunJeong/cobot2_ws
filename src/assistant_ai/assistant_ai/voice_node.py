@@ -23,7 +23,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
-from .intent import KEYWORDS, choose, interpret
+from .intent import KEYWORDS, ask_number, choose, interpret
 from .llm import Guesser
 from .speaker import Voice, play, read_sound
 from .speech import load_model, split_speech, transcribe
@@ -54,12 +54,13 @@ class VoiceNode(Node):
         self.config = {name: self.get_parameter(name).value for name in (
             'sample_rate', 'block_seconds', 'end_silence_seconds', 'speech_threshold',
             'speech_pad_seconds', 'max_seconds', 'microphone', 'wake_word', 'idle_phases',
-            'yes_words', 'no_words')}
+            'yes_words', 'no_words', 'call_hint', 'listen_hint',
+            'phantoms', 'quiet_db', 'quiet_logprob')}
         self.keywords = {key: self.get_parameter(key.lower() + '_keywords').value
                          for key in KEYWORDS}
         self.dialog = Dialog(self.config['wake_word'], self.get_parameter('listen_seconds').value,
                              lambda text: interpret(text, self.keywords)[0] != 'UNKNOWN',
-                             self.guess, self.agree)
+                             self.guess, self.agree, self.config['phantoms'])
         self.guesser = self.open_guesser()
         self.sounds = Path(get_package_share_directory('assistant_ai')) / 'sounds'
         config = yaml.safe_load((self.sounds / 'sounds.yaml').read_text())
@@ -101,7 +102,8 @@ class VoiceNode(Node):
     def guess(self, text):
         """Dialog가 모르는 말을 들으면 호출한다. (확인 질문, 명령 문장)이나 None을 반환한다."""
         try:
-            return self.guesser and self.guesser.guess(text)
+            return (ask_number(text, self.keywords)
+                    or self.guesser and self.guesser.guess(text))
         except Exception as error:  # 인터넷이 끊겨도 음성 입력은 계속한다
             self.get_logger().warning(f'LLM 응답 실패: {type(error).__name__}')
             return None
@@ -236,9 +238,10 @@ class VoiceNode(Node):
         block = stream.read(stream.blocksize)[0][:, 0]
         speech, self.audio = split_speech(np.concatenate([self.audio, block]), self.config)
         if speech is not None:
-            calling = self.dialog.deadline is None and not self.is_asked(self.task)
+            hint = None if self.is_asked(self.task) else self.dialog.hint(
+                self.config['call_hint'], self.config['listen_hint'])
             self.set_state('TRANSCRIBING')
-            self.hear(transcribe(self.model, speech, self.config['wake_word'] if calling else None))
+            self.hear(transcribe(self.model, speech, hint, self.config))
         elif sound := self.dialog.check_timeout(time.monotonic(), len(self.audio) > rate // 2):
             self.jobs.put(sound)
             self.rest()

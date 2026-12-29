@@ -13,6 +13,7 @@ FINISHED = ('SUCCEEDED', 'PREVIEWED', 'CANCELED', 'FAILED')
 # 하위 단계별 (phase, stage)
 STEPS = {'interpret': ('INTERPRETING', 'INTERPRET'), 'observe': ('OBSERVING', 'READ_PAGE'),
          'solve': ('SOLVING', 'SOLVE'), 'write': ('EXECUTING', 'WRITE')}
+ITEM_STEPS = ('look', 'move')  # 물품 관측과 로봇 동작. (phase, stage)는 item_flow가 정한다
 
 
 def new_id():
@@ -23,18 +24,25 @@ def new_id():
 class TaskLogic:
     """작업 관리자의 판단을 맡는 객체. 현재 상태는 state에 있고 바뀔 때마다 on_change를 부른다."""
 
-    def __init__(self, worker, on_change):
-        """worker는 하위 단계 실행기, on_change는 상태 발행 함수다. IDLE 상태로 시작한다."""
+    def __init__(self, worker, on_change, items=None):
+        """worker는 하위 단계 실행기, on_change는 상태 발행 함수다. IDLE 상태로 시작한다.
+
+        items는 물품 준비·정리를 맡는 ItemFlow다. 없으면 해당 의도를 NOT_IMPLEMENTED로 끝낸다.
+        """
+        self.items = items
+        if items:
+            items.logic = self
         self.worker, self.on_change = worker, on_change
         self.state = TaskState(phase='IDLE', code='OK', detail=worker.describe(''))
         self.session_id = ''
         self.requests = {}  # 접수한 요청. request_id: (source, text, task_id)
-        self.running = None  # 진행 중인 하위 단계의 step_id
+        self.running = self.kind = None  # 진행 중인 하위 단계의 step_id와 종류
+        self.subject, self.class_ids = '', []  # 해석 결과의 과목과 가져올 종류 ID
         self.on_answer = None  # 현재 질문의 답을 받을 함수
         self.selected = None  # 확인 중인 (관측 ID, ProblemCandidate 원본)
-        self.intents = {'PREPARE': self.start_prepare, 'GRADE': self.start_grade,
-                        'HINT': self.start_hint, 'SOLVE': self.start_solve,
-                        'CLEANUP': self.start_cleanup}
+        self.intents = {'PREPARE': self.start_items, 'FETCH': self.start_items,
+                        'CLEANUP': self.start_items, 'GRADE': self.start_grade,
+                        'HINT': self.start_hint, 'SOLVE': self.start_solve}
 
     # 서비스 요청 ------------------------------------------------------------
 
@@ -55,6 +63,7 @@ class TaskLogic:
         self.session_id = self.session_id or new_id()
         task_id = new_id()
         self.requests[request_id] = source, text, task_id
+        self.subject, self.class_ids = '', []
         self.state = TaskState(session_id=self.session_id, task_id=task_id,
                                request_text=text.strip(), code='OK')
         self.run('interpret', self.after_interpret)
@@ -64,7 +73,8 @@ class TaskLogic:
         """task/answer에서 호출한다. (접수 여부, 코드, 설명)을 반환한다. 질문마다 한 번만 받는다."""
         state = self.state
         current = state.task_id, state.prompt_id
-        if state.phase != 'WAITING_USER' or (task_id, prompt_id) != current:
+        if (state.phase != 'WAITING_USER' or not prompt_id
+                or (task_id, prompt_id) != current):
             return False, 'STALE_PROMPT', '이미 끝났거나 현재 질문이 아닙니다.'
         if choice_id not in [item.choice_id for item in state.choices]:
             return False, 'INVALID_CHOICE', '현재 질문의 선택지가 아닙니다.'
@@ -91,32 +101,37 @@ class TaskLogic:
             if self.running:
                 self.worker.cancel(self.running)
             else:
-                self.change(phase='CANCELED')
+                self.finish_cancel()
         return True, 'OK', ''
 
     # 하위 단계 --------------------------------------------------------------
 
-    def run(self, kind, after, problem=None):
+    def run(self, kind, after, request=None, shown=None):
         """하위 단계를 새 step_id로 시작한다. 성공하면 결과를 after(outcome)로 넘긴다.
 
-        problem은 풀이 단계에 전달할 문항 원본이다.
+        request는 실행기에 전달할 문항 원본이나 목표 필드, shown은 표시할 (phase, stage)다.
         """
-        phase, stage = STEPS[kind]
-        self.running, self.after = new_id(), after
+        phase, stage = shown or STEPS[kind]
+        self.running, self.kind, self.after = new_id(), kind, after
         self.change(phase=phase, stage=stage, step_id=self.running,
                     detail=self.worker.describe(kind))
-        self.worker.start(self.running, kind, self.state, self.finish, problem)
+        self.worker.start(self.running, kind, self.state, self.finish, request)
+
+    def progress(self, step_id, detail):
+        """실행기가 진행 상황을 알릴 때 호출한다. 현재 단계의 설명만 바꾼다."""
+        if step_id == self.running and detail != self.state.detail:
+            self.change(detail=detail)
 
     def finish(self, step_id, outcome):
         """실행기가 단계를 끝냈을 때 호출한다. 지난 단계의 결과는 무시한다."""
         if step_id != self.running:
             return
         self.running = None
+        failed = self.kind in ITEM_STEPS and outcome.status == 'ABORTED'
         if not outcome.stopped:
-            self.change(phase='BLOCKED', code=outcome.code,
-                        detail=outcome.detail or '정지 여부를 확인하지 못했습니다.')
-        elif self.state.phase == 'CANCELING':
-            self.change(phase='CANCELED')
+            self.block(outcome.code, outcome.detail or '정지 여부를 확인하지 못했습니다.')
+        elif self.state.phase == 'CANCELING' and not failed:
+            self.finish_cancel()
         elif outcome.status != 'SUCCEEDED':
             self.fail(outcome.code, outcome.detail)
         else:
@@ -130,6 +145,9 @@ class TaskLogic:
         choices = [item for item in outcome.data.get('choices', [])
                    if item.choice_id in self.intents]
         self.state.problem_number = outcome.data.get('problem_number', '')
+        self.subject = outcome.data.get('subject', '')
+        if intent == 'FETCH':
+            self.class_ids = list(outcome.data.get('class_ids', []))
         if intent in self.intents:
             self.start_intent(intent)
         elif choices:
@@ -146,9 +164,12 @@ class TaskLogic:
         """아직 연결하지 않은 의도의 작업을 성공으로 기록하지 않고 끝낸다."""
         self.fail('NOT_IMPLEMENTED', f'{self.state.intent} 기능은 아직 연결되지 않았습니다.')
 
-    def start_prepare(self):
-        """학습 준비 진입점. 관측과 물품 이송은 이후 단계에서 연결한다."""
-        self.not_implemented()
+    def start_items(self):
+        """준비·가져오기·정리 진입점. 물품 순서를 맡은 ItemFlow로 넘긴다."""
+        if self.items:
+            self.items.begin(self.state.intent, self.subject, self.class_ids)
+        else:
+            self.not_implemented()
 
     def start_grade(self):
         """채점 진입점. 촬영과 채점, 힌트 보관은 이후 단계에서 연결한다."""
@@ -156,10 +177,6 @@ class TaskLogic:
 
     def start_hint(self):
         """힌트 진입점. 보관한 힌트 공개는 채점을 연결한 뒤 구현한다."""
-        self.not_implemented()
-
-    def start_cleanup(self):
-        """정리 진입점. 물품 복귀와 세션 종료는 이후 단계에서 연결한다."""
         self.not_implemented()
 
     # 풀이 ------------------------------------------------------------------
@@ -223,8 +240,7 @@ class TaskLogic:
         if outcome.code == 'PREVIEW_ONLY':
             self.change(phase='PREVIEWED', code=outcome.code, detail=outcome.detail)
         else:
-            self.change(phase='BLOCKED', code='MODE_MISMATCH',
-                        detail=f'미리보기에서 예상하지 못한 결과 {outcome.code}을(를) 받았습니다.')
+            self.block('MODE_MISMATCH', f'미리보기에서 예상하지 못한 결과 {outcome.code}을(를) 받았습니다.')
 
     # 상태 ------------------------------------------------------------------
 
@@ -241,7 +257,33 @@ class TaskLogic:
 
     def fail(self, code, detail):
         """작업을 계속할 수 없을 때 호출한다. 사유를 담아 FAILED로 끝낸다."""
-        self.change(phase='FAILED', code=code, detail=detail)
+        if not self.block_if_unsafe():
+            self.change(phase='FAILED', code=code, detail=detail)
+
+    def finish_cancel(self):
+        """진행 중인 단계가 끝난 뒤 호출한다. 작업을 CANCELED로 끝낸다."""
+        if not self.block_if_unsafe():
+            self.change(phase='CANCELED', detail=self.worker.describe(self.kind))
+
+    def succeed(self):
+        """물품 작업의 모든 확인이 끝나면 호출한다. 정리까지 마쳤으면 학습 세션을 닫는다."""
+        self.state.current_object_id = ''
+        self.change(phase='SUCCEEDED', code='OK', detail=self.worker.describe(self.kind))
+        if self.state.intent == 'CLEANUP':
+            self.session_id = ''
+            self.items.forget()
+
+    def block(self, code, detail):
+        """현장 확인이 필요할 때 호출한다. 다음 동작을 막고 BLOCKED로 둔다."""
+        self.close_question()
+        self.change(phase='BLOCKED', code=code, detail=detail)
+
+    def block_if_unsafe(self):
+        """물품 작업을 끝내기 전에 로봇이 위험한 상태면 BLOCKED로 두고 True를 반환한다."""
+        hazard = self.items and self.items.script and self.items.robot.hazard()
+        if hazard:
+            self.block(*hazard)
+        return bool(hazard)
 
     def change(self, **fields):
         """상태 필드를 바꾸고 발행 함수를 부른다."""
@@ -249,4 +291,6 @@ class TaskLogic:
             setattr(self.state, name, value)
         if self.state.phase in (*FINISHED, 'BLOCKED'):
             self.selected = None
+            if self.items:
+                self.state.unresolved_ids = self.items.close()
         self.on_change(self.state)

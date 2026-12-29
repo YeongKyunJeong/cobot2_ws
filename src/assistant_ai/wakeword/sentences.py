@@ -16,13 +16,13 @@ import yaml
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path[:0] = [str(HERE), str(HERE.parent)]
-from assistant_ai.intent import KEYWORDS, choose, interpret  # noqa: E402
+from assistant_ai.intent import KEYWORDS, choose, find_number, interpret  # noqa: E402
 from assistant_ai.speech import load_model, split_speech, transcribe  # noqa: E402
 from assistant_ai.voice import Dialog  # noqa: E402
 from compare import read, with_silence  # noqa: E402
 from record import level, record, save  # noqa: E402
 
-GROUPS = ('commands', 'answers')
+GROUPS = ('commands', 'answers', 'numbers')
 
 
 def record_all(clips, session, config):
@@ -67,13 +67,15 @@ def hear_command(speeches, listening, write, voice, keywords):
     listening은 "네. 부르셨어요?" 뒤에 한 말인지다. 명령으로 받지 않으면 UNKNOWN이다.
     """
     dialog = Dialog(voice['wake_word'], voice['listen_seconds'],
-                    lambda text: interpret(text, keywords)[0] != 'UNKNOWN')
+                    lambda text: interpret(text, keywords)[0] != 'UNKNOWN',
+                    phantoms=voice['phantoms'])
     if listening:
         dialog.wait('called')
     texts = []
     for speech in speeches:
-        texts.append(write(speech, voice['wake_word'] if dialog.deadline is None else None))
+        texts.append(write(speech, dialog.hint(voice['call_hint'], voice['listen_hint'])))
         _, command = dialog.hear(texts[-1])
+        dialog.wait('retry') if listening else None  # 채점에서는 되물은 뒤에도 끝까지 듣는다
         if command:
             intent, _, number, items = interpret(command, keywords)
             return ' / '.join(texts), ' '.join(filter(None, [intent, number, *items]))
@@ -86,6 +88,12 @@ def hear_answer(speeches, write, voice):
     found = [choose(text, [(True, '맞아요'), (False, '아니에요')],
                     voice['yes_words'], voice['no_words']) for text in texts]
     return ' / '.join(texts), next((answer for answer in found if answer is not None), None)
+
+
+def hear_number(speeches, write):
+    """번호 대답 하나를 채점할 때 호출한다. (받아쓴 글, 문항 번호)를 반환한다. 모르면 번호가 None이다."""
+    texts = [write(speech, None) for speech in speeches]
+    return ' / '.join(texts), next(filter(None, (find_number(text)[0] for text in texts)), None)
 
 
 def judge(expected, actual):
@@ -106,6 +114,8 @@ def score(clips, voice, write):
         speeches = split_all(read(path), voice)
         if isinstance(expected, bool):
             text, actual = hear_answer(speeches, write, voice)
+        elif expected.isdigit():
+            text, actual = hear_number(speeches, write)
         else:
             text, actual = hear_command(speeches, not sentence.startswith(voice['wake_word']),
                                         write, voice, keywords)
@@ -138,7 +148,7 @@ def main():
         sys.exit(f'{args.session}회차 녹음이 없습니다.')
     voice = yaml.safe_load((HERE.parent / 'config/ai.yaml').read_text())['/**']['ros__parameters']
     model = load_model(voice['whisper_model'])
-    counts = score(clips, voice, lambda speech, hint: transcribe(model, speech, hint))
+    counts = score(clips, voice, lambda speech, hint: transcribe(model, speech, hint, voice))
     print(f'\n전체 {sum(counts.values())}개 ·', ', '.join(f'{k} {v}개' for k, v in counts.items()))
 
 

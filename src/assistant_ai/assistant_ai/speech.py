@@ -4,8 +4,11 @@ requirements-voice.txt의 라이브러리와 GPU를 사용한다. 음성을 저�
 """
 import ctypes
 import os
+import re
 import sys
 from pathlib import Path
+
+import numpy as np
 
 LIBRARIES = Path(__file__).resolve().parents[3] / '.venv-voice'  # 도커에서는 없어도 된다
 if LIBRARIES.is_dir():
@@ -44,8 +47,26 @@ def split_speech(audio, config):
     return None, audio
 
 
-def transcribe(model, speech, hint):
-    """끝난 말소리 한 마디를 글자로 바꿔 반환한다. hint는 잘 알아들어야 할 단어다."""
-    segments, _ = model.transcribe(speech, language='ko', beam_size=5, hotwords=hint,
-                                   condition_on_previous_text=False)
-    return ''.join(segment.text for segment in segments).strip()
+def loudness(speech):
+    """말소리 한 마디의 평균 크기를 dB로 반환한다. 0이 마이크가 담을 수 있는 최대 크기다."""
+    return 20 * np.log10(np.sqrt(np.mean(np.square(speech))) + 1e-9)
+
+
+def transcribe(model, speech, hint, config=None):
+    """끝난 말소리 한 마디를 글자로 바꿔 반환한다. hint는 잘 알아들어야 할 단어다.
+
+    Whisper가 말 대신 hint의 단어들을 베껴 쓴 것 같으면 hint 없이 다시 받아쓴다.
+    config를 주면 작고 확신도 낮은 소리는 말이 아닌 것으로 보고 빈 문자열을 반환한다.
+    멀리서 부를 수 있으므로 호출어는 작아도 남긴다.
+    """
+    segments = list(model.transcribe(speech, language='ko', beam_size=5, hotwords=hint,
+                                     condition_on_previous_text=False)[0])
+    text = ''.join(segment.text for segment in segments).strip()
+    if (config and segments and config['wake_word'] not in text
+            and loudness(speech) < config['quiet_db']
+            and min(segment.avg_logprob for segment in segments) < config['quiet_logprob']):
+        return ''
+    words = set(re.findall(r'\w+', text))
+    if hint and len(words) > 1 and words <= set(hint.split()):
+        return transcribe(model, speech, None, config)
+    return re.sub(r'\b(\w+)(?:[\s,.!?]+\1\b)+', r'\1', text)  # 같은 말을 되풀이해 적으면 하나만 남긴다

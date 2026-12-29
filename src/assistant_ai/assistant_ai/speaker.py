@@ -27,10 +27,17 @@ def read_sound(path):
         return np.frombuffer(file.readframes(file.getnframes()), np.int16), file.getframerate()
 
 
+def trim_tail(audio, rate):
+    """재생 직전에 호출한다. 들리지 않는 끝부분을 잘라 반환한다. 재생이 끝나야 마이크를 켤 수 있다."""
+    level = np.abs(audio / (32768 if audio.dtype == np.int16 else 1))
+    heard = np.flatnonzero(level > 0.003)  # 최대 크기의 0.3%. 말끝 울림보다 작다
+    return audio[:heard[-1] + rate // 10] if len(heard) else audio[:0]
+
+
 def play(audio, rate, stop=lambda: False):
     """소리를 스피커로 재생한다. 끝까지 재생하면 True, stop()이 참이 되어 멈추면 False를 반환한다."""
     import sounddevice as sd
-    sd.play(audio, rate)
+    sd.play(trim_tail(audio, rate), rate)
     while sd.get_stream().active:
         if stop():
             sd.stop()

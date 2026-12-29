@@ -7,11 +7,13 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 
 | 확인할 내용 | 바로가기 |
 | --- | --- |
-| 학습 준비·채점과 힌트·요청 시 풀이 판서와 음성 해설·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서 v1.6](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF · 12월 24일 이전 기획](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
-| 학생 웹·관리자 PC, 음성 문항 지정과 학습 이력 | [HMI 4차 기획안](docs/planning/학습비서_화면_설계.md) · [학생 웹 시안](docs/planning/screens/student-web.svg) · [관리자 PC 시안](docs/planning/screens/operator-pc.svg) |
+| 학습 준비·채점과 힌트·요청 시 풀이 판서와 음성 해설·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서 v1.7](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF · 12월 24일 이전 기획](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
+| 학생 웹·관리자 PC, 음성 문항 지정과 학습 이력 | [HMI 5차 기획안](docs/planning/학습비서_화면_설계.md) · [학생 웹 시안](docs/planning/screens/student-web.svg) · [관리자 PC 시안](docs/planning/screens/operator-pc.svg) |
 | 담당별 일일 계획, 판서 지우기 개발 및 통합 시험 기준 | [개발·통합 일정](docs/planning/학습비서_개발_통합_일정.md) · [진행 상황 기록용 Excel](docs/planning/outputs/20261224-plan/학습비서_개발_통합_일정.xlsx) |
 | 팀 통신 환경과 담당별 변경 사항 | [Cyclone DDS 설정 · AI Docker · 통합 시험](docs/cyclonedds.md) |
-| 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명 v0.7](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안 v0.7](docs/ros2_interfaces.md) |
+| 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명 v0.9](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안 v0.9](docs/ros2_interfaces.md) |
+| 과목별 준비·지정 물품 가져오기·정리 연동 시험 | [PM 개발 요청 04 v1.1](docs/planning/PM/04_교재_준비_정리_및_로봇_비전_연동_개발_요청서.md) · [04-1 검토 결과](docs/planning/PM/04-1_기획_문서_수정_요청서.md) · [04-2 관리자 복구](docs/planning/PM/04-2_BLOCKED_복구_및_HMI_연동_제안.md) |
+| FETCH 품목 전달 방식 변경 | [PM 수정 개발 요청 04-3 · class_ids 배열 전환](docs/planning/PM/04-3_FETCH_품목_배열_전환_수정_개발_요청서.md) |
 | 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
 
 **2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
