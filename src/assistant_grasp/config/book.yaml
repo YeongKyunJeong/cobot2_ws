@@ -1,0 +1,16 @@
+# 책과 가상 카메라의 설정. 길이는 m, 각도는 도, 좌표는 로봇 베이스 기준(x 앞, y 왼쪽, z 위).
+# 책 크기는 AI 담당이 팀에 알려 준 수매씽의 실제 값(30×22cm, 두께 1cm)이다.
+book: {length: 0.30, width: 0.22, thickness: 0.01}   # length는 책등 방향
+desk: {center: [0.50, 0.0], size: [0.9, 1.2], z: 0.0}
+camera:                          # RealSense D435의 색상 영상 규격(1280×720, 가로 화각 69.4도)
+  width: 1280
+  height: 720
+  fov_deg: 69.4
+views:                           # 카메라 위치와 아래로 숙인 각도
+  wide: {position: [0.0, 0.0, 0.60], pitch_deg: 46}     # 로봇 담당의 desk_all과 비슷한, 책상 전체를 보는 자세
+  close: {position: [0.45, 0.0, 0.50], pitch_deg: 89.9} # 책 위에서 다시 보는 자세
+noise:                           # 가상 깊이에 더하는 D435 수준의 오차
+  subpixel: 0.08                 # 좌우 영상을 맞출 때의 오차(픽셀)
+  baseline: 0.05                 # 두 적외선 카메라 사이의 거리(m)
+  hole_rate: 0.03                # 깊이를 읽지 못하는 비율
+  mask_pixels: 2.0               # 세그멘테이션 경계가 흔들리는 정도(픽셀)
