@@ -14,7 +14,7 @@ import yaml
 
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE))
-from assistant_ai.intent import INTENTS, interpret  # noqa: E402
+from assistant_ai.intent import KEYWORDS, interpret  # noqa: E402
 from assistant_ai.speaker import play, read_sound  # noqa: E402
 from assistant_ai.speech import load_model, split_speech, transcribe  # noqa: E402
 from assistant_ai.voice import Dialog  # noqa: E402
@@ -27,7 +27,7 @@ def main():
     parser.add_argument('--busy', action='store_true', help='로봇이 작업 중인 상황을 시험')
     busy = parser.parse_args().busy
     config = yaml.safe_load((PACKAGE / 'config/ai.yaml').read_text())['/**']['ros__parameters']
-    keywords = {key: config[f'{key.lower()}_keywords'] for key in (*INTENTS, 'math')}
+    keywords = {key: config[f'{key.lower()}_keywords'] for key in KEYWORDS}
     phrases = yaml.safe_load((PACKAGE / 'sounds/sounds.yaml').read_text())['phrases']
     dialog = Dialog(config['wake_word'], config['listen_seconds'],
                     lambda text: interpret(text, keywords)[0] != 'UNKNOWN')
@@ -54,8 +54,8 @@ def main():
                 sound, command = dialog.hear(text, busy)
                 print(f'들은 말  {text}')
                 if command:
-                    intent, _, number = interpret(command, keywords)
-                    print(f'  ▶ 명령  {intent}{f" · {number}번" if number else ""}')
+                    intent, _, number, items = interpret(command, keywords)
+                    print('  ▶ 명령 ', ' '.join([intent, number and f'{number}번', *items]))
             if sound:
                 stream.stop()  # 로봇의 목소리를 듣지 않게 한다
                 print(f'  로봇  {phrases[sound]}')

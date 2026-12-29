@@ -5,14 +5,20 @@ import re
 class Dialog:
     """알아들은 말마다 재생할 안내 음성과 실행할 명령을 정하는 객체.
 
-    안내 음성 이름은 sounds/sounds.yaml의 phrases와 같다.
+    안내 음성은 sounds/sounds.yaml의 phrases에 있는 이름이거나, 없으면 그대로 읽을 문장이다.
     """
 
-    def __init__(self, wake_word, listen_seconds, is_command):
-        """is_command는 문장이 아는 명령인지 True/False로 답하는 함수다."""
+    def __init__(self, wake_word, listen_seconds, is_command, guess=lambda text: None,
+                 agree=lambda text: None):
+        """is_command는 문장이 아는 명령인지 True/False로 답하는 함수다.
+
+        guess는 모르는 문장의 (확인 질문, 명령 문장)이나 None을, agree는 대답이 긍정이면 True,
+        부정이면 False, 알 수 없으면 None을 주는 함수다.
+        """
         self.wake = re.compile(rf'\s*{re.escape(wake_word)}(?:[\s,.!?~]+|$)')
         self.listen_seconds = listen_seconds
-        self.is_command = is_command
+        self.is_command, self.guess, self.agree = is_command, guess, agree
+        self.pending = None  # 확인 질문을 하고 긍정을 기다리는 명령 문장
         self.deadline = None  # 명령을 기다리는 마감 시각. None이면 호출어 대기 중
         self.retried = False
         self.asked = None  # 이미 한 번 되물은 질문 ID
@@ -34,6 +40,7 @@ class Dialog:
         if not (called or listening) or not (called or text):
             return None, None
         command = self.is_command(text)
+        pending, self.pending = self.pending, None
         if busy:
             self.deadline = None
             return ('busy' if command or not text else None), None
@@ -43,8 +50,17 @@ class Dialog:
         if not text:
             self.retried = False
             return self.wait('called')
+        agreed = self.agree(text) if pending else None
+        if agreed:
+            self.deadline = None
+            return None, pending
+        guessed = self.guess(text) if agreed is None else None
+        if guessed:
+            question, self.pending = guessed
+            self.retried = self.retried and listening
+            return self.wait(question)
         if not listening:
-            return None, None  # "선생님" 뒤에 모르는 말이 이어지면 무시한다
+            return None, None  # "선생님" 뒤에 명령이 아닌 말이 이어지면 무시한다
         if self.retried:
             self.deadline = None
             return 'standby', None
@@ -57,7 +73,7 @@ class Dialog:
         호출어 없이도 답할 수 있다. choose는 문장에 맞는 선택지 ID나 None을 주는 함수다.
         알 수 없는 말은 질문마다 한 번만 되묻는다.
         """
-        self.deadline = None
+        self.deadline = self.pending = None
         called, text = self.split_wake(text)
         choice = choose(text)
         if choice:
@@ -83,5 +99,5 @@ class Dialog:
         """주기적으로 호출한다. 말없이 마감을 넘기면 대기로 돌아가고 'standby'를 반환한다."""
         if self.deadline is None or speaking or now < self.deadline:
             return None
-        self.deadline = None
+        self.deadline = self.pending = None
         return 'standby'

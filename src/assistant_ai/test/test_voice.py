@@ -69,3 +69,34 @@ def test_answer(dialog):
     assert dialog.answer('선생님, 네', 'p1', choose) == (None, 'confirm')
     assert dialog.answer('배고파', 'p2', choose) == ('retry', None)
     assert dialog.check_timeout(1e9, False) is None
+
+
+@pytest.fixture
+def guessing():
+    """'필기'가 들어간 말을 펜 요청으로 짐작하는 대화 객체를 반환한다."""
+    return Dialog('선생님', 5.0, lambda text: text == '지우개 주세요',
+                  lambda text: ('펜 가져다드릴까요?', '펜 주세요') if '필기' in text else None,
+                  lambda text: {'네': True, '아니요': False}.get(text))
+
+
+@pytest.mark.parametrize('reply,expected', [
+    ('네', (None, '펜 주세요')), ('아니요', ('retry', None)), ('음', ('retry', None)),
+    ('지우개 주세요', (None, '지우개 주세요'))])
+def test_guess(guessing, reply, expected):
+    """짐작한 명령은 확인 질문에 긍정했을 때만 실행하는지 확인한다."""
+    assert guessing.hear('선생님 필기할 것 좀요') == ('펜 가져다드릴까요?', None)
+    guessing.start_timer(0)
+    assert guessing.hear(reply) == expected
+    assert guessing.hear('네')[1] is None
+
+
+def test_guess_expires(guessing):
+    """대답이 없거나 작업 중이 되거나 호출어가 없으면 짐작한 명령을 실행하지 않는다."""
+    assert guessing.hear('필기할 것 좀요') == (None, None)
+    guessing.hear('선생님 필기할 것 좀요')
+    guessing.start_timer(0)
+    assert guessing.check_timeout(6, False) == 'standby'
+    assert guessing.hear('네') == (None, None)
+    guessing.hear('선생님 필기할 것 좀요')
+    assert guessing.hear('네', busy=True) == (None, None)
+    assert guessing.hear('선생님, 네') == (None, None)

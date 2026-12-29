@@ -2,7 +2,7 @@
 
 [팀 통신 설정](../../docs/cyclonedds.md)은 Cyclone DDS입니다. 아래 예시는 한 PC에서 작업 관리자와 시험할 때 사용합니다. 여러 PC로 팀 통합을 할 때는 양쪽 터미널에 도메인 `50`과 `SUBNET`을 적용합니다.
 
-AI 담당 패키지입니다. **`ai_node`의 응답은 모의 구현이며** API, 마이크, 카메라를 사용하지 않습니다. 음성은 `voice_node`가 담당합니다. 로봇을 움직이지 않습니다.
+AI 담당 패키지입니다. **`ai_node`의 풀이는 모의 구현이며** API, 마이크, 카메라를 사용하지 않습니다. 음성은 `voice_node`가 담당하고, 규칙이 모르는 말에만 OpenAI API를 씁니다. 로봇을 움직이지 않습니다.
 
 ```bash
 cd ~/cobot2_ws
@@ -20,19 +20,21 @@ ros2 launch assistant_ai ai.launch.py
 source ~/cobot2_ws/install/setup.bash
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-ros2 action send_goal /assistant/ai/interpret assistant_interfaces/action/InterpretRequest "{text: '3번 문제 풀이를 써 줘'}"
+ros2 action send_goal /assistant/ai/interpret assistant_interfaces/action/InterpretRequest "{text: '3번 풀어 주세요'}"
 ros2 action send_goal /assistant/ai/solve assistant_interfaces/action/SolveProblem "{problem: {text: '2x+3=11'}}"
 ```
 
 | 파일 | 역할 | 현재 상태 |
 | --- | --- | --- |
 | `ai_node.py` | `ai/interpret`, `ai/solve` 액션 서버 | 동작 |
-| `intent.py` | 의도·과목·문항 번호 추출 | 키워드 규칙 |
+| `intent.py` | 의도·과목·문항 번호·요청한 물건 추출 | 키워드 규칙 |
+| `llm.py` | 규칙이 모르는 말의 뜻을 GPT-4o에 묻고 확인 질문으로 바꿈 | 동작 (`voice_node`에서만 사용) |
 | `solver.py` | 해설·검산·판서 줄 | 고정 예제 `2x+3=11`만 |
 | `voice_node.py` | 마이크·스피커와 작업 관리자 연결, `ai/speak` 액션 서버 | 동작 (가짜 작업 관리자로 시험) |
 | `voice.py` | 호출어 대화 순서 | 동작 |
 | `speech.py` | 말소리 구간 찾기, Whisper 전사 | 동작 |
 | `speaker.py` | Supertonic 합성, 재생 | 동작 |
+| `cloud.py` | 물건 윤곽과 depth로 3D 점, 면의 방향, 실제 크기 계산 | 동작 (자와 책 윗면으로 확인, 표지는 미확인) |
 | `vision.py` | 물체 탐지·문항 판독 (`ai/observe`) | 미구현 |
 
 설정은 [config/ai.yaml](config/ai.yaml)에서 바꿉니다. 액션 필드는 [인터페이스 초안](../../docs/ros2_interfaces.md)을 따릅니다.
@@ -61,10 +63,13 @@ python3 src/assistant_ai/test/fake_task_manager.py
 | `input/state` · InputState | 보냄 | IDLE / LISTENING / TRANSCRIBING / SUBMITTING / ERROR |
 | `ai/speak` · Speak | 받음 | 읽을 문장. 취소하면 재생을 멈춤 |
 
-- **질문을 받은 동안** (`phase=WAITING_USER`): 호출어 없이 답합니다. 문항 번호, 선택지 문구, 긍정·부정 단어 순서로 맞춰 보고 하나로 정해질 때만 보냅니다. 모르는 말은 질문마다 한 번만 "다시 말해주세요."라고 합니다.
+- **질문을 받은 동안** (`phase=WAITING_USER`): 호출어 없이 답합니다. 문항 번호, 선택지 문구, 긍정·부정 단어 순서로 맞춰 보고 하나로 정해질 때만 보냅니다. 모르는 말은 질문마다 한 번만 "다시 말해주세요~"라고 합니다.
 - **작업 중** (`idle_phases`에 없는 상태): 새 명령은 보내지 않고 "잠시만요."라고 합니다.
 - **작업 관리자가 없을 때:** 소리 없이 `input/state`에 `ERROR`, `NO_TASK_MANAGER`를 보냅니다.
 - `ai/speak`의 결과 코드는 `OK`, `CANCELED`, `EMPTY_TEXT`, `AUDIO_ERROR`입니다. 질문은 작업 관리자가 `ai/speak`로 읽어야 합니다.
+- **물건 가져오기:** "펜과 지우개 주세요"처럼 말하면 의도는 `FETCH`이고 말한 물건만 순서대로 담습니다. 로봇이 움직이는 명령이라 물건 이름, 달라는 말, 조사 외에 다른 말이 섞이면 규칙은 인정하지 않습니다. `InterpretRequest`에 물건 필드가 없어 지금은 `detail`에 `pen,eraser`로 싣습니다. 작업 관리자는 아직 `FETCH`를 처리하지 않습니다.
+- **규칙이 모르는 말:** "선생님" 뒤에 한 말의 받아쓴 글자만 GPT-4o로 보냅니다. 예를 들어 "틀린 거 지우고 싶어요"에는 "지우개 가져다드릴까요?"라고 묻고, 긍정해야 `지우개 주세요`를 제출합니다. LLM의 답을 그대로 보내지 않습니다.
+- LLM을 쓰려면 실행 전에 `set -a; source .env; set +a`로 `OPENAI_API_KEY`를 넣습니다. 키가 없거나 인터넷이 끊기면 규칙만으로 동작합니다.
 - 로그에는 보낸 명령과 대답만 남기고, 무시한 대화는 남기지 않습니다.
 
 알려진 문제: 실제 마이크 시험에서 0.3초짜리 소음을 "선생님"으로 잘못 들은 적이 있습니다.
@@ -103,11 +108,37 @@ ROS 없이 대화만 시험합니다. 마이크로 듣고 스피커로 대답합
 | "선생님" | "네. 부르셨어요?" 후 명령을 기다림 |
 | "선생님, 다 풀었어요" | 바로 명령으로 처리 |
 | "선생님이 그러셨어"처럼 명령이 아닌 말 | 무시 |
-| 부른 뒤 모르는 말 | "다시 말해주세요." 또 모르면 "대기하겠습니다." 후 대기 |
-| 부른 뒤 5초 동안 말이 없음 | "대기하겠습니다." 후 대기 |
+| 부른 뒤 모르는 말 | "다시 말해주세요~" 또 모르면 "대기할게요~" 후 대기 |
+| 부른 뒤 5초 동안 말이 없음 | "대기할게요~" 후 대기 |
+| "선생님, 수학책 주세요"처럼 물건을 달라는 말 | 작업 관리자가 명령을 받으면 "가져다드릴게요~" |
 | 작업 중에 부름 | "잠시만요." 명령은 받지 않음 |
 
 로봇이 말하는 동안에는 듣지 않습니다. 기다리는 시간과 명령 단어는 [ai.yaml](config/ai.yaml)에서 바꿉니다.
+
+### 문장 녹음과 정확도 측정
+
+[sentences.yaml](wakeword/sentences.yaml)의 문장 39개(명령 29개, 대답 10개)를 녹음하고 정답과 비교합니다. 학습에는 쓰지 않습니다.
+
+```bash
+cd ~/cobot2_ws
+python3 src/assistant_ai/wakeword/sentences.py record 1   # 녹음. 끝의 숫자는 회차
+python3 src/assistant_ai/wakeword/sentences.py score 1    # 채점. GPU 사용
+```
+
+Enter를 누르고 화면의 문장을 읽습니다. `r`은 앞 문장을 다시 녹음하고 `q`로 끝냅니다. 다시 실행하면 남은 문장부터 이어집니다. 말투나 사람을 바꿀 때는 회차를 올립니다. 녹음은 Git에서 제외한 `wakeword_data/sentences/`에만 저장됩니다.
+
+채점은 규칙만 쓰고 LLM은 부르지 않습니다. "못 알아들음"은 로봇이 되묻는 실수이고, "잘못 알아들음"은 엉뚱한 명령을 실행하는 실수라 더 위험합니다.
+
+2026-12-29에 문장마다 한 번씩 녹음한 1회차의 결과입니다. 로봇이 움직이는 소음 속에서는 아직 재지 않았습니다.
+
+| 종류 | 맞음 | 못 알아들음 | 잘못 알아들음 |
+| --- | --- | --- | --- |
+| 가져오기 12개 | 8 | 4 | 0 |
+| 채점·정리·힌트·풀이 13개 | 13 | 0 | 0 |
+| 따르면 안 되는 말 4개 | 4 | 0 | 0 |
+| 네/아니요 10개 | 10 | 0 | 0 |
+
+놓친 4개는 "수학책"을 "수학집"으로 듣거나 문장 끝에 하지 않은 말이 붙은 것입니다. Whisper에 알려 줄 단어(`hotwords`)를 "선생님"에서 "선생님 수학책"으로 바꾸면 2개로 줄고 "선생님" 인식(23/24)은 그대로입니다. 물건을 모두 넣으면 "선생님" 인식이 19~21개로 떨어집니다. 같은 녹음으로 고르면 결과가 부풀려지므로, 두 번째 녹음으로 확인한 뒤 바꿉니다.
 
 ### 모델 비교
 
@@ -133,9 +164,78 @@ cd ~/cobot2_ws
 python3 src/assistant_ai/sounds/make_sounds.py
 ```
 
-하나만 다시 만들려면 `make_sounds.py busy`처럼 이름을 붙입니다. 억양이나 말끝이 어색하면 `seeds`의 번호를 바꿔 다시 만들고 들어 봅니다. 번호가 같으면 같은 음성이 나옵니다. 말끝이 뚝 끊기지 않도록 옅은 울림을 더하며, 크기는 `echo_level`로 조절합니다.
+"여기 있어요~"(`arrived`), 물건이 안 보일 때(`missing_*`), 집기에 실패했을 때(`failed`)의 음성은 만들어 두었지만, 로봇이 결과를 알려줘야 해서 아직 연결하지 않았습니다.
+
+하나만 다시 만들려면 `make_sounds.py busy`처럼 이름을 붙입니다. 말끝이 딱딱하면 문구 끝의 마침표를 `~`로 바꾸고, 억양이 어색하면 `seeds`의 번호를 바꿔 다시 만들고 들어 봅니다. 번호가 같으면 같은 음성이 나옵니다. 말끝이 뚝 끊기지 않도록 옅은 울림을 더하며, 크기는 `echo_level`로 조절합니다.
 
 AI로 합성한 목소리이며 특정인의 목소리를 복제하지 않았습니다.
+
+## 카메라 화면 확인과 사진 촬영
+
+책상 위에 고정한 C270(`desk`)은 물건을 찾고, D435i(`page`)는 페이지를 읽습니다. 노란 선은 화면 중심이며 저장한 사진에는 들어가지 않습니다.
+
+```bash
+python3 src/assistant_ai/vision/capture.py desk cover1   # C270. cover1은 촬영 회차 이름
+```
+
+D435i는 카메라 노드를 먼저 켭니다. 브링업을 `camera:=true`로 켰다면 그대로 씁니다.
+
+```bash
+ros2 run realsense2_camera realsense2_camera_node --ros-args -r __ns:=/ -r __node:=camera -p rgb_camera.color_profile:=1280x720x30 -p align_depth.enable:=true -p enable_gyro:=false -p enable_accel:=false
+python3 src/assistant_ai/vision/capture.py page page1    # 다른 터미널에서
+```
+
+창을 클릭한 뒤 스페이스바로 저장, `d`로 방금 것 삭제, `q`로 종료합니다. 사진은 Git에서 제외한 `datasets/study_items/`에 저장됩니다. 카메라 경로는 [capture.yaml](vision/capture.yaml)에서 바꿉니다.
+
+## 물건 인식 모델 학습
+
+손목 D435i 사진에서 수학책, 펜, 지우개, 칠판지우개의 윤곽을 찾는 모델을 학습하고 비교합니다. 사진(`png`)과 같은 이름의 정답(`txt`, YOLO 세그멘테이션 형식)이 `datasets/study_items/`에 있어야 합니다. NVIDIA GPU가 필요합니다.
+
+```bash
+cd ~/cobot2_ws
+python3 -m venv --without-pip .venv-vision && touch .venv-vision/COLCON_IGNORE   # 설치는 처음 한 번만
+python3 -m pip --python .venv-vision/bin/python install -r src/assistant_ai/requirements-vision.txt
+python3 -m pip --python .venv-vision/bin/python install --no-deps albumentations==2.0.8 albucore==0.0.24
+.venv-vision/bin/python src/assistant_ai/vision/train.py                          # 모델 4개 모두
+.venv-vision/bin/python src/assistant_ai/vision/train.py yolo26s-seg --output runs/test   # 하나만, 다른 폴더에
+```
+
+모델별 가중치는 `runs/vision/<모델>/weights/best.pt`, 점수는 `runs/vision/results.json`에 저장되며 Git에서 제외합니다. 설정은 [train.yaml](vision/train.yaml)에서 바꿉니다. 한 회차 안에서 장면을 바꿔 찍었다면 `scene_starts`에 바뀐 사진 번호를 적어, 장면마다 시험용 사진이 남게 합니다.
+
+### 실시간 화면으로 확인
+
+학습한 모델이 D435i 화면에서 찾은 물건의 윤곽을 보여 줍니다. 카메라 노드를 먼저 켭니다. 로봇은 움직이지 않습니다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+.venv-vision/bin/python src/assistant_ai/vision/live.py
+```
+
+깜빡임을 줄이려고 최근 5장 중 3장 이상에서 찾은 물건만 표시합니다.
+
+못 찾거나 잘못 찾은 장면에서 스페이스바를 누르면 원본 사진이 `datasets/live_check/`에 저장됩니다. 윤곽을 그려 학습 사진에 더하면 약점을 줄일 수 있습니다. `q`로 종료합니다. 모델과 확신도 기준은 [live.yaml](vision/live.yaml)에서 바꿉니다.
+
+### 3D 점과 책 크기 확인
+
+찾은 책의 윤곽 안쪽만 depth로 3D 점(포인트 클라우드)으로 바꾸고 실제 크기를 잽니다. 카메라 노드를 `align_depth.enable:=true`로 먼저 켭니다. 로봇은 움직이지 않습니다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+.venv-vision/bin/python src/assistant_ai/vision/cloud_view.py
+```
+
+| 표시 | 뜻 |
+| --- | --- |
+| `cover` / `top` | 표지처럼 넓은 면 / 위에서 본 얇은 윗면 |
+| `ok` (초록) | 표지는 30 x 22 cm, 윗면은 길이 22 cm와 2 cm 안에서 맞음 |
+| `small` (노랑) | 다른 책에 가려졌거나 화면 밖으로 나감 |
+| `big` (빨강) | 윤곽이나 거리를 잘못 잼 |
+| `little depth` (빨강) | 거리값이 부족함. 너무 가까우면 늘어남 |
+| `not flat`, `side view` (빨강) | 한 평면으로 보이지 않음, 면을 스치듯 옆에서 봄 |
+
+스페이스바를 누르면 `datasets/cloud_check/`에 컬러, depth, 렌즈 값과 3D 점(`.ply`)을 저장합니다. 면의 위치는 depth로, 테두리는 윤곽으로 구합니다. 얇은 가장자리의 depth는 뒤쪽 배경과 섞이기 때문입니다. 좌표는 카메라 기준(m)이며, 로봇 기준으로 바꾸려면 핸드아이 캘리브레이션이 필요합니다. 설정은 [cloud.yaml](vision/cloud.yaml)에서 바꿉니다.
+
+2026-12-29에 약 28 cm 거리의 쇠자로 확인한 결과 5 cm는 5.02 cm, 8 cm는 8.03 cm로 나왔습니다. 책꽂이에 꽂힌 수학책의 윗면(22 cm)은 약 23 cm 거리에서 20장 평균 22.3 cm, 표준편차 0.6 cm였습니다. 윗면의 폭은 벌어진 책장과 책등이 함께 들어가 실제 두께 1 cm보다 크게 나옵니다.
 
 ## 도커에서 실행
 
@@ -182,7 +282,12 @@ RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r /tm
 | `whisper_model` | large-v3-turbo | 호출어 23/24, 명령 의도 20/20 | 측정, 같은 녹음 |
 | `sample_rate` | 16000 | Whisper 입력 규격 | 규격 |
 | `listen_seconds` | 5 | 부른 뒤 말이 없으면 대기로 돌아가는 시간 | 팀에서 결정 |
-| `*_keywords` | ai.yaml 참고 | 확정한 말("다 풀었어요", "힌트 주세요" 등)에서 고름 | 명령 20개 측정. 준비 명령은 측정 안 함 |
+| 명령 문장(`grade`, `hint`, `solve`, `cleanup`) | "다 풀었어요", "N번 힌트 주세요", "N번 풀어 주세요", "정리해 주세요" | 학생이 외울 말을 하나씩으로 줄이고, 문장이 같을 때만 바로 실행해 엉뚱한 명령을 막음. 공부 준비 명령은 뺌 | 2026-12-29 결정. 실제 목소리로 측정 안 함 |
+| 문항 번호 "두 번" → 2번 | LLM이 바꿔 되물음 | "2번"을 "두 번"으로 받아쓰는 일이 있고, "한 번"은 3번을 잘못 들은 것일 수 있어 바로 실행하지 않음 | 합성 음성과 이전 녹음에서 확인 |
+| 물건 키워드, `filler_keywords` | ai.yaml 참고 | 정해진 말로만 된 문장을 인정해 "칠판지우개", "펜 말고"에 로봇이 움직이지 않게 함 | 문장 18개 단위 시험. "만"은 "펜 하나만 주세요"를 놓쳐서 추가. 실제 목소리로 측정 안 함. 칠판지우개는 말로 가져오지 않기로 결정 |
+| `seconds` (sentences.yaml) | 명령 5, 대답 3 | 가장 긴 문장을 천천히 읽을 수 있는 길이 | **임시값** |
+| `llm_model` | gpt-4o | 프로젝트 API 키로 쓸 수 있는 유일한 대화 모델 | 지어낸 문장 34개 중 31개 일치. 틀린 3개는 모두 "모름"이고 잘못된 명령은 없었음 |
+| `llm_timeout_seconds` | 4 | 측정한 최대 응답 시간 1.7초의 두 배 남짓. 넘으면 "다시 말해주세요"로 넘어감 | 측정, 중앙값 0.9초 |
 | `yes_words`, `no_words` | ai.yaml 참고 | 잘못 들은 말로 풀이가 시작되지 않게 단어가 정확히 같을 때만 인정 | **임시값**, 실제 목소리로 측정 안 함 |
 | `idle_phases` | ai.yaml 참고 | 작업이 끝난 상태에서만 새 명령을 받음. `BLOCKED`는 현장 확인이 필요해 뺌 | 통신 설계 v0.5 |
 | `state_period_seconds` | 1 | 늦게 켜진 HMI도 상태를 받음 | **임시값** |
@@ -196,3 +301,20 @@ RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r /tm
 | `quality_steps` | 12 | 미리 만드는 파일이라 시간이 걸려도 품질을 우선함 | 권장 범위의 최댓값 |
 | `seeds` | 문구별 | 말끝이 덜 끊기고 억양 변화가 큰 합성 | 문구별로 12개 이상 만들어 비교 |
 | `echo_seconds`, `echo_level` | 0.25, 0.12 | "~요"로 끝나는 말끝이 0.01~0.04초 만에 끊겨 울림을 더함 | 말끝 길이 측정. 크기는 **임시값** |
+| `imgsz` (train.yaml) | 960 | 펜이 가늘어 기본값 640보다 크게 봄 | 경험값, 다른 크기와 비교 안 함 |
+| `val_ratio`, `scene_starts` | 0.2, 장면별 | 연달아 찍은 비슷한 사진이 학습과 시험에 섞이면 점수가 부풀려짐. 장면마다 나눠야 모든 배경을 시험함 | 흰 바탕의 펜 사진이 없던 첫 시험에서는 약점이 점수에 거의 드러나지 않았음 |
+| `confidence`, `match_iou` | 0.5 | 놓침과 잘못 찾음을 세는 기준 | **임시값**, 로봇에 쓸 값은 따로 정해야 함 |
+| `hsv_*`, 흐림·노이즈·그림자 | train.yaml, train.py 참고 | 실습실 조명을 바꿀 수 없어 밝기 변화를 만들어 넣음. 색으로 물건을 구분하므로 색조(`hsv_h`)는 조금만 바꿈 | 경험값 |
+| `degrees` | 45 | 물건이 여러 방향으로 놓임 | 경험값 |
+| `fliplr` | 0 | 책 표지 글자가 뒤집힌 모습은 실제로 없음 | 판단 |
+| `epochs`, `batch` | 100, 4 | `batch`는 가장 큰 YOLO26m도 GPU 메모리 8 GB에 들어가는 값 | YOLO26m 학습 중 약 7 GB 사용 |
+| `weights` (live.yaml) | YOLO26s, 사진 541장으로 학습 | 책꽂이와 보드마카 사진을 더해 재학습. 잘못 찾은 수 10 → 1개, 놓친 물건은 1개로 같음 | 측정 ([비교표](README_MODELS.md)) |
+| `history_frames`, `min_seen` (live.yaml) | 5, 3 | 두 장까지 놓쳐도 유지하고 두 장만 나타난 오인식은 지움. 초당 30장이면 0.1초 늦게 표시됨 | 단위 시험. **임시값**, 실제 화면에서 조정 필요 |
+| `sizes` (cloud.yaml) | 0.30 x 0.22 m | 수학책의 실제 크기. 두께는 1 cm | 사용자가 알려 준 값 |
+| `plane_tolerance` | 0.01 m | 책 두께만큼은 같은 책으로 봄 | 책 두께 |
+| `size_tolerance` | 0.02 m | 벌어진 책장과 윤곽 오차를 허용하면서 절반쯤 가려진 책은 구분 | **임시값**, 실제 책으로 조정 필요 |
+| `edge_pixels` | 6 | 가장자리에서 섞이는 배경의 거리를 뺌. 40 cm 거리에서 약 2.6 mm | 경험값 |
+| `min_points`, `min_depth_ratio`, `min_plane_ratio` | 500, 0.5, 0.6 | 거리값이 부족하거나 평평하지 않으면 추측하지 않음 | 배경이 30% 섞인 가상 책으로 시험. **임시값** |
+| `min_view_slope` | 0.26 (약 15도) | 면을 스치듯 보면 테두리 위치가 크게 틀어짐 | 가상 책이 60도 기울어도 오차 5 mm 이내, 80도는 거부 |
+| `strip_width` | 0.04 m | 책 두께 1 cm에 벌어진 책장을 더한 폭보다 넓고 표지 폭 22 cm보다 훨씬 좁음 | 실제 책 윗면의 폭 2.4 cm |
+| `plane_trials`, `plane_samples` | 200, 2000 | 점의 60%만 책이어도 세 점이 모두 책일 확률이 매번 약 22%라 200번이면 충분 | 계산. 측정 한 번에 약 47 ms |

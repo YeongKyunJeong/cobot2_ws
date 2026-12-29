@@ -3,13 +3,21 @@
   ros__parameters:
     interpret_action: ai/interpret
     solve_action: ai/solve
-    # 의도 분류 키워드 (임시 규칙, 이후 LLM으로 교체)
-    prepare_keywords: ["준비"]
-    grade_keywords: ["풀었", "채점"]
-    hint_keywords: ["힌트"]
-    solve_keywords: ["풀이", "풀어"]
-    cleanup_keywords: ["정리", "끝났"]
+    # 명령 문장. 띄어쓰기와 문장 부호만 달라도 되고, N은 문항 번호다. 규칙이 모르는 말만 LLM에 묻는다
+    grade_keywords: ["다 풀었어요"]
+    hint_keywords: ["N번 힌트 주세요"]
+    solve_keywords: ["N번 풀어 주세요"]
+    cleanup_keywords: ["정리해 주세요"]
     math_keywords: ["수학"]
+    # 물건 가져오기. 물건 이름 + 달라는 말 + 조사로만 된 문장을 인정한다
+    math_book_keywords: ["수학책", "수학 책", "수학 문제집", "문제집", "책"]
+    pen_keywords: ["펜", "팬"]          # "팬"은 받아쓰기 오류 대비
+    eraser_keywords: ["지우개"]
+    fetch_keywords: ["주세요", "주세용", "줘", "줘요", "줄래", "줄래요", "주실래요", "주시겠어요", "가져와"]
+    filler_keywords: ["이랑", "랑", "하고", "그리고", "과", "와", "을", "를", "도", "좀", "만", "하나", "한 개", "갖다", "가져다", "빨리"]
+    # 규칙이 모르는 말을 묻는 LLM. 모델 이름을 비우면 쓰지 않는다
+    llm_model: gpt-4o
+    llm_timeout_seconds: 4.0
     # 모의 풀이 예제. 판서 문자(숫자, x, +, -, =, 공백)만 사용한다.
     example_problem: "2x+3=11"
     example_explanation: "양변에서 3을 빼면 2x=8이다. 양변을 2로 나누면 x=4이다."
@@ -34,5 +42,5 @@
     speak_action: ai/speak
     state_period_seconds: 1.0  # 입력 상태를 다시 발행하는 간격(초)
     idle_phases: ["", "IDLE", "SUCCEEDED", "PREVIEWED", "CANCELED", "FAILED"]   # 새 명령을 받을 수 있는 작업 상태
-    yes_words: ["네", "예", "응", "맞아", "맞아요", "맞습니다"]                  # 질문에 대한 긍정. 단어가 정확히 같아야 한다
-    no_words: ["아니", "아니요", "아니오", "아니에요", "아니야", "틀려요", "틀렸어요"]
+    yes_words: ["네", "예", "응", "그래", "그래요", "좋아", "좋아요", "맞아", "맞아요", "맞습니다"]   # 질문에 대한 긍정. 단어가 정확히 같아야 한다
+    no_words: ["아니", "아니요", "아니오", "아니에요", "아니야", "틀려요", "틀렸어요", "아뇨", "아냐", "싫어요", "괜찮아요", "취소"]
