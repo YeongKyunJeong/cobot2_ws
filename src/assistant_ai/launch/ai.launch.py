@@ -1,6 +1,7 @@
 """AI 노드를 config/ai.yaml 설정으로 /assistant 네임스페이스에 실행한다.
 
 voice:=true를 주면 마이크·스피커·GPU를 쓰는 음성 노드도 함께 실행한다.
+vision:=true를 주면 손목 카메라와 GPU를 쓰는 물건 찾기 노드도 함께 실행한다.
 """
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -11,11 +12,17 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    """ai_node와 선택한 경우 voice_node를 띄우는 실행 구성을 반환한다."""
+    """ai_node와 선택한 경우 voice_node, vision_node를 띄우는 실행 구성을 반환한다."""
     common = {'package': 'assistant_ai', 'namespace': 'assistant', 'output': 'screen',
               'parameters': [get_package_share_directory('assistant_ai') + '/config/ai.yaml']}
     return LaunchDescription([
         DeclareLaunchArgument('voice', default_value='false', description='음성 노드 실행 여부'),
+        DeclareLaunchArgument('vision', default_value='false', description='물건 찾기 노드 실행 여부'),
+        DeclareLaunchArgument('vision_python', default_value='.venv-vision/bin/python',
+                              description='비전 라이브러리를 설치한 Python. 실행한 폴더 기준'),
         Node(executable='ai_node', name='ai_worker', **common),
         Node(executable='voice_node', name='input_adapter',
-             condition=IfCondition(LaunchConfiguration('voice')), **common)])
+             condition=IfCondition(LaunchConfiguration('voice')), **common),
+        Node(executable='vision_node', name='vision_worker',
+             prefix=LaunchConfiguration('vision_python'),
+             condition=IfCondition(LaunchConfiguration('vision')), **common)])

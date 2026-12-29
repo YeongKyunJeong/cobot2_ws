@@ -101,7 +101,7 @@ def run(read, model, live, config):
             surfaces = [(name, *measure(depth, contour, matrix, config))
                         for name, _, contour in objects]
             last = image, depth, matrix, surfaces
-            view = draw(image, objects, live['colors'], 'SPACE save / q quit')
+            view = draw(image, objects, live, 'SPACE save / q quit')
             cv2.imshow(WINDOW, draw_sizes(view, surfaces, matrix, config))
         key = cv2.waitKey(1) & 0xFF
         if key == ord('q'):

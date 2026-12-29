@@ -56,6 +56,22 @@ def find_number(text):
     return '', False
 
 
+def ask_page(text, keywords):
+    """채점 문장에 어느 쪽 페이지인지 없으면 ('page', 쪽 자리가 PAGE인 명령 문장)을, 아니면 None을 반환한다.
+
+    'page'는 왼쪽인지 오른쪽인지 묻는 안내 음성의 이름이다.
+    """
+    if match_sentence(text, keywords['GRADE'])[0] and not find_page(text):
+        return 'page', f'PAGE 페이지 {text}'
+    return None
+
+
+def find_page(text):
+    """문장에서 '왼쪽'이나 '오른쪽'을 반환한다. 둘 다 있거나 "왼쪽 말고"처럼 부정하면 빈 문자열이다."""
+    sides = [side for side in ('왼쪽', '오른쪽') if side in text.replace(' ', '')]
+    return sides[0] if len(sides) == 1 and not re.search('말고|아니|아냐|아뇨', text) else ''
+
+
 def find_items(text, keywords):
     """물건을 달라는 문장이면 말한 순서대로 물건 이름 목록을, 아니면 빈 목록을 반환한다.
 

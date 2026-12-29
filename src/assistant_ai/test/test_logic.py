@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from assistant_ai.intent import KEYWORDS as KEYS
-from assistant_ai.intent import ask_number, choose, find_number, interpret
+from assistant_ai.intent import ask_number, ask_page, choose, find_number, find_page, interpret
 from assistant_ai.llm import to_sentences
 from assistant_ai.solver import solve
 
@@ -95,6 +95,24 @@ def test_ask_number():
         for sentence in (command, to_sentences(intent, [], '')[1]):
             assert interpret(sentence.replace('N', '3'), KEYWORDS)[::2] == (intent, '3')
     assert ask_number('3번 힌트 주세요', KEYWORDS) is None and ask_number('펜 주세요', KEYWORDS) is None
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('왼쪽이요', '왼쪽'), ('오른 쪽 페이지예요.', '오른쪽'), ('왼쪽 말고 오른쪽', ''), ('왼쪽 아니에요', ''),
+    ('둘 다요', ''), ('네', '')])
+def test_find_page(text, expected):
+    """한쪽만 분명히 말했을 때만 고르는지 확인한다."""
+    assert find_page(text) == expected
+
+
+def test_ask_page():
+    """쪽이 빠진 채점 문장만 묻고, 쪽을 채운 문장은 채점 명령인지 확인한다."""
+    name, command = ask_page('다 풀었어요.', KEYWORDS)
+    assert name == 'page'
+    for page in ('왼쪽', '오른쪽'):
+        sentence = command.replace('PAGE', page)
+        assert interpret(sentence, KEYWORDS)[0] == 'GRADE' and ask_page(sentence, KEYWORDS) is None
+    assert ask_page('정리해 주세요', KEYWORDS) is None
 
 
 @pytest.mark.parametrize('text,expected', [

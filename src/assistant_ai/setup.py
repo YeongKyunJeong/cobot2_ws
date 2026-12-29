@@ -10,6 +10,9 @@ setup(name=name, version='0.1.0', packages=[name],
           ('share/' + name, ['package.xml', 'README.md']),
           ('share/' + name + '/config', ['config/ai.yaml']),
           ('share/' + name + '/sounds', ['sounds/sounds.yaml', *sorted(glob('sounds/*.wav'))]),
+          ('share/' + name + '/models', ['models/study_items.pt']),
+          ('share/' + name + '/vision', ['vision/live.yaml', 'vision/cloud.yaml']),
           ('share/' + name + '/launch', ['launch/ai.launch.py'])],
       entry_points={'console_scripts': ['ai_node = assistant_ai.ai_node:main',
-                                        'voice_node = assistant_ai.voice_node:main']})
+                                        'voice_node = assistant_ai.voice_node:main',
+                                        'vision_node = assistant_ai.vision_node:main']})

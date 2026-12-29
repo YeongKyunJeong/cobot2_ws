@@ -14,6 +14,7 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 | 로봇 제어·AI·HMI 간 통신 | [ROS 2 통신 구조와 토픽명 v0.9](docs/ros2_communication.md) · [메시지·서비스·액션 필드 초안 v0.9](docs/ros2_interfaces.md) |
 | 과목별 준비·지정 물품 가져오기·정리 연동 시험 | [PM 개발 요청 04 v1.1](docs/planning/PM/04_교재_준비_정리_및_로봇_비전_연동_개발_요청서.md) · [04-1 검토 결과](docs/planning/PM/04-1_기획_문서_수정_요청서.md) · [04-2 관리자 복구](docs/planning/PM/04-2_BLOCKED_복구_및_HMI_연동_제안.md) |
 | FETCH 품목 전달 방식 변경 | [PM 수정 개발 요청 04-3 · class_ids 배열 전환](docs/planning/PM/04-3_FETCH_품목_배열_전환_수정_개발_요청서.md) |
+| 학생 웹·관리자 PC·DB 연동과 복구 화면 | [HMI·DB 개발 요청 04-4](docs/planning/PM/04-4_HMI_DB_연동_개발_요청서.md) |
 | 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
 
 **2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
