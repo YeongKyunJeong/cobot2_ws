@@ -159,7 +159,9 @@ def test_quiet_sound(level, logprob, expected):
     model = SimpleNamespace(transcribe=lambda *_, **__: (
         [SimpleNamespace(text='펜 주세요', avg_logprob=logprob)], None))
     config = {'quiet_db': -34.0, 'quiet_logprob': -0.6, 'wake_word': '선생님'}
-    assert transcribe(model, np.full(100, level), None, config) == expected
+    raw = []
+    assert transcribe(model, np.full(100, level), None, config, lambda *heard: raw.append(heard)) == expected
+    assert raw == [('펜 주세요', logprob)]  # 버린 말도 원인을 볼 수 있게 알려 준다
     config['wake_word'] = '펜'  # 호출어가 들어 있으면 작아도 남긴다
     assert transcribe(model, np.full(100, level), None, config) == '펜 주세요'
 

@@ -52,21 +52,24 @@ def loudness(speech):
     return 20 * np.log10(np.sqrt(np.mean(np.square(speech))) + 1e-9)
 
 
-def transcribe(model, speech, hint, config=None):
+def transcribe(model, speech, hint, config=None, note=lambda text, sure: None):
     """끝난 말소리 한 마디를 글자로 바꿔 반환한다. hint는 잘 알아들어야 할 단어다.
 
     Whisper가 말 대신 hint의 단어들을 베껴 쓴 것 같으면 hint 없이 다시 받아쓴다.
     config를 주면 작고 확신도 낮은 소리는 말이 아닌 것으로 보고 빈 문자열을 반환한다.
     멀리서 부를 수 있으므로 호출어는 작아도 남긴다.
+    note는 거르기 전의 글자와 확신(0에 가까울수록 확실)을 받는 함수다. 인식 과정을 살펴볼 때 쓴다.
     """
     segments = list(model.transcribe(speech, language='ko', beam_size=5, hotwords=hint,
                                      condition_on_previous_text=False)[0])
     text = ''.join(segment.text for segment in segments).strip()
+    sure = min((segment.avg_logprob for segment in segments), default=0.0)
+    note(text, sure)
     if (config and segments and config['wake_word'] not in text
             and loudness(speech) < config['quiet_db']
-            and min(segment.avg_logprob for segment in segments) < config['quiet_logprob']):
+            and sure < config['quiet_logprob']):
         return ''
     words = set(re.findall(r'\w+', text))
     if hint and len(words) > 1 and words <= set(hint.split()):
-        return transcribe(model, speech, None, config)
+        return transcribe(model, speech, None, config, note)
     return re.sub(r'\b(\w+)(?:[\s,.!?]+\1\b)+', r'\1', text)  # 같은 말을 되풀이해 적으면 하나만 남긴다

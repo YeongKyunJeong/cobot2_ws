@@ -2,7 +2,7 @@
 
 입력: 마이크, task/state, ai/speak 목표. 출력: task/submit·task/answer 요청, input/state, 스피커.
 음성을 저장하거나 외부로 보내지 않는다. 호출어 뒤에 한 말을 규칙이 모를 때만 받아쓴 글자를 LLM에 보낸다.
-로그에는 제출한 명령과 대답만 남긴다.
+로그에는 제출한 명령과 대답만 남긴다. 시험할 때 log_heard를 켜면 들은 말을 모두 글자로 남긴다.
 """
 import queue
 import threading
@@ -27,7 +27,7 @@ from .intent import KEYWORDS, ask_number, ask_page, choose, interpret
 from .llm import Guesser
 from .reading import to_speech
 from .speaker import Ahead, Voice, play, read_sound
-from .speech import load_model, split_speech, transcribe
+from .speech import load_model, loudness, split_speech, transcribe
 from .voice import Dialog
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -56,7 +56,7 @@ class VoiceNode(Node):
             'sample_rate', 'block_seconds', 'end_silence_seconds', 'speech_threshold',
             'speech_pad_seconds', 'max_seconds', 'microphone', 'wake_word', 'idle_phases',
             'yes_words', 'no_words', 'call_hint', 'listen_hint',
-            'phantoms', 'quiet_db', 'quiet_logprob')}
+            'phantoms', 'quiet_db', 'quiet_logprob', 'log_heard')}
         self.keywords = {key: self.get_parameter(key.lower() + '_keywords').value
                          for key in KEYWORDS}
         self.dialog = Dialog(self.config['wake_word'], self.get_parameter('listen_seconds').value,
@@ -105,8 +105,12 @@ class VoiceNode(Node):
     def guess(self, text):
         """Dialog가 모르는 말을 들으면 호출한다. (확인 질문, 명령 문장)이나 None을 반환한다."""
         try:
-            return (ask_number(text, self.keywords)
-                    or self.guesser and self.guesser.guess(text))
+            asked = ask_number(text, self.keywords)
+            if asked or not self.guesser:
+                return asked
+            guessed = self.guesser.guess(text)
+            self.detail(f'LLM | "{text}" → {guessed}')
+            return guessed
         except Exception as error:  # 인터넷이 끊겨도 음성 입력은 계속한다
             self.get_logger().warning(f'LLM 응답 실패: {type(error).__name__}')
             return None
@@ -217,7 +221,10 @@ class VoiceNode(Node):
     # 듣기와 말하기 ----------------------------------------------------------
 
     def hear(self, text):
-        """한 마디를 받아쓸 때마다 호출한다. 명령이나 대답이면 보내고, 할 말이 있으면 jobs에 넣는다."""
+        """한 마디를 받아쓸 때마다 호출한다. 명령이나 대답이면 보내고, 할 말이 있으면 jobs에 넣는다.
+
+        무엇을 했는지 로그에 적을 짧은 글로 반환한다.
+        """
         task = self.task
         command = choice = None
         if self.is_asked(task):
@@ -235,6 +242,13 @@ class VoiceNode(Node):
             self.submit(command)
         else:
             self.rest()
+        return (f'대답 {choice}' if choice else f'명령 "{command}"' if command
+                else f'안내 {sound}' if sound else '무시')
+
+    def detail(self, text):
+        """인식 과정을 남길 때 호출한다. log_heard를 켰을 때만 로그에 적는다."""
+        if self.config['log_heard']:
+            self.get_logger().info(f'자세히 | {text}')
 
     def listen(self, stream):
         """말할 것이 없을 때 run에서 반복 호출한다. 마이크를 한 조각 읽고 말이 끝났으면 받아쓴다."""
@@ -245,8 +259,15 @@ class VoiceNode(Node):
             hint = None if self.is_asked(self.task) else self.dialog.hint(
                 self.config['call_hint'], self.config['listen_hint'])
             self.set_state('TRANSCRIBING')
-            self.hear(transcribe(self.model, speech, hint, self.config))
+            waiting = ('질문의 답' if self.is_asked(self.task) else '호출어' if self.dialog.deadline is None
+                       else '확인 답' if self.dialog.pending else '명령')
+            raw = []
+            text = transcribe(self.model, speech, hint, self.config, lambda *heard: raw.append(heard))
+            result = self.hear(text)
+            self.detail(f'{waiting} 대기 | {len(speech) / rate:.1f}초 {loudness(speech):.0f}dB '
+                        f'확신 {raw[-1][1]:.2f} | 받아쓴 글 "{raw[-1][0]}" | 쓴 글 "{text}" → {result}')
         elif sound := self.dialog.check_timeout(time.monotonic(), len(self.audio) > rate // 2):
+            self.detail(f'말이 없어 대기로 돌아감 → 안내 {sound}')
             self.jobs.put(sound)
             self.rest()
 
