@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from assistant_ai.speaker import trim_tail
+from assistant_ai.speaker import Ahead, trim_tail
 from assistant_ai.speech import transcribe
 from assistant_ai.voice import Dialog
 
@@ -201,3 +201,16 @@ def test_ask_page_dialog(first, answers, expected):
     talk_first = [talk.hear(text) for text in first]
     assert talk_first[-1] == ('page', None)
     assert [talk.hear(text) for text in answers] == expected
+
+
+def test_ahead():
+    """안내와 풀이를 한 번씩만 미리 만들고, 다른 문장은 바로 만들며, 새 풀이가 오면 바꾸는지 확인한다."""
+    made = []
+    ahead = Ahead(lambda text: made.append(text) or f'<{text}>')
+    for _ in range(2):  # 같은 상태가 반복해서 온다
+        ahead.prepare('안내\n풀이1\n풀이2')
+    assert ahead.get('안내') == '<안내>' and ahead.get('풀이1\n풀이2\n') == '<풀이1\n풀이2>'
+    assert made == ['안내', '풀이1\n풀이2']
+    assert ahead.get('질문') == '<질문>'
+    ahead.prepare('')
+    assert not ahead.made

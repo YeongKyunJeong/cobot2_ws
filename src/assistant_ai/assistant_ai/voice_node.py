@@ -26,7 +26,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from .intent import KEYWORDS, ask_number, ask_page, choose, interpret
 from .llm import Guesser
 from .reading import to_speech
-from .speaker import Voice, play, read_sound
+from .speaker import Ahead, Voice, play, read_sound
 from .speech import load_model, split_speech, transcribe
 from .voice import Dialog
 
@@ -68,6 +68,7 @@ class VoiceNode(Node):
         config = yaml.safe_load((self.sounds / 'sounds.yaml').read_text())
         self.phrases = config['phrases']
         self.voice = Voice(config)
+        self.ahead = Ahead(lambda text: self.voice.say(to_speech(text)))
         self.model = load_model(self.get_parameter('whisper_model').value)
         transcribe(self.model, np.zeros(self.config['sample_rate'], np.float32), None)
 
@@ -118,8 +119,9 @@ class VoiceNode(Node):
     # ROS 콜백 --------------------------------------------------------------
 
     def on_task(self, message):
-        """task/state 콜백. 최신 작업 상태를 보관하고 질문이 열리고 닫힌 것을 입력 상태에 반영한다."""
+        """task/state 콜백. 최신 작업 상태를 보관하고, 풀이가 오면 음성을 미리 만들고, 질문을 입력 상태에 반영한다."""
         self.task = message
+        self.ahead.prepare(message.explanation)
         if self.state.state in ('IDLE', 'LISTENING'):
             self.rest()
 
@@ -259,7 +261,7 @@ class VoiceNode(Node):
         goal = job.goal
         try:
             goal.publish_feedback(Speak.Feedback(stage='SYNTHESIZING'))
-            audio = self.voice.say(to_speech(goal.request.text))
+            audio = self.ahead.get(goal.request.text)
             goal.publish_feedback(Speak.Feedback(stage='PLAYING'))
             finished = play(audio, self.voice.rate, lambda: goal.is_cancel_requested)
             job.code = 'OK' if finished else 'CANCELED'

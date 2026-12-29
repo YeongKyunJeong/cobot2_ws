@@ -4,6 +4,7 @@
 """
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -65,3 +66,27 @@ class Voice:
             total_steps=self.config['quality_steps'])
         return add_echo(audio.squeeze(), self.rate,
                         self.config['echo_seconds'], self.config['echo_level'])
+
+
+class Ahead:
+    """풀이 음성을 말하기 전에 뒤에서 만들어 두는 보관함. 가장 최근 풀이 하나만 보관한다."""
+
+    def __init__(self, make):
+        """make는 문장을 받아 소리 배열을 만드는 함수다."""
+        self.make = make
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.text, self.made = '', {}
+
+    def prepare(self, text):
+        """풀이를 받을 때마다 호출한다. 새 풀이면 첫 줄(시작 안내)과 나머지(풀이)를 차례로 만들기 시작한다."""
+        if text == self.text:
+            return
+        for future in self.made.values():
+            future.cancel()
+        parts = [part.strip() for part in text.split('\n', 1)]
+        self.text, self.made = text, {part: self.worker.submit(self.make, part) for part in parts if part}
+
+    def get(self, text):
+        """말하기 직전에 호출한다. 만들어 둔 음성을 반환하고, 만드는 중이면 기다리며, 없으면 바로 만든다."""
+        future = self.made.get(text.strip())
+        return future.result() if future else self.make(text)
