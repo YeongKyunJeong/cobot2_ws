@@ -30,3 +30,85 @@ book_place:
   gripper_mm: null
   tcp_name: GripperDA_v1
   saved: '2026-12-28'
+# 보드 지우개. 작업자가 붙여 준 서비스 응답 값이다. wipe 네 점은 ㄹ자로 지울 영역의 모서리다.
+board_eraser_grasp:
+  joints_deg: [17.1306, -5.1416, 122.7163, 0.6953, 61.9595, 14.5623]
+  tcp_base_mm_deg: [275.205, 95.122, 43.516, 70.585, 179.215, 68.348]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+board_wipe_first_start:
+  joints_deg: [23.8156, 12.291, 102.586, 0.5235, 62.4836, 22.9327]
+  tcp_base_mm_deg: [394.62, 184.019, 51.611, 34.22, 177.316, 33.575]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+board_wipe_first_end:
+  joints_deg: [14.0683, 55.5521, 31.3668, 0.8539, 90.733, 13.3764]
+  tcp_base_mm_deg: [694.497, 185.683, 57.212, 34.792, 177.49, 34.084]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+board_wipe_last_start:
+  joints_deg: [-0.2641, 7.2005, 108.9031, 1.5259, 61.8934, -1.694]
+  tcp_base_mm_deg: [392.441, 12.264, 50.615, 33.911, 177.569, 33.183]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+board_wipe_last_end:
+  joints_deg: [-0.5794, 50.6179, 41.5373, 1.6193, 86.0335, -1.5261]
+  tcp_base_mm_deg: [694.81, 8.652, 51.828, 41.696, 177.55, 40.848]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+# 일반 펜. 작업자가 붙여 준 서비스 응답 값이다. 연필꽂이에서 꺼내 옮겨 놓는다.
+pen_grasp:
+  joints_deg: [-11.1928, -3.8258, 105.9522, 0.3579, 80.2966, -8.0327]
+  tcp_base_mm_deg: [313.243, -53.481, 137.471, 160.012, 177.548, 163.247]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+pen_lift:
+  joints_deg: [-11.294, -3.5909, 83.4018, 0.4021, 102.6602, -8.0802]
+  tcp_base_mm_deg: [317.312, -54.645, 279.986, 159.033, 177.493, 162.174]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+pen_carry:
+  joints_deg: [-73.1768, -1.6986, 82.1946, -2.1638, 101.158, -70.2794]
+  tcp_base_mm_deg: [92.971, -327.929, 276.316, 158.408, 177.327, 161.702]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+pen_place:
+  joints_deg: [-74.4549, 1.8457, 114.0479, -2.2302, 65.8751, -70.2672]
+  tcp_base_mm_deg: [84.085, -322.413, 54.91, 154.572, 177.329, 157.822]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+# 책상의 펜을 연필꽂이에 돌려놓기. 작업자가 붙여 준 서비스 응답 값이다.
+# pen_desk_grasp는 임시 고정 좌표다. Z는 바꾸지 않는다. 더 내려가면 안전모드에 빠진다(작업자 확인).
+pen_desk_grasp:
+  joints_deg: [-37.1044, 17.8859, 98.4465, -1.1037, 65.6268, -37.2263]
+  tcp_base_mm_deg: [354.091, -267.14, 32.644, 169.616, 177.811, 169.028]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+pen_desk_lift:
+  joints_deg: [-36.672, 12.9321, 79.5848, -1.0943, 89.6478, -37.2263]
+  tcp_base_mm_deg: [358.059, -266.584, 189.087, 169.569, 177.587, 168.995]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+pen_holder_above:
+  joints_deg: [-2.4495, -3.6949, 97.9853, 0.5288, 88.3376, -3.4794]
+  tcp_base_mm_deg: [324.846, -4.539, 187.345, 165.662, 177.315, 164.668]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
+pen_holder_tilt:
+  joints_deg: [-44.2159, 1.0323, 110.1865, 31.6633, 84.8044, -33.5694]
+  tcp_base_mm_deg: [322.678, -64.638, 140.617, 68.815, 145.362, 86.954]
+  gripper_mm: null
+  tcp_name: GripperDA_v1
+  saved: '2026-12-29'
