@@ -1,27 +1,65 @@
-"""의도 분류와 모의 풀이의 정상·실패 입력을 검사한다."""
-import pytest
+"""의도 분류, LLM 답의 변환, 모의 풀이의 정상·실패 입력을 검사한다."""
+from pathlib import Path
 
+import pytest
+import yaml
+
+from assistant_ai.intent import KEYWORDS as KEYS
 from assistant_ai.intent import choose, interpret
+from assistant_ai.llm import to_sentences
 from assistant_ai.solver import solve
 
-KEYWORDS = {'PREPARE': ['준비'], 'GRADE': ['풀었', '채점'], 'HINT': ['힌트'], 'SOLVE': ['풀이', '풀어'],
-            'CLEANUP': ['정리', '끝났'], 'math': ['수학']}
+CONFIG = yaml.safe_load((Path(__file__).parents[1] / 'config/ai.yaml').read_text())
+CONFIG = CONFIG['/**']['ros__parameters']
+KEYWORDS = {key: CONFIG[key.lower() + '_keywords'] for key in KEYS}
 EXAMPLE = {'problem': '2x+3=11', 'explanation': 'e', 'answer': 'x=4',
            'board_lines': ['x=4']}
 
 
 @pytest.mark.parametrize('text,expected', [
-    ('수학 공부 준비해 줘', ('PREPARE', 'math', '')),
-    ('3번 문제 풀이를 써 줘', ('SOLVE', '', '3')),
-    ('공부 끝났어. 정리해 줘', ('CLEANUP', '', '')),
-    ('다 풀었어요', ('GRADE', '', '')),
-    ('3번 힌트 주세요', ('HINT', '', '3')),
-    ('안녕', ('UNKNOWN', '', '')),
-    ('정리하고 다시 준비해', ('UNKNOWN', '', '')),
+    ('다 풀었어요.', ('GRADE', '', '')), ('정리해주세요', ('CLEANUP', '', '')),
+    ('3번 힌트 주세요', ('HINT', '', '3')), ('12번 풀어주세요', ('SOLVE', '', '12')),
+    *((text, ('UNKNOWN', '', '')) for text in (
+        '안녕', '채점해 주세요', '아직 다 풀었어요', '힌트 주세요', '번 힌트 주세요', '풀어주세요',
+        '두 번 풀어주세요', '3번 풀이해 주세요', '끝났어요', '정리해 주세요 다 풀었어요')),
+    ('수학 공부 준비해 줘', ('UNKNOWN', 'math', '')),
 ])
 def test_interpret(text, expected):
     """대표 발화와 모호한 발화의 분류 결과를 확인한다."""
-    assert interpret(text, KEYWORDS) == expected
+    assert interpret(text, KEYWORDS) == (*expected, [])
+
+
+@pytest.mark.parametrize('text,items', [
+    ('수학책 주세요', ['math_book']), ('펜 주세요.', ['pen']), ('지우개 좀 줄래요?', ['eraser']),
+    ('펜과 지우개 주세요', ['pen', 'eraser']), ('지우개랑 펜 가져다줘', ['eraser', 'pen']),
+    ('수학책, 펜, 지우개 주세요', ['math_book', 'pen', 'eraser']), ('펜 펜 주세요', ['pen'])])
+def test_fetch(text, items):
+    """달라고 한 물건을 말한 순서대로 찾는지 확인한다."""
+    assert interpret(text, KEYWORDS)[0::3] == ('FETCH', items)
+
+
+@pytest.mark.parametrize('text', [
+    '펜', '주세요', '칠판지우개 주세요', '칠판 지우개 주세요', '펜 주지 마세요', '펜 말고 지우개 주세요',
+    '책상 주세요', '펜 쓰는 법 알려줘', '지우개로 지워 주세요', '친구가 펜 줬어요', '물 주세요'])
+def test_not_fetch(text):
+    """다른 말이 섞이면 로봇이 움직이는 명령으로 보지 않는지 확인한다."""
+    assert interpret(text, KEYWORDS)[0] == 'UNKNOWN'
+
+
+@pytest.mark.parametrize('intent,items,number', [
+    ('FETCH', ['pen', 'eraser'], ''), ('HINT', [], '3'), ('SOLVE', [], '3'),
+    ('GRADE', [], ''), ('CLEANUP', [], '')])
+def test_llm_sentence(intent, items, number):
+    """LLM의 답에서 만든 명령 문장을 규칙이 같은 뜻으로 읽는지 확인한다."""
+    question, command = to_sentences(intent, items, number)
+    result = interpret(command, KEYWORDS)
+    assert question.endswith('까요?') and (result[0], result[3], result[2]) == (intent, items, number)
+
+
+def test_llm_nothing():
+    """명령이 아니거나 물건·문항 번호가 없는 답은 버리는지 확인한다."""
+    for intent in ('NONE', 'FETCH', 'HINT', 'SOLVE'):
+        assert to_sentences(intent, [], '') is None
 
 
 def test_solve():
@@ -33,13 +71,14 @@ def test_solve():
 
 NUMBERS = [('q2', '2번'), ('q3', '3번')]
 CONFIRM = [('confirm', '맞아요'), ('retry', '아니에요')]
-YES, NO = ['네', '맞아요'], ['아니', '아니요', '아니에요']
+YES, NO = CONFIG['yes_words'], CONFIG['no_words']
 
 
 @pytest.mark.parametrize('text,choices,expected', [
     ('3번이야', NUMBERS, 'q3'), ('3 번이요.', NUMBERS, 'q3'), ('5번이요', NUMBERS, None),
     ('네', NUMBERS, None), ('2번', [('a', '왼쪽 2번'), ('b', '오른쪽 2번')], None),
     ('네.', CONFIRM, 'confirm'), ('네, 맞아요', CONFIRM, 'confirm'),
+    ('좋아요', CONFIRM, 'confirm'), ('그래.', CONFIRM, 'confirm'), ('그래서요', CONFIRM, None),
     ('아니요', CONFIRM, 'retry'), ('네 아니요', CONFIRM, None),
     ('네모예요', CONFIRM, None), ('감사합니다.', CONFIRM, None), ('', CONFIRM, None)])
 def test_choose(text, choices, expected):

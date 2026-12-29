@@ -5,7 +5,7 @@
 작업 관리자는 둘 중 하나를 고른다. **어느 쪽이든 실제 로봇은 아직 움직이지 않는다.**
 
 - 기본: `mock_manager.py`가 준비·채점·힌트·풀이·정리의 전체 흐름을 흉내 낸다.
-- `--manager`: [팀의 작업 관리자](../assistant_manager/README.md)와 ROS 2로 연결한다. 값의 이름은 [인터페이스 초안](../../docs/ros2_interfaces.md) v0.6을 따른다.
+- `--manager`: [팀의 작업 관리자](../assistant_manager/README.md)와 ROS 2로 연결한다. 값의 이름은 [인터페이스 초안](../../docs/ros2_interfaces.md) v0.7을 따른다.
 
 ## 실행 (저장소 루트에서)
 
@@ -41,6 +41,8 @@ set -a; source .env; set +a
 
 ## 팀의 작업 관리자와 연결
 
+**전환 중** · 팀 통합 표준은 [Cyclone DDS](../../docs/cyclonedds.md)다. `main@52aa004`의 [ros_node.py](assistant_hmi/ros_node.py)는 백엔드와 `run_manager.sh`에 Fast DDS를 강제한다. 터미널에서 `RMW_IMPLEMENTATION`만 바꿔도 이 실행기가 덮어쓴다. 아래 두 명령을 함께 쓰는 기존 로컬 시험과 Cyclone DDS 팀 통합 시험을 구분한다.
+
 처음 한 번, 그리고 팀의 메시지 정의가 바뀔 때마다 빌드한다.
 
 ```bash
@@ -66,18 +68,21 @@ colcon build --symlink-install --packages-up-to assistant_manager
 - 관리자 앱의 로봇 조작은 잠긴다. 긴급 정지는 작업 취소만 요청하고 ‘정지 요청 실패’로 알리므로 **현장의 비상정지 버튼을 누른다.**
 - 기록은 `MOCK`으로 남는다. 실제 카메라와 로봇이 연결되면 `config/ros.yaml`의 `record_mode`를 바꾼다.
 
-### 도메인과 다른 PC
+### Cyclone DDS 전환 후의 팀 실행
 
-도메인은 `config/ros.yaml`에 있다. 시험은 52, 팀과 통신할 때는 `--team`을 붙여 50을 쓴다. 50은 실제 로봇도 쓰는 번호다.
-다른 PC와 통신하려면 공유 Discovery 서버가 설정된 터미널(`ROS_DISCOVERY_SERVER`)에서 두 명령에 `--network`를 붙인다.
+[파트별 전환 기준](../../docs/cyclonedds.md#hmi-실행-옵션의-전환-기준)에 맞춰 `ros_node.py`에서 Fast DDS 전용 XML과 Discovery Server 의존성을 제거하고 [설정](config/ros.yaml)과 통신 시험을 갱신한다. 기본은 52·`LOCALHOST`다. `--team`은 도메인을 50으로, `--network`는 탐색 범위를 `SUBNET`으로 바꾼다. Fast DDS의 `ROS_DISCOVERY_SERVER`는 사용하지 않는다.
+
+아래는 **전환 후** 여러 PC를 연결할 때의 예시다. 장비 없이 먼저 시험하려면 두 명령에서 `--team`만 빼고, AI와 PM의 별도 실행 터미널도 모두 `52`·`SUBNET`으로 맞춘다. PM이 작업 관리자를 이미 실행했다면 HMI 담당자는 백엔드만 실행한다. AI 연동에는 같은 통신 설정을 적용한 AI 노드가 필요하다.
 
 ```bash
-./src/assistant_hmi/run_manager.sh --team --network
+# HMI PC
 ./src/assistant_hmi/run_server.sh --manager --team --network
+
+# 별도 터미널 · PM이 작업 관리자를 따로 실행하지 않은 경우만
+./src/assistant_hmi/run_manager.sh --team --network hybrid:=true
 ```
 
-- 상대 PC도 같은 서버와 `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`를 쓴다. CycloneDDS로 켠 작업 관리자는 요청에 답하지 못한다.
-- 공유 서버에서는 도메인이 달라도 이어지므로 작업 관리자는 한 PC에서만 켠다.
+학생 웹과 관리자 앱은 기존 백엔드로 접속한다. `--network`는 ROS 탐색 범위만 바꾸며 웹 서버나 Neo4j를 외부에 공개하지 않는다.
 
 ### 로그인한 학생 알리기
 

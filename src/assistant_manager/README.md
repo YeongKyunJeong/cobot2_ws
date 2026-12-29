@@ -4,12 +4,15 @@
 
 ## 실행
 
+[팀 통신 기준](../../docs/cyclonedds.md)은 Cyclone DDS입니다. 작업 관리자는 실행 환경을 상속합니다. 아래는 한 PC에서 시험하는 예시입니다. 여러 PC의 팀 통합에는 도메인 `50`과 `SUBNET`을 적용합니다. HMI에서 `run_manager.sh`를 실행한다면 이 노드를 중복 실행하지 마세요. 현재 HMI 실행기는 Fast DDS를 지정하므로 전환 전에는 아래 예시와 섞지 않습니다.
+
 ```bash
 cd ~/Project/Cobot2/cobot2_ws
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install --packages-up-to assistant_manager
 source install/setup.bash
 # 실제 로봇이 쓰는 도메인(50)과 분리한다. 시험하는 모든 터미널에 같은 값을 적용한다.
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 ros2 launch assistant_manager manager.launch.py mock:=true
 ```
@@ -23,7 +26,7 @@ ros2 launch assistant_manager manager.launch.py mock:=true
 
 `mock`과 `hybrid`를 함께 켜거나 `hybrid` 없이 `speak`만 켜면 이유를 알리고 시작하지 않습니다. 시작 로그에 단계별 실행 방식이 나옵니다.
 
-AI와 연동할 때는 같은 도메인의 다른 터미널에서 AI 노드를 먼저 실행합니다. 마이크·GPU·API 키가 없어도 됩니다.
+AI와 연동할 때는 양쪽 패키지를 빌드하고 새 터미널마다 `source install/setup.bash`와 위의 RMW·도메인·탐색 범위 설정을 적용합니다. AI 노드를 먼저 실행합니다. 마이크·GPU·API 키가 없어도 됩니다.
 
 ```bash
 colcon build --symlink-install --packages-up-to assistant_manager assistant_ai

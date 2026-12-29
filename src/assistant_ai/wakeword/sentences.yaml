@@ -1,0 +1,52 @@
+# 실제 목소리로 정확도를 잴 문장과 정답. sentences.py가 읽는다.
+data_dir: wakeword_data/sentences   # 저장소 루트 기준 저장 폴더, Git 제외
+
+# "선생님"으로 시작하면 부르면서 한 말, 아니면 "네. 부르셨어요?" 뒤에 한 말로 채점한다.
+# 정답: 의도와 문항 번호 또는 물건(말한 순서). UNKNOWN은 명령으로 받으면 안 되는 말이다.
+commands:
+  seconds: 5.0   # 가장 긴 문장을 천천히 읽을 수 있는 길이(초)
+  sentences:
+    "선생님, 수학책 주세요": FETCH math_book
+    "선생님, 펜 주세요": FETCH pen
+    "선생님, 지우개 주세요": FETCH eraser
+    "선생님, 수학책 가져다주세요": FETCH math_book
+    "선생님, 펜 하나만 주세요": FETCH pen
+    "선생님, 지우개 좀 가져다줘": FETCH eraser
+    "선생님, 수학책이랑 펜 주세요": FETCH math_book pen
+    "선생님, 펜하고 지우개 갖다주세요": FETCH pen eraser
+    "선생님, 지우개랑 수학책이랑 펜 주세요": FETCH eraser math_book pen
+    "수학책 주세요": FETCH math_book
+    "펜 주세요": FETCH pen
+    "지우개 주세요": FETCH eraser
+    "선생님, 다 풀었어요": GRADE
+    "다 풀었어요": GRADE
+    "선생님, 정리해 주세요": CLEANUP
+    "선생님, 1번 힌트 주세요": HINT 1
+    "선생님, 2번 힌트 주세요": HINT 2
+    "선생님, 3번 힌트 주세요": HINT 3
+    "선생님, 4번 힌트 주세요": HINT 4
+    "선생님, 10번 힌트 주세요": HINT 10
+    "선생님, 1번 풀어 주세요": SOLVE 1
+    "선생님, 2번 풀어 주세요": SOLVE 2
+    "선생님, 3번 풀어 주세요": SOLVE 3
+    "선생님, 5번 풀어 주세요": SOLVE 5
+    "선생님, 12번 풀어 주세요": SOLVE 12
+    "선생님, 칠판지우개 주세요": UNKNOWN
+    "선생님, 펜 말고 다른 거 주세요": UNKNOWN
+    "선생님, 수학책 어디 있어요?": UNKNOWN
+    "선생님이 책을 주셨어": UNKNOWN
+
+# 로봇의 확인 질문에 대한 대답. "true"는 긍정, "false"는 부정이다.
+answers:
+  seconds: 3.0
+  sentences:
+    "네": true
+    "네, 맞아요": true
+    "응": true
+    "그래": true
+    "좋아요": true
+    "아니요": false
+    "아니": false
+    "아니에요": false
+    "아냐": false
+    "취소": false

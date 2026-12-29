@@ -1,0 +1,30 @@
+# 물건 인식 모델 학습과 비교 설정. 값을 정한 이유는 README의 "설정값을 정한 이유"에 적는다.
+data_dir: datasets/study_items   # 저장소 루트 기준. 사진(png)과 같은 이름의 정답(txt)이 있는 폴더, Git 제외
+output_dir: runs/vision          # 학습 결과 폴더, Git 제외
+names: [math_book, pen, eraser, board_eraser]   # 정답 파일의 번호 순서
+models: [yolo11s-seg, yolo26n-seg, yolo26s-seg, yolo26m-seg]
+val_ratio: 0.2                   # 촬영 회차마다 마지막 20%를 시험용으로 뺀다
+scene_starts:                    # 한 회차 안에서 장면이 바뀌는 사진 번호. 장면마다 시험용을 뺀다
+  penwhite: [16, 31]             # 1~ 화이트보드, 16~ 책 표지, 31~ 펼친 책
+  live: [8, 16, 22]              # 1~ 칠판지우개, 8~ 펜, 16~ 지우개, 22~ 수학책
+  hard: [19, 47, 59, 75]         # 매트, 나무 책상, 손, 수학책, 매트 경계
+  hard2: [19, 30, 41]            # 화이트보드, 나무 책상, 수학책, 책꽂이 앞
+  shelf2: [11, 31, 41]           # 책꽂이: 앞표지, 뒤표지, 크게 벌어진 표지, 여러 각도
+  marker2: [5, 11, 14, 18, 26]   # 흰 블록 달린 보드마카: 화이트보드와 나무 책상, 매트를 번갈아
+confidence: 0.5                  # 놓침과 잘못 찾음을 셀 때 쓰는 최소 확신도
+match_iou: 0.5                   # 정답 윤곽과 이만큼 겹치면 맞은 것으로 센다
+train:                           # Ultralytics 학습 인자를 그대로 전달한다
+  epochs: 100
+  imgsz: 960
+  batch: 4
+  seed: 0
+  hsv_h: 0.01
+  hsv_s: 0.4
+  hsv_v: 0.4
+  degrees: 45
+  scale: 0.4
+  fliplr: 0.0
+  close_mosaic: 10
+  workers: 4
+  plots: false
+  verbose: false

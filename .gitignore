@@ -234,11 +234,13 @@ __marimo__/
 datasets/
 runs/
 *.pt
+!src/assistant_ai/models/*.pt
 *.onnx
 *.engine
 
 .venv-rg2/
 .venv-voice/
+.venv-vision/
 
 # Wake word recordings (personal voice data)
 wakeword_data/
