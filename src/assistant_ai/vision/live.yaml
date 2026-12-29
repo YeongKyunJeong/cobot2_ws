@@ -1,5 +1,5 @@
 # 실시간 물건 인식 확인 설정. 값을 정한 이유는 README의 "설정값을 정한 이유"에 적는다.
-weights: runs/vision_v5/yolo26s-seg/weights/best.pt   # 저장소 루트 기준. train.py가 만든 가중치, Git 제외
+weights: src/assistant_ai/models/study_items.pt   # 저장소 루트 기준. 팀이 함께 쓰는 모델
 save_dir: datasets/live_check    # 스페이스바로 저장하는 폴더, Git 제외
 camera: page                     # capture.yaml의 카메라 이름
 imgsz: 960                       # 학습할 때와 같은 크기

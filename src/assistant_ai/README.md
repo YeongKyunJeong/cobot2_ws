@@ -202,6 +202,14 @@ python3 -m pip --python .venv-vision/bin/python install --no-deps albumentations
 
 모델별 가중치는 `runs/vision/<모델>/weights/best.pt`, 점수는 `runs/vision/results.json`에 저장되며 Git에서 제외합니다. 설정은 [train.yaml](vision/train.yaml)에서 바꿉니다. 한 회차 안에서 장면을 바꿔 찍었다면 `scene_starts`에 바뀐 사진 번호를 적어, 장면마다 시험용 사진이 남게 합니다.
 
+### 팀이 함께 쓰는 모델
+
+[models/study_items.pt](models/study_items.pt)(23 MB)는 사진 541장으로 학습한 YOLO26s입니다. 저장소를 받으면 따로 옮기지 않고 쓸 수 있습니다. 찾는 물건은 `math_book`, `pen`, `eraser`, `board_eraser`입니다. 학습 사진은 들어 있지 않습니다.
+
+- 새로 학습해도 이 파일은 바뀌지 않습니다. 점수를 비교해 더 나을 때만 복사해 바꿉니다. 바꿀 때마다 저장소가 23 MB씩 커집니다.
+- `.pt` 파일은 불러올 때 코드가 실행될 수 있으므로 이 저장소의 파일만 씁니다.
+- Ultralytics YOLO로 만든 가중치이며 파일에 AGPL-3.0으로 표시되어 있습니다. 저장소의 Apache-2.0과 다릅니다.
+
 ### 실시간 화면으로 확인
 
 학습한 모델이 D435i 화면에서 찾은 물건의 윤곽을 보여 줍니다. 카메라 노드를 먼저 켭니다. 로봇은 움직이지 않습니다.
