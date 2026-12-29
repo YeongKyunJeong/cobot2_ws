@@ -41,7 +41,7 @@ set -a; source .env; set +a
 
 ## 팀의 작업 관리자와 연결
 
-**전환 중** · 팀 통합 표준은 [Cyclone DDS](../../docs/cyclonedds.md)다. `main@52aa004`의 [ros_node.py](assistant_hmi/ros_node.py)는 백엔드와 `run_manager.sh`에 Fast DDS를 강제한다. 터미널에서 `RMW_IMPLEMENTATION`만 바꿔도 이 실행기가 덮어쓴다. 아래 두 명령을 함께 쓰는 기존 로컬 시험과 Cyclone DDS 팀 통합 시험을 구분한다.
+백엔드와 `run_manager.sh`는 [Cyclone DDS](../../docs/cyclonedds.md)를 사용한다. 각 ROS 실행 환경에 `ros-jazzy-rmw-cyclonedds-cpp`가 필요하다. 한 PC에서 함께 실행할 AI 노드와 ROS CLI도 `rmw_cyclonedds_cpp`, 도메인 `52`, `LOCALHOST`로 맞춘다.
 
 처음 한 번, 그리고 팀의 메시지 정의가 바뀔 때마다 빌드한다.
 
@@ -68,11 +68,11 @@ colcon build --symlink-install --packages-up-to assistant_manager
 - 관리자 앱의 로봇 조작은 잠긴다. 긴급 정지는 작업 취소만 요청하고 ‘정지 요청 실패’로 알리므로 **현장의 비상정지 버튼을 누른다.**
 - 기록은 `MOCK`으로 남는다. 실제 카메라와 로봇이 연결되면 `config/ros.yaml`의 `record_mode`를 바꾼다.
 
-### Cyclone DDS 전환 후의 팀 실행
+### Cyclone DDS로 여러 PC 연결
 
-[파트별 전환 기준](../../docs/cyclonedds.md#hmi-실행-옵션의-전환-기준)에 맞춰 `ros_node.py`에서 Fast DDS 전용 XML과 Discovery Server 의존성을 제거하고 [설정](config/ros.yaml)과 통신 시험을 갱신한다. 기본은 52·`LOCALHOST`다. `--team`은 도메인을 50으로, `--network`는 탐색 범위를 `SUBNET`으로 바꾼다. Fast DDS의 `ROS_DISCOVERY_SERVER`는 사용하지 않는다.
+기본은 도메인 52와 `LOCALHOST`다. `--team`은 도메인을 50으로, `--network`는 탐색 범위를 `SUBNET`으로 바꾼다. 별도 Discovery Server는 필요 없다. 네트워크 모드에서는 터미널의 `ROS_STATIC_PEERS`와 `CYCLONEDDS_URI`를 유지한다.
 
-아래는 **전환 후** 여러 PC를 연결할 때의 예시다. 장비 없이 먼저 시험하려면 두 명령에서 `--team`만 빼고, AI와 PM의 별도 실행 터미널도 모두 `52`·`SUBNET`으로 맞춘다. PM이 작업 관리자를 이미 실행했다면 HMI 담당자는 백엔드만 실행한다. AI 연동에는 같은 통신 설정을 적용한 AI 노드가 필요하다.
+장비 없이 여러 PC에서 시험하려면 아래 두 명령에서 `--team`만 빼고 AI와 PM의 별도 실행 터미널도 모두 `52`·`SUBNET`으로 맞춘다. PM이 작업 관리자를 이미 실행했다면 HMI 담당자는 백엔드만 실행한다.
 
 ```bash
 # HMI PC
