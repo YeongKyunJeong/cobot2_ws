@@ -17,11 +17,15 @@ UNSET_SETTINGS = ('ROS_DISCOVERY_SERVER', 'ROS_SUPER_CLIENT', 'ROS_LOCALHOST_ONL
 
 
 def read_config(options):
-    """--team은 도메인만, --network는 탐색 범위만 바꾼다."""
+    """--team은 도메인, --network는 탐색 범위, --book-test는 로봇 상태를 받을 곳만 바꾼다."""
     config = yaml.safe_load((CONFIG_DIR / 'ros.yaml').read_text(encoding='utf-8'))
     if '--team' in options:
         config['domain_id'] = config['team_domain_id']
     config['network'] = '--network' in options
+    if '--book-test' in options:
+        if '--team' in options:
+            raise SystemExit('--book-test는 모의 로봇을 보는 시험이라 --team과 함께 쓸 수 없습니다.')
+        config['manager']['robot_topic'] = config['manager']['test_robot_topic']
     return config
 
 

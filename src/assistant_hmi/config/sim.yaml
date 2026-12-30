@@ -3,7 +3,7 @@
 board: {center: [538, 100], size: [300, 240], scale: 0.9}
 places:                          # storage는 보관 위치, desk는 학생에게 놓아 줄 위치
   math_book: {storage: [200, 330], desk: [380, -200]}
-  mechanical_pencil: {storage: [340, 330], desk: [610, -200]}
+  pen: {storage: [340, 330], desk: [610, -200]}
   eraser: {storage: [540, 330], desk: [610, -62]}
   board_marker: {storage: [442, 301]}
 # 흐름을 보기 좋게 정한 속도다. 실제 로봇은 이보다 느리다(로봇 담당의 시험값은 관절 5도/초, 판서 5~15mm/초).

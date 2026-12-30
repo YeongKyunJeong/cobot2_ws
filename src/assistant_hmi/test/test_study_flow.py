@@ -30,7 +30,9 @@ def by_number(client):
     ('다 풀었어요', ('GRADE', '')), ('채점해 주세요', ('GRADE', '')),
     ('3번 힌트 주세요', ('HINT', '3')), ('12 번 풀이해 주세요', ('SOLVE', '12')),
     ('이 문제 풀어 줘', ('SOLVE', '')), ('공부 끝났어. 정리해 줘', ('CLEANUP', '')),
-    ('수학 공부 준비해 줘', ('PREPARE', '')), ('안녕', ('', ''))])
+    ('수학 공부 준비해 줘', ('PREPARE', '')), ('안녕', ('', '')), ('3번 풀어 주세요', ('SOLVE', '3')),
+    ('수학책 주세요', ('FETCH', '')), ('펜과 지우개 주세요', ('FETCH', '')),
+    ('정리해 주세요', ('CLEANUP', '')), ('펜 정리해 주세요', ('RETURN', ''))])
 def test_intent(text, expected):
     """학생이 할 말을 정해진 의도와 문항 번호로 구분한다."""
     assert read_intent(text) == expected
@@ -250,6 +252,22 @@ def test_same_number_twice_on_a_page(store, pre):
     assert found['t1#0'] == found['t2#1'] != found['t1#1'] == found['t2#0']
 
 
+def test_two_pages_in_one_grading(store, pre):
+    """펼친 두 쪽을 한 번에 채점해도 문항의 쪽수로 나누고, 쪽수가 없는 문항은 작업의 쪽수를 쓴다."""
+    state = grades(store, pre, 't1', ('3', 'x = 1', 'CORRECT'), ('3', 'x = 2', 'CORRECT'),
+                   ('4', 'x = 3', 'CORRECT'), page='12')
+    for grade, page in zip(state['grades'], ('12', '13', '')):
+        grade['page'] = page
+    begin(store, pre, 't2')
+    save_grades(store, {**state, 'task_id': pre + 't2'}, 'test:', 3)
+    pages = {row['attempt_id'].removeprefix(pre): row['page']
+             for row in store.get_attempts(pre + 'a')}
+    assert [pages[f't2#{index}'] for index in range(3)] == ['12', '13', '12']
+    order = [(row['page'], row['number']) for row in store.get_attempts(pre + 'a')
+             if row['attempt_id'].startswith(pre + 't2')]
+    assert order == [('12', '3'), ('12', '4'), ('13', '3')]
+
+
 def test_new_login_without_cleanup_starts_own_session(env):
     """정리하지 않고 다른 학생이 로그인했는데 작업 관리자가 같은 세션을 보내도 기록이 섞이지 않는다."""
     client, _, prefix = env
@@ -267,7 +285,8 @@ def test_new_login_without_cleanup_starts_own_session(env):
     assert second != first and {grade['hint'] for grade in view['grades']} == {''}
     rows = client.get('/api/attempts').json()
     assert len(rows) == 5 and {row['session_id'] for row in rows} == {second}
-    assert run(client, '공부 끝났어. 정리해 줘')['session_id'] == second
+    assert run(client, '수학책 주세요')['session_id'] == second
+    assert run(client, '정리해 주세요')['session_id'] == second
     login(client, prefix + 'a')
     rows = client.get('/api/attempts').json()
     assert len(rows) == 5 and {row['session_id'] for row in rows} == {first}

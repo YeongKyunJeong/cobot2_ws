@@ -8,90 +8,14 @@ import logging
 from collections import Counter
 from datetime import datetime, timezone
 from functools import partial
-from uuid import NAMESPACE_OID, uuid5
+from uuid import NAMESPACE_OID, uuid4, uuid5
 
 from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
 
-from .records import EVENT_FIELDS, FINAL_PHASES
-from .textbook import save_grades, save_hint
-
-ITEM_NAMES = {'math_book': '수학책', 'mechanical_pencil': '샤프', 'eraser': '지우개'}
-MESSAGES = {
-    'INTERPRETING': '요청을 확인하고 있어요', 'WAITING_USER': '답을 기다리고 있어요',
-    'SOLVING': '풀이를 만들고 확인하고 있어요', 'CANCELING': '작업을 멈추고 있어요',
-    'CANCELED': '작업을 취소했어요', 'PREVIEWED': '풀이 경로를 미리 확인했어요. 로봇은 쓰지 않았어요',
-    'BLOCKED': '작업이 멈췄어요. 관리자 확인이 필요해요', 'FAILED': '작업을 마치지 못했어요'}
-STEP_ASIDE = '촬영할게요. 책에서 손을 떼고 물러나 주세요'
-INTENT_MESSAGES = {
-    'GRADE': {'EXECUTING': STEP_ASIDE, 'OBSERVING': '풀이를 확인하고 있어요',
-              'GRADING': '채점하고 있어요', 'SUCCEEDED': '채점을 마쳤어요'},
-    'HINT': {'GRADING': '힌트를 알려 드리고 있어요', 'SUCCEEDED': '힌트를 보고 다시 풀어 볼까요?'},
-    'SOLVE': {'OBSERVING': '교재에서 문제를 찾고 있어요', 'EXECUTING': STEP_ASIDE,
-              'VERIFYING': '판서 결과를 확인하고 있어요', 'SUCCEEDED': '풀이를 모두 마쳤어요'}}
-ITEM_MESSAGES = {'OBSERVING': '{} 위치를 찾고 있어요', 'EXECUTING': '{} 옮기는 중이에요',
-                 'VERIFYING': '{} 위치를 확인하고 있어요'}
-CODE_MESSAGES = {
-    'PAGE_UNREADABLE': '페이지가 잘 안 보여요. 책을 바로 놓고 다시 말해 주세요',
-    'NO_HINT': '이 문제에는 드릴 힌트가 없어요. 필요하면 풀이를 요청해 주세요',
-    'HINT_REPEATED': '힌트는 이미 드렸어요. 다시 풀어 보거나 풀이를 요청해 주세요',
-    'CHECK_FAILED': '풀이를 확인하지 못했어요. 다시 요청해 주세요',
-    'UNKNOWN_INTENT': '무엇을 도와드릴지 알 수 없었어요. 다시 말해 주세요',
-    'NOT_IMPLEMENTED': '아직 할 수 없는 일이에요. 다른 도움이 필요하면 말해 주세요',
-    'NOT_FOUND': '교재에서 문제를 찾지 못했어요. 다시 말해 주세요',
-    'STALE_OBSERVATION': '교재가 바뀐 것 같아요. 다시 말해 주세요',
-    'EMPTY_BOARD_LINES': '풀이를 만들지 못했어요. 다시 요청해 주세요',
-    'MANAGER_LOST': '연결이 끊겨서 끝까지 했는지 알 수 없어요. 다시 말해 주세요',
-    **dict.fromkeys(('SERVER_UNAVAILABLE', 'SERVER_LOST', 'GOAL_REJECTED', 'ACTION_FAILED'),
-                    'AI 선생님과 연결하지 못했어요. 잠시 뒤 다시 말해 주세요')}
-
-
-def is_retreating(state):
-    """촬영을 마친 로봇이 물러나는 중인지 반환한다. 채점 결과가 나온 뒤의 이동은 후퇴뿐이다."""
-    return state['phase'] == 'EXECUTING' and (
-        state.get('stage') == 'RETREATING'
-        or state.get('intent') == 'GRADE' and bool(state.get('grades')))
-
-
-def student_message(state):
-    """상태 dict를 학생이 읽을 쉬운 문장으로 바꿔 반환한다."""
-    phase, intent = state['phase'], state.get('intent')
-    code = state.get('code')
-    if code == 'NOT_FOUND' and not intent:
-        code = 'UNKNOWN_INTENT'    # 문제를 찾기 전, 요청의 뜻을 정하지 못한 것이다.
-    if code in CODE_MESSAGES:
-        return CODE_MESSAGES[code]
-    # 팀의 작업 관리자는 작업이 끝나도 마지막 stage를 남겨 두므로 phase도 함께 본다.
-    if phase == 'EXECUTING' and state.get('stage') in ('WRITING', 'WRITE'):
-        return '아크릴판에 풀이를 쓰고 있어요'
-    if is_retreating(state):
-        return '로봇이 물러나고 있어요. 잠시만 기다려 주세요'
-    if phase in INTENT_MESSAGES.get(intent, {}):
-        return INTENT_MESSAGES[intent][phase]
-    if phase in ITEM_MESSAGES:
-        item = state.get('current_object_id')
-        return ITEM_MESSAGES[phase].format(ITEM_NAMES.get(item, '물건'))
-    if phase == 'SUCCEEDED':
-        return '정리를 마쳤어요' if intent == 'CLEANUP' else '공부 준비를 마쳤어요'
-    return MESSAGES.get(phase, '상태를 확인하고 있어요')
-
-
-def item_statuses(state):
-    """준비·정리 화면에 표시할 물건별 이름과 진행 상태 목록을 반환한다."""
-    if state['intent'] not in ('PREPARE', 'CLEANUP'):
-        return []
-    halted = state['phase'] in FINAL_PHASES or state['phase'] in ('BLOCKED', 'CANCELING')
-
-    def status(item):
-        """물건 하나의 상태를 확인된 결과부터 차례로 판단해 반환한다."""
-        if item in state['completed_ids']:
-            return 'DONE'
-        if item in state['unresolved_ids']:
-            return 'UNRESOLVED'
-        if halted:
-            return 'STOPPED'
-        return 'ACTIVE' if item == state['current_object_id'] else 'WAITING'
-    return [{'name': name, 'status': status(item)} for item, name in ITEM_NAMES.items()]
-
+from .chat import ChatLog
+from .messages import is_retreating, item_statuses, student_message
+from .records import FINAL_PHASES
+from .textbook import page_of, save_grades, save_hint
 
 GATE_NOTICES = {'MANUAL': '장비 점검 중이에요. 끝나면 다시 시작할 수 있어요.',
                 'ROBOT_LOCKED': '로봇이 멈춰 있어요. 관리자를 불러 주세요.',
@@ -137,7 +61,7 @@ class LearningService:
         self.seen = set()           # 이미 기록을 시작했거나 무시하기로 한 작업 번호
         self.holding, self.held = 0, []   # 주인을 확인하는 동안 미뤄 둔 상태
         self.last_phase = 'INTERPRETING'
-        self.events = []
+        self.chat = ChatLog()       # 이번 세션의 대화와 진행
         self.screens = {}
         self.operator_screens = set()
         self.operator_view = None
@@ -184,6 +108,19 @@ class LearningService:
             self._release()
         return reply
 
+    async def answer(self, task_id, prompt_id, choice_id):
+        """학생이 고른 답을 보내고 대화에 남긴다. 접수되지 않으면 남긴 말을 지운다."""
+        state = self.state
+        label = next((choice['label'] for choice in state['choices']
+                      if choice['choice_id'] == choice_id), '') if state['prompt_id'] == prompt_id else ''
+        # 다음 상태가 응답보다 먼저 올 수 있어 보내기 전에 적는다.
+        line = self.chat.add('STUDENT', datetime.now(timezone.utc), task_id, label) if label else None
+        reply = await self.manager.answer(task_id, prompt_id, choice_id)
+        if line and not reply['accepted']:
+            self.chat.remove(line)
+        self.notify()
+        return reply
+
     def _release(self):
         """기다리는 응답이 더 없으면 미뤄 둔 상태를 온 순서대로 처리한다."""
         self.holding -= 1
@@ -224,9 +161,11 @@ class LearningService:
         if self.session_id != session_id:
             self.session_times = {'started_at': now, 'ended_at': None}
             self.grades = []
+            self.chat.clear()
         self.owner, self.task_id, self.session_id = student_id, task_id, session_id
         self.seen.add(task_id)
-        self.last_phase, self.events, self.saved = 'INTERPRETING', [], set()
+        self.last_phase, self.saved = 'INTERPRETING', set()
+        self.chat.add('STUDENT', now, task_id, text)
         if student_id:
             self._save(task_id, self.store.start_session, session_id, student_id, 'math', now)
         else:
@@ -259,9 +198,7 @@ class LearningService:
                 self.last_phase = state['phase']
             elif state['grades']:
                 self.last_phase = 'RETREATING'
-        event = {key: state[key] for key in EVENT_FIELDS}
-        if not self.events or any(self.events[-1][key] != event[key] for key in EVENT_FIELDS):
-            self.events.append({**event, 'at': _iso(state['stamp'])})
+        self.chat.follow(state)
         self._save(task_id, self.store.save_state, state)
         self._keep_results(state)
         if state['intent'] == 'CLEANUP' and state['phase'] == 'SUCCEEDED':
@@ -275,7 +212,8 @@ class LearningService:
         task_id, grades = state['task_id'], state['grades']
         if state['intent'] == 'GRADE' and grades and self._first('GRADE'):
             # 힌트는 요청하기 전에 화면으로 나가지 않도록 여기서도 한 번 더 비운다.
-            self.grades = [{**grade, 'hint': ''} for grade in grades]
+            self.grades = [{**grade, 'hint': '', 'page': page_of(grade, state)}
+                           for grade in grades]
             if self.owner:
                 self._save(task_id, save_grades, self.store, state, self.concept_prefix,
                            self.retry_days)
@@ -309,7 +247,7 @@ class LearningService:
         busy = active or bool(notice)
         if not state or self.owner != student_id:
             return {'task_id': None, 'phase': 'IDLE', 'desk_busy': busy,
-                    'mode': self.manager.mode, 'notice': notice,
+                    'mode': self.manager.mode, 'notice': notice, 'voice': self._voice(student_id),
                     'scenarios': self.manager.can_choose_scenario, 'message':
                     notice or '다른 학생이 학습대를 사용하고 있어요' if busy else '무엇을 도와드릴까요?'}
         checked = state['intent'] == 'SOLVE' and state['check_state'] == 'PASSED'
@@ -326,15 +264,35 @@ class LearningService:
             'prompt': {key: state[key] for key in ('prompt_id', 'question', 'choices')}
             if state['prompt_id'] else None,
             'page': state['page'], 'grades': [{key: grade[key] for key in (
-                'problem_number', 'problem_text', 'student_answer', 'grade_state', 'feedback',
+                'page', 'problem_number', 'problem_text', 'student_answer', 'grade_state', 'feedback',
                 'hint')} for grade in self.grades],
             'problem_number': state['problem_number'], 'problem_text': state['problem_text'],
             'check_state': state['check_state'],
             'explanation': state['explanation'] if checked else '',
             'answer': state['answer'] if checked else '',
             'board_lines': state['board_lines'] if checked else [],
-            'items': item_statuses(state),
+            'items': item_statuses(state), 'has_book': 'math_book' in state['completed_ids'],
+            'chat': self.chat.for_student(), 'voice': self._voice(student_id),
             'storage': self._storage(task_id)}
+
+    def _voice(self, student_id):
+        """음성 입력의 상태를 지금 학습대에 앉은 학생에게만 알려 준다."""
+        return self.manager.voice if student_id == self.desk_student else None
+
+    async def speak(self, student_id, text):
+        """음성 노드가 듣고, 받아쓰고, 보내는 과정을 흉내 낸 뒤 작업 관리자에게 바로 요청한다."""
+        request = f'voice-{uuid4().hex}', 'VOICE', text, student_id
+        if not self.manager.can_choose_scenario:    # 실제 작업 관리자에게는 요청만 보낸다.
+            return await self.manager.submit(*request)
+        try:
+            for state in ('LISTENING', 'TRANSCRIBING', 'SUBMITTING'):
+                self.manager.voice = {'state': state, 'code': 'OK'}
+                self.notify()
+                await asyncio.sleep(self.manager.config['step_seconds'])
+            return await self.manager.submit(*request)
+        finally:
+            self.manager.voice = None
+            self.notify()
 
     def connect_screen(self, token, student_id):
         """화면이 실시간 연결될 때 호출한다. 상태가 차례로 들어올 대기열을 반환한다."""

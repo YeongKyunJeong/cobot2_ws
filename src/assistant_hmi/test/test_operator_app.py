@@ -14,7 +14,8 @@ import pytest
 import uvicorn
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from PyQt5.QtCore import Qt  # noqa: E402
+from PyQt5.QtCore import QBuffer, Qt  # noqa: E402
+from PyQt5.QtGui import QImage  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
@@ -138,23 +139,39 @@ def test_solve_question_and_connection_loss(desk):
     shoot(window, 'lost')
 
 
-def test_robot_stop_cancel_and_diagnosis(desk, monkeypatch):
-    """보호 정지의 이유를 보여 주고, 취소 뒤에도 이벤트 화면에서 원인을 찾을 수 있다."""
+def test_robot_stop_recovery_and_diagnosis(desk, monkeypatch):
+    """막힌 조건을 보여 주고, 복구가 실패하면 보류를 유지하며, 끝난 뒤에도 원인을 찾을 수 있다."""
     app, window, client, _, _ = desk
-    page, events = window.status, window.events
-    task = ask(client, '수학 공부 준비해 줘', 'ROBOT_STOP')
+    page, events, panel = window.status, window.events, window.status.recovery
+    until(app, lambda: window.online)
+    assert panel.isHidden()
+    task = ask(client, '수학 공부 준비해 줘', 'RECOVER_FAIL')
     until(app, lambda: page.phase.text() == '보류 · 현장 확인')
     assert '보호 정지' in window.safety.text() and '로봇 주변' in page.notice.text()
     assert page.values['잡고 있는 물건'].text() == '확인 불가'
-    assert page.banner.property('tone') == 'bad'
+    assert page.banner.property('tone') == 'bad' and page.cancel.isHidden()
+    assert not panel.go.isEnabled() and '안전 정지(보호 정지됨)' in panel.blocked.text()
+    assert '떨어질 수 있으며' in panel.warning.text()
     shoot(window, 'stopped')
-    monkeypatch.setattr(QMessageBox, 'question', lambda *_: QMessageBox.No)
-    page.cancel.click()
-    assert window.view['task']['phase'] == 'BLOCKED'
-    monkeypatch.setattr(QMessageBox, 'question', lambda *_: QMessageBox.Yes)
-    page.cancel.click()
-    until(app, lambda: page.phase.text() == '취소 완료' and window.view['unsaved'] == 0)
-    assert page.title.text() == '로봇이 멈춰 있습니다' and '로봇 조작' in page.notice.text()
+    window.buttons.button(3).click()
+    monkeypatch.setattr(window.manual, 'confirm', lambda *_: True)
+    window.manual.unlock.click()
+    window.buttons.button(0).click()
+    until(app, lambda: panel.go.isEnabled())
+    shoot(window, 'ready')
+    panel.go.click()
+    assert not panel.go.isEnabled()
+    until(app, lambda: '복구 중단' in page.notice.text())
+    assert '홈으로 가지 않음' in page.notice.text() and page.phase.text() == '보류 · 현장 확인'
+    shoot(window, 'recovery_failed')
+    client.post('/api/mock/scenario', json={'name': 'NORMAL'})
+    until(app, lambda: panel.go.isEnabled())
+    panel.go.click()
+    until(app, lambda: panel.title.text() == '복구하는 중' and panel.go.isHidden())
+    shoot(window, 'recovering')
+    until(app, lambda: '복구 완료' in page.title.text() and window.view['unsaved'] == 0)
+    assert page.values['RG2'].text() == '열림' and window.view['task']['phase'] == 'FAILED'
+    shoot(window, 'recovered')
     window.buttons.button(1).click()
     until(app, lambda: task in [row['task_id'] for row in events.tasks])
     events.problems_only.setChecked(True)
@@ -264,3 +281,26 @@ def test_manual_control(desk, monkeypatch):
     assert window.status.title.text() == '수동 조작 중'
     page.power.click()
     until(app, lambda: not window.view['manual']['on'])
+
+
+def test_camera_page(desk, monkeypatch):
+    """모의 환경에서는 카메라가 없다고 알리고, 영상이 오면 그리며, 끊기면 마지막 영상을 지운다."""
+    app, window, _, _, _ = desk
+    page = window.camera
+    window.buttons.button(4).click()
+    until(app, lambda: '모의 환경에는 카메라가 없습니다' in page.screen.text())
+    shoot(window, 'camera_none')
+    page.timer.stop()
+    until(app, lambda: not page.waiting)
+    picture, data = QImage(640, 480, QImage.Format_RGB888), QBuffer()
+    picture.fill(Qt.darkCyan)
+    data.open(QBuffer.WriteOnly)
+    picture.save(data, 'JPEG')
+    page.receive(bytes(data.data()), '')
+    assert page.screen.pixmap().height() > 300 and '마지막 수신' in page.received.text()
+    shoot(window, 'camera')
+    page.receive(None, '카메라 영상이 오지 않습니다')
+    assert page.screen.text() == '카메라 영상이 오지 않습니다' and page.picture.isNull()
+    page.timer.start()
+    window.buttons.button(0).click()
+    assert not page.timer.isActive()

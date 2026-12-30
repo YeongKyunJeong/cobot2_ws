@@ -57,8 +57,10 @@ class MockRobot:
                 'motion_inhibited': self.inhibited}
 
     async def perform(self, action, seconds):
-        """작업의 한 단계를 한다. 여기서는 seconds만큼 기다리기만 한다."""
+        """작업의 한 단계를 한다. 여기서는 seconds만큼 기다리고 홈 복귀만 위치에 반영한다."""
         await asyncio.sleep(seconds)
+        if action and action['name'] == 'HOME':
+            self.joints = self.home
 
     def set_mode(self, mode):
         """로봇 모드를 MANUAL이나 AUTONOMOUS로 바꾼다. 로봇은 움직이지 않는다."""

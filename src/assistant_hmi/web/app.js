@@ -5,8 +5,9 @@ import { $, api, attempt, make, place, sheetRow, state } from './common.js';
 import { loadProblems } from './practice.js';
 import { renderRecords } from './records.js';
 import { loadReview } from './skills.js';
+import { showVoice } from './voice.js';
 
-const ITEM_STATUS = { DONE: '완료', ACTIVE: '진행 중', WAITING: '대기', STOPPED: '완료 안 됨', UNRESOLVED: '확인 필요' };
+const ITEM_STATUS = { DONE: '완료', ACTIVE: '진행 중', WAITING: '대기', STOPPED: '완료 안 됨', UNRESOLVED: '미확인' };
 // 요청 종류마다 학생에게 보여 줄 단계와, 각 단계에 해당하는 phase.
 const FLOWS = {
   GRADE: [['물러나기', 'EXECUTING'], ['촬영', 'OBSERVING'], ['채점', 'GRADING'], ['로봇 물러나기', 'RETREATING']],
@@ -16,6 +17,7 @@ let socket = null;
 let unsent = null;     // 응답을 받지 못한 요청. 다시 보낼 때 같은 번호를 쓴다.
 let sending = false;
 let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
+let drawnChat = '';    // 마지막으로 그린 대화. 새 줄이 있을 때만 다시 그린다.
 let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
 
 /** 이름을 화면 위와 계정 창에 보여 준다. 양식은 닫으면 이 이름으로 되돌아온다. */
@@ -113,20 +115,27 @@ function headline(view) {
     return [`${state.student.name}님, 한 페이지를 풀어 볼까요?`, '다 풀면 “선생님, 다 풀었어요”라고 말해 주세요.'];
   }
   if (view.prompt) return ['', ''];
-  if (view.phase === 'BLOCKED') return [view.message, '로봇이 저절로 다시 움직이지 않아요. 관리자를 불러 주세요.'];
+  if (view.phase === 'BLOCKED') return [view.message, '작업이 멈췄어요. 로봇은 저절로 다시 움직이지 않아요.'];
+  if (view.phase === 'CANCELING') return [view.message, '물건을 안전하게 내려놓는 동안 로봇이 움직일 수 있어요.'];
   if (view.intent === 'GRADE' && view.phase === 'SUCCEEDED') {
     const right = view.grades.filter(grade => grade.grade_state === 'CORRECT').length;
     return [`${view.grades.length}문제 중 ${right}문제를 맞혔어요`, right === view.grades.length
       ? '모두 맞혔어요. 다음 페이지로 가 볼까요?' : '다시 풀어 보고, 막히면 힌트를 부탁하세요.'];
   }
-  if (view.intent === 'PREPARE' && view.phase === 'SUCCEEDED') return ['준비가 끝났어요', '책을 펴고 한 페이지를 풀어 보세요.'];
+  if (view.phase === 'SUCCEEDED' && (view.intent === 'PREPARE' || (view.intent === 'FETCH' && view.has_book))) return [view.message, '책을 펴고 한 페이지를 풀어 보세요.'];
   return [view.message, ''];
+}
+
+/** 문항들의 쪽수를 '12, 13쪽'처럼 이어 붙인다. 쪽수를 모르면 other를 쓴다. */
+function pagesOf(rows, other) {
+  const pages = [...new Set(rows.map(row => row.page).filter(Boolean))];
+  return pages.length ? `${pages.join(', ')}쪽` : other;
 }
 
 /** 답안지에 보여 줄 제목과 문항을 고른다. 채점한 결과가 없으면 지난번에 푼 페이지를 쓴다. */
 function sheetContent(view) {
   if (['GRADE', 'HINT'].includes(view.intent) && view.finished && view.grades.length) {
-    return [view.page ? `${view.page}쪽` : '채점 결과', view.grades.map(grade => ({ ...grade, number: grade.problem_number, text: grade.problem_text }))];
+    return [pagesOf(view.grades, '채점 결과'), view.grades.map(grade => ({ ...grade, number: grade.problem_number, text: grade.problem_text }))];
   }
   const last = state.attempts.find(item => !item.question);
   if (view.intent === 'CLEANUP' && view.finished) {
@@ -136,7 +145,8 @@ function sheetContent(view) {
     return ['오늘 푼 문제', [...today.values()].sort((a, b) => order(a.page ?? '', b.page ?? '') || order(a.number ?? '', b.number ?? ''))];
   }
   if (view.task_id || view.desk_busy || !last) return ['', []];
-  return [`지난번에 푼 ${last.page ? `${last.page}쪽` : '문제'}`, state.attempts.filter(item => item.submitted_at === last.submitted_at)];
+  const rows = state.attempts.filter(item => item.submitted_at === last.submitted_at);
+  return [`지난번에 푼 ${pagesOf(rows, '문제')}`, rows];
 }
 
 /** 현재 작업의 질문, 채점 결과, 해설, 물건 상태를 공부 화면에 표시한다. */
@@ -181,11 +191,15 @@ function renderStage(view) {
     return row;
   }));
 
-  const [sheetTitle, rows] = sheetContent(view);
+  const [sheetTitle, found] = sheetContent(view);
+  // 두 쪽을 함께 풀었으면 같은 번호가 헷갈리지 않게 문항마다 쪽수를 붙인다.
+  const mixed = new Set(found.map(row => row.page)).size > 1;
+  const rows = found.map(row => ({ ...row, pageNote: mixed && row.page ? `${row.page}쪽` : '' }));
   $('grades').hidden = !rows.length;
   // 아직 보여 줄 결과가 없는 학생에게는 말하는 방법을 넓은 자리에 크게 보여 준다.
   const empty = !rows.length && !view.task_id && !view.desk_busy;
   if (empty !== $('stage').contains($('guide'))) (empty ? $('stage').append($('guide')) : $('ask-form').after($('guide')));
+  if (empty) $('guide').open = true;
   $('grades-title').textContent = sheetTitle;
   const content = JSON.stringify(rows);
   if (drawnSheet !== content) {
@@ -223,6 +237,24 @@ function renderSolution(view) {
   $('answer').textContent = view.answer ? `정답  ${view.answer}` : '';
 }
 
+/** 내가 한 말과 Doorain의 답을 그린다. 맨 아래를 보고 있었으면 새 말을 따라 내려간다. */
+function renderChat(lines) {
+  const box = $('chat-lines'), content = JSON.stringify(lines);
+  $('chat').hidden = !lines.length;
+  if (drawnChat === content) return;
+  if (!drawnChat || drawnChat === '[]') $('guide').open = !lines.length;
+  const follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 8, seen = box.lastChild?.dataset.id ?? 0;
+  drawnChat = content;
+  box.replaceChildren(...lines.map(({ id, who, text }) => {
+    const row = make('li', '', who === 'STUDENT' ? 'me' : 'doorain');
+    row.dataset.id = id;
+    if (id > seen) row.classList.add('new');
+    row.append(make('span', who === 'STUDENT' ? '나' : 'Doorain', 'who-said'), make('p', text));
+    return row;
+  }));
+  if (follow) box.scrollTop = box.scrollHeight;
+}
+
 /** 기억하고 있는 상태로 현재 화면을 다시 그린다. */
 function render() {
   const { view, online, page } = state, busy = view?.desk_busy ?? false;
@@ -239,7 +271,8 @@ function render() {
   $('scenario-row').hidden = !view?.scenarios;
   document.querySelectorAll('[data-ask], #ask-form button, #voice button').forEach(button => { button.disabled = !online || busy || sending; });
   $('ask').hidden = !view || busy;
-  if (view) renderStage(view);
+  showVoice(online ? view?.voice : null);
+  if (view) { renderStage(view); renderChat(view.chat ?? []); }
   if (page === 'records') renderRecords();
 }
 

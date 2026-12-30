@@ -6,10 +6,10 @@ import asyncio
 import secrets
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, WebSocket
+from fastapi import Depends, Header, HTTPException, Response, WebSocket
 
 from . import accounts
-from .operator_view import GUIDES
+from .operator_view import guide
 from .replies import checked, stream
 from .schemas import Hold, Method, Release, Switch
 
@@ -46,13 +46,30 @@ def add_operator_routes(app, store, operator_key, forget_student):
         for private in ('explanation', 'answer'):
             del task[private]
         for event in task['events']:
-            event['guide'] = GUIDES.get(event['code'], '')
+            event['guide'] = guide({**event, 'intent': task['intent']})
         return task
+
+    @app.get('/api/operator/camera', **operator_only)
+    async def operator_camera():
+        """카메라의 최신 컬러 영상을 JPEG로 반환한다. 계속 요청하는 동안에만 카메라를 구독한다."""
+        manager = service().manager
+        if manager.can_choose_scenario:
+            raise HTTPException(409, '모의 환경에는 카메라가 없습니다. 백엔드를 --manager로 켜면 보입니다.')
+        frame = manager.camera()
+        if frame is None:
+            raise HTTPException(503, '카메라 영상이 오지 않습니다. 카메라 노드가 켜져 있는지 확인하세요.')
+        return Response(frame, media_type='image/jpeg')
 
     @app.post('/api/operator/tasks/{task_id}/cancel', status_code=202, **operator_only)
     async def operator_cancel(task_id: str):
         """현장 관리자의 취소를 접수한다. 비상정지가 아니며 완료는 상태로 확인한다."""
         checked(await service().manager.cancel(task_id))
+        return {'accepted': True}
+
+    @app.post('/api/operator/tasks/{task_id}/recover', status_code=202, **operator_only)
+    async def operator_recover(task_id: str):
+        """현장을 확인한 관리자의 복구 요청을 접수한다. 완료는 상태로 확인한다."""
+        checked(await service().manager.recover(task_id))
         return {'accepted': True}
 
     @app.post('/api/operator/robot/stop', **operator_only)

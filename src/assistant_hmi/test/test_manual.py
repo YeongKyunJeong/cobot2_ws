@@ -127,32 +127,25 @@ def test_manual_and_automatic_exclude_each_other(env):
 
 
 def test_stop_during_task_needs_unlock(env):
-    """작업 중 긴급 정지하면 보류되고, 취소와 해제와 그리퍼 확인을 거쳐야 다시 쓸 수 있다."""
+    """작업 중 긴급 정지하면 보류되고, 정지 해제와 복구를 거쳐야 다시 쓸 수 있다."""
     client, _, prefix = env
     login(client, prefix + 'a')
     ask(client, '수학 공부 준비해 줘')
     wait(client, 'EXECUTING')
     assert send(client, 'stop').status_code == 200
-    task = wait(client, 'BLOCKED')
+    task = wait(client, 'BLOCKED')['task_id']
     time.sleep(0.2)
     assert client.get('/api/current').json()['phase'] == 'BLOCKED'
-    client.post(f"/api/tasks/{task['task_id']}/cancel")
-    wait(client, 'CANCELED')
-    assert '관리자' in str(ask(client).json())
-    assert send(client, 'unlock').status_code == 409
-    send(client, 'manual', on=True)
-    assert hold(client, 'm1').status_code == 409
+    assert send(client, 'manual', on=True).status_code == 409
     place = manual(client)[0]['position']
     assert send(client, 'unlock').status_code == 200
     state, robot = manual(client)
     assert state['position'] == place and robot['state'] == 'READY'
-    assert robot['gripper_state'] == 'UNKNOWN'
-    send(client, 'manual', on=False)
-    assert ask(client).status_code == 409
-    send(client, 'manual', on=True)
-    send(client, 'gripper', on=True)
-    send(client, 'manual', on=False)
-    assert ask(client).status_code == 202
+    assert robot['gripper_state'] == 'UNKNOWN' and ask(client).status_code == 409
+    url = f'/api/operator/tasks/{task}/recover'
+    assert client.post(url, headers=OPERATOR).status_code == 202
+    wait(client, 'FAILED')
+    assert manual(client)[1]['gripper_state'] == 'OPEN' and ask(client).status_code == 202
 
 
 def test_stop_while_jogging_and_physical_button(env):

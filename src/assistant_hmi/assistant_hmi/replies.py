@@ -14,6 +14,8 @@ REASONS = {
     'ROBOT_LOCKED': '로봇이 멈춰 있어요. 관리자를 불러 주세요',
     'ALREADY_FINISHED': '이미 끝난 작업이에요', 'NOT_FOUND': '진행 중인 작업이 아니에요',
     'NEEDS_CHECK': '현장 확인이 필요해서 취소할 수 없어요. 관리자를 불러 주세요',
+    'NOT_BLOCKED': '이 작업은 보류 중이 아닙니다. 화면의 현재 작업을 확인하세요.',
+    'RECOVERING': '이미 복구하고 있습니다.',
     'MANAGER_OFFLINE': '로봇 선생님과 연결되지 않았어요. 관리자를 불러 주세요',
     'MANAGER_TIMEOUT': '답이 늦어지고 있어요. 잠시 뒤 화면을 확인해 주세요'}
 # 잘못된 요청이 아니라 작업 관리자가 답하지 않은 경우의 HTTP 상태 번호
@@ -25,7 +27,7 @@ def checked(reply):
     if not reply['accepted']:
         code = reply['code']
         raise HTTPException(NO_ANSWER.get(code, 409), {
-            'code': code, 'message': REASONS.get(code, '요청을 처리하지 못했어요')})
+            'code': code, 'message': REASONS.get(code) or reply.get('detail') or '요청을 처리하지 못했어요'})
     return reply
 
 

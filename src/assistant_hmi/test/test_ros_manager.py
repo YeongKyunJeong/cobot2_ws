@@ -8,14 +8,17 @@ import signal
 import subprocess
 import time
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from assistant_hmi.messages import item_names
 from assistant_hmi.mock_manager import STATE_FIELDS
+from assistant_hmi.recovery import conditions
 from assistant_hmi.ros_manager import RosTaskManager, to_dict
-from assistant_hmi.ros_node import read_config, ros_environment
+from assistant_hmi.ros_node import latest_only, open_node, read_config, ros_environment
 from assistant_hmi.server import create_app, load_yaml
 from helpers import KEY, OPERATOR, SOCKET, ask, login, reply, wait
 
@@ -121,6 +124,65 @@ def test_solve_with_team_manager(env, course):
         # 1초마다 다시 오는 같은 상태는 이력을 늘리지 않는다.
         assert len(store.get_task(first['task_id'])['events']) == count
         assert client.post('/api/mock/scenario', json={'name': 'ASK'}).status_code == 409
+
+
+def test_items_with_team_manager(env, course):
+    """책, 펜과 지우개, 정리를 이어서 요청하면 요청한 물건만 보이고 한 세션으로 중복 없이 저장된다."""
+    _, store, prefix = env
+    with team_manager('mock:=true', 'book_test:=true'), backend(store, course, '--book-test') as client:
+        login(client, prefix + 'a')
+        connect_team(client)
+        until(lambda: client.app.state.service.manager.equipment['robot']['driver_connected'])
+        manager = client.app.state.service.manager        # 팀의 작업 관리자에는 아직 복구 서비스가 없다.
+        assert [row['value'] for row in conditions(manager) if not row['ok']] == ['복구 서비스 미연결']
+        # AI 담당의 음성 노드가 보내는 상태는 지금 접속한 학생의 화면에 바로 보인다.
+        voice = open_node('test_voice', read_config(()))
+        sender = voice.create_publisher(messages.InputState, '/assistant/input/state', latest_only())
+        sender.publish(messages.InputState(state='LISTENING', code='OK'))
+        until(lambda: client.get('/api/current').json()['voice'] == {'state': 'LISTENING', 'code': 'OK'})
+        until(lambda: client.get('/api/current').json()['voice'] is None)    # 끊기면 듣는 척하지 않는다.
+        # ROS는 통신 설정을 처음 부를 때 정하므로 open_node 다음에 불러온다.
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import CompressedImage
+        url, ask_camera = '/api/operator/camera', partial(client.get, headers=OPERATOR)
+        assert ask_camera(url).status_code == 503 and client.get(url).status_code == 401
+        lens = voice.create_publisher(
+            CompressedImage, '/camera/color/image_raw/compressed', qos_profile_sensor_data)
+
+        def filmed():
+            """영상을 한 장 보내고 관리자 앱이 받을 수 있는지 반환한다."""
+            lens.publish(CompressedImage(format='jpeg', data=b'picture'))
+            return ask_camera(url).status_code == 200
+        until(filmed)
+        assert ask_camera(url).content == b'picture'
+        until(lambda: manager.camera_link is None)       # 화면을 닫으면 구독을 끝낸다.
+        assert lens.get_subscription_count() == 0
+        voice.destroy_node()
+        voice.context.try_shutdown()
+        rows = []
+        for text, intent, items in (
+                ('수학책 주세요', 'FETCH', ['math_book']), ('펜과 지우개 주세요', 'FETCH', ['pen', 'eraser']),
+                ('정리해 주세요', 'CLEANUP', ['math_book', 'pen', 'eraser'])):
+            task = ask(client, text).json()['task_id']
+            names, end = set(), time.monotonic() + 40
+            while (view := client.get('/api/current').json())['task_id'] != task or not view['finished']:
+                assert time.monotonic() < end, view
+                if view['task_id'] == task:
+                    names |= {item['name'] for item in view['items']}
+                time.sleep(0.02)
+            view = wait(client, 'SUCCEEDED', storage='SAVED')
+            assert names <= set(item_names(items))       # 요청하지 않은 물건은 한 번도 보이지 않는다.
+            assert view['items'] == [{'name': name, 'status': 'DONE'} for name in item_names(items)]
+            rows.append(store.get_task(task))
+            assert (rows[-1]['intent'], rows[-1]['completed_ids'], rows[-1]['mode']) == (
+                intent, items, 'MOCK')
+        assert len({row['session_id'] for row in rows}) == 1
+        counts = [len(row['events']) for row in rows]
+        time.sleep(1.5)                                   # 같은 상태가 다시 와도 이력은 늘지 않는다.
+        assert [len(store.get_task(row['task_id'])['events']) for row in rows] == counts
+        ask(client, '정리해 주세요')
+        until(lambda: client.get('/api/current').json()['task_id'] != rows[-1]['task_id'])
+        assert '정리할 것이 없어요' in wait(client, 'FAILED')['message']
 
 
 def test_restarts_keep_the_owner(env, course):

@@ -43,6 +43,7 @@ export function gradeText(item) {
 export function sheetRow(item) {
   const row = make('li'), number = make('span', item.number || '–', 'no'), body = make('div');
   number.append(mark(item.grade_state));
+  if (item.pageNote) body.append(make('p', item.pageNote, 'muted'));
   body.append(make('p', item.text, 'math'), make('p', item.feedback ?? '', 'muted'));
   if (item.hint) body.append(make('p', item.hint, 'hint'));
   row.append(number, body, make('span', gradeText(item), 'verdict'));

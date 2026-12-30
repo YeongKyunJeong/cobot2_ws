@@ -74,7 +74,7 @@ def add(store, student_id, login_id, pages, prefix):
         if solution := page.get('solution'):
             number = solution['number']
             text = next(row[1] for row in rows if row[0] == number)
-            state = task('solve', f'{number}번 풀이해 주세요', 'SOLVE', 40, problem_number=number,
+            state = task('solve', f'{number}번 풀어 주세요', 'SOLVE', 40, problem_number=number,
                          problem_text=text)
             store.save_result(state['task_id'], 'PASSED', state['page'], number, text,
                               solution['explanation'], solution['answer'],
