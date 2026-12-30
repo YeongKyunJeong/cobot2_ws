@@ -72,7 +72,7 @@ def test_book_cut_by_the_screen_is_noticed():
 
 def test_only_a_large_book_is_picked():
     small, large = np.zeros((72, 128), bool), np.zeros((72, 128), bool)
-    small[:20, :20], large[10:60, 10:110] = True, True
+    small[:10, :10], large[10:60, 10:110] = True, True
     seen = [SimpleNamespace(name='math_book', mask=m) for m in (small, large)]
     assert ps.pick_book(seen, large.shape) is seen[1].mask
     with pytest.raises(ValueError, match='안 보임'):
@@ -276,3 +276,88 @@ def test_split_columns_take_half_the_photos():
     shooter = ps.Shooter.__new__(ps.Shooter)
     shooter.shots = 15
     assert [shooter.count(('left', 2, part)) for part in ('', 'a', 'b')] == [15, 8, 8]
+
+
+def test_floor_beyond_the_table_is_not_the_book():
+    points, mask = shot()
+    points, wrong = points.copy(), mask.copy()
+    points[:12], wrong[:12] = [400., -900., -950.], True  # 책상 끝 너머 바닥까지 책으로 본 영역
+    with pytest.raises(ps.WrongSize):
+        ps.measure_book(points, wrong)
+    book = ps.measure_book(points, ps.drop_floor(points, wrong))
+    assert np.allclose(book['size'], ps.SPREAD_MM, atol=6)
+
+
+@pytest.mark.parametrize('off', [(-180., 0.), (180., 0.), (0., 120.), (-180., -110.)])
+def test_middle_of_a_cut_book_is_guessed_from_its_visible_edges(off):
+    xy = np.add(ps.BOOK_XY, off)
+    points, mask = shot(xy=xy)
+    assert ps.touches(mask)
+    assert np.linalg.norm(ps.guess_middle(points, mask)-xy) < 20
+
+
+def finding(monkeypatch, tmp_path, answers):
+    """look이 answers를 차례로 내놓게 하고, 본 자리와 HOME으로 갔는지를 모은다."""
+    spots, homes = [], []
+
+    def look(arm, home, eye, finder, camera, start, middle, seen):
+        spots.append(tuple(np.round(middle)))
+        seen['here'] = f'자리 {len(spots)}'
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(ps, 'look', look)
+    monkeypatch.setattr(ps, 'ask', lambda _: None)
+    monkeypatch.setattr(ps.ev, 'go_home', lambda *a: homes.append(a[2]))
+    monkeypatch.setattr(ps, 'PHOTOS', tmp_path)
+    monkeypatch.setattr(ps, 'LAST', tmp_path/'last.json')
+    home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
+    return spots, homes, lambda: ps.find_book(None, home, None, None, None)
+
+
+def test_missing_book_is_looked_for_elsewhere_then_centred(monkeypatch, tmp_path):
+    book = dict(xy=np.array([200., -430.]))
+    spots, homes, find = finding(monkeypatch, tmp_path, [ps.NotSeen('없음'), (None, np.array([200., -430.])), (book, book['xy'])])
+    assert find()[0] is book and not homes
+    assert spots == [ps.BOOK_XY, ps.MORE_SPOTS[0], (200., -430.)]
+    assert np.allclose(ps.last_place(), book['xy'])  # 다음에는 여기부터 본다.
+
+
+@pytest.mark.parametrize('answers', [[ps.NotSeen('없음')]*2, [(None, np.array([200., -430.]))]*ps.LOOKS, [ps.WrongSize('다름')]])
+def test_book_that_cannot_be_measured_ends_at_home(monkeypatch, tmp_path, answers):
+    count = len(answers)
+    spots, homes, find = finding(monkeypatch, tmp_path, list(answers))
+    with pytest.raises(ValueError):
+        find()
+    assert len(spots) == count and homes == [f'자리 {count}']
+
+
+def test_left_page_gets_more_photos():
+    shooter = ps.Shooter.__new__(ps.Shooter)
+    shooter.shots = None
+    assert [shooter.count(k) for k in (('left', 1, ''), ('left', 2, 'a'), ('left', 2, 'b'), ('right', 1, ''))] == [30, 15, 15, 15]
+
+
+@pytest.mark.parametrize('box, wanted', [((300, 400, 500, 700), 'NotSeen'), ((0, 300, 0, 500), 'cut')])
+def test_small_patch_is_the_book_only_at_the_edge(monkeypatch, box, wanted):
+    points = np.dstack([*np.meshgrid(np.linspace(100, 700, 1280), np.linspace(-600, -250, 720)), np.zeros((720, 1280))])
+    mask = np.zeros((720, 1280), bool)
+    mask[box[0]:box[1], box[2]:box[3]] = True
+    import assistant_grasp.locate as locate
+    monkeypatch.setattr(locate, 'cloud', lambda *_: points)
+    monkeypatch.setattr(locate, 'steady', lambda depths: depths)
+    monkeypatch.setattr(ps, 'solve', lambda *_: (np.zeros(6), np.zeros(6)))
+    monkeypatch.setattr(ps, 'path_between', lambda *_: [[0, 0, 999.]])
+    monkeypatch.setattr(ps.ev, 'keep', lambda *_, **__: None)
+    arm = SimpleNamespace(cfg=dict(tcp='t'), ready=lambda _: None, check_joints=lambda _: None, joint=lambda *_: None)
+    eye = SimpleNamespace(shoot=lambda _: (np.zeros((720, 1280, 3), np.uint8), [], LENS, np.zeros(6)))
+    home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
+
+    def go():
+        return ps.look(arm, home, eye, lambda _: [SimpleNamespace(name='math_book', mask=mask)], CAMERA, (0, 0), (400., -385.), {})
+    if wanted == 'cut':
+        assert go()[0] is None
+    else:
+        with pytest.raises(ps.NotSeen):
+            go()

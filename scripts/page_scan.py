@@ -5,7 +5,7 @@
         .venv/bin/python scripts/page_scan.py hover    5 cm 더 높은 곳에서 훑는 시늉을 하고 HOME. 찍지 않는다
         .venv/bin/python scripts/page_scan.py scan     종이 앞 210 mm(좁으면 220까지)에서 훑으며 찍고 HOME
         --page left 또는 right   한 쪽만 훑는다. 못 읽은 쪽을 다시 훑을 때 쓴다
-        --shots 15               단마다 찍을 장수. 한 쪽이 2단이므로 15면 한 쪽에 30장쯤이다
+        --shots 20               단마다 찍을 장수. 안 적으면 왼쪽 30(한 쪽에 60장), 오른쪽 15(30장)
 
 모두 HOME에서 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
 왼쪽과 오른쪽은 문제를 푸는 사람 기준이다. 사람은 -Y 쪽에 앉으므로 왼쪽 쪽은 X가 작은 쪽, 쪽의 위는 Y가 큰 쪽이다.
@@ -51,6 +51,7 @@ DISTANCES_MM = (NEAR_MM, 215., 220.)  # 집게가 종이와 가까우면 비전�
 EDGE_MM = 10.                 # 쪽의 위와 아래가 화면 안으로 들어올 여유
 RAISES_MM = (0., 40., 80., 120.)  # HOME으로 갈 때 먼저 위로 빼 볼 높이
 CLEAR_MM = 20.                # 집게와 카메라가 책, 연필꽂이에서 떨어져 있어야 하는 거리
+PAGE_SHOTS = dict(left=30, right=15)  # 단마다의 기본 장수. 왼쪽 쪽은 맨 위와 맨 아래 문제가 2~3장에만 찍혀 늘렸다(2026-12-30).
 SHOTS = (2, 40)               # 받아들이는 단마다의 장수
 SETTLE_S = .25                # 멈춘 뒤 이만큼 지나 들어온 사진만 쓴다.
 STEP = dict(line_speed_mm_s=60., line_acc_mm_s2=200.)   # 찍는 자리 사이(약 11 mm)를 옮기는 속도. 멈춰서 찍으므로 글씨가 번지지 않는다.
@@ -58,6 +59,14 @@ MOVE = dict(joint_speed_deg_s=60., joint_acc_deg_s2=80.)  # 큰 이동. 펜, 지
 KEEP_SCANS = 20               # 훑은 사진은 최근 것만 이만큼 남긴다. 한 쪽에 40 MB쯤이다.
 LAST = PHOTOS/'last_book.json'  # 지난번 책 자리. 다음에는 여기부터 봐서 한 번에 찾는다.
 PAGES = dict(left='왼쪽', right='오른쪽')
+
+
+class NotSeen(ValueError):
+    """화면에 책이 없음. 다른 곳을 볼 수 있다."""
+
+
+class WrongSize(ValueError):
+    """잰 크기가 펼친 책과 다름."""
 
 
 def column_name(key):
@@ -71,6 +80,13 @@ BIN_MM = 8.                   # 종이의 각도를 재는 간격
 SPLIT_DEG = 40.               # 한 단 안에서 종이 각도가 이보다 많이 바뀌면 두 줄로 나눠 찍는다.
 LEAN_MAX = 30.                # 줄로 나눈 단에서 카메라를 기울이는 한도(도). 더 기울이면 집게가 책과 가까워진다.
 GUTTER_MM = 6.
+PART = .03                    # 책이 화면의 이만큼만 보여도 그쪽으로 옮겨 다시 본다.
+FLOOR_MM = 80.                # 책의 가운데 높이와 이보다 다르면 책이 아니다. 펼친 책은 가장 높은 곳도 45 mm쯤이다.
+WHOLE = .15                   # 책이 다 보이면 화면의 이만큼은 넘는다.
+NEAR_EDGE = 15                # 크기가 안 맞을 때, 책이 화면 끝에서 이 픽셀 안이면 잘린 것으로 본다.
+LAST_MM = 250.                # 지난번 책 자리가 BOOK_XY에서 이보다 멀면 쓰지 않는다.
+LOOKS = 4                     # 책을 찾으러 옮겨 다니며 보는 최대 횟수
+MORE_SPOTS = ((230., -430.),)  # 지난 자리와 BOOK_XY에서 안 보이면 볼 곳
 COLUMNS = dict(left=((-118., 82.), (-33., 74.)), right=((60., 83.), (153., 85.)))
 
 
@@ -91,17 +107,41 @@ def camera_pose(spot, across, normal, distance, camera):
 
 
 def pick_book(found, shape):
-    """찾은 것 가운데 가장 크게 보이는 책의 영역을 반환한다."""
+    """찾은 것 가운데 가장 크게 보이는 책의 영역을 반환한다. 일부만 보여도 된다."""
     masks = [np.asarray(one.mask, bool) for one in found if one.name == 'math_book']
     mask = max(masks, key=np.sum, default=None)
-    if mask is None or mask.sum() < .15*shape[0]*shape[1]:
-        raise ValueError('펼친 책이 안 보임. 책이 정한 자리에 펼쳐져 있는지 보세요')
+    if mask is None or mask.sum() < PART*shape[0]*shape[1]:
+        raise NotSeen('펼친 책이 안 보임. 책이 정한 자리에 펼쳐져 있는지 보세요')
     return mask
+
+
+def drop_floor(points, mask):
+    """책 높이와 많이 다른 곳을 책의 영역에서 뺀다. 책상 끝 너머 바닥까지 책으로 본 적이 있다(2026-12-30). 깊이가 빈 곳은 남긴다."""
+    import cv2
+    z = points[..., 2]
+    if not np.isfinite(z[mask]).any():
+        return mask
+    kept = mask & ~(abs(z-np.nanmedian(z[mask])) > FLOOR_MM)
+    _, parts, info, _ = cv2.connectedComponentsWithStats(kept.astype(np.uint8))
+    return parts == 1+int(np.argmax(info[1:, cv2.CC_STAT_AREA]))
 
 
 def touches(mask, edge=4):
     """책이 화면 끝에 걸려 잘렸는지 본다."""
     return bool(mask[:edge].any() or mask[-edge:].any() or mask[:, :edge].any() or mask[:, -edge:].any())
+
+
+def guess_middle(points, mask):
+    """잘려 보인 책의 가운데를 어림한다. 화면 끝에서 먼 쪽 변은 안 잘렸다고 보고, 거기서 책 크기의 절반만큼 간다."""
+    middle = []
+    for axis, size in enumerate(SPREAD_MM):
+        low, high = np.nanquantile(points[mask][:, axis], (.01, .99))
+        first, last = np.nanquantile(points[..., axis], (.01, .99))
+        if high-low > size-30:
+            middle.append((low+high)/2)
+        else:
+            middle.append(high-size/2 if low-first < last-high else low+size/2)
+    return np.array(middle, float)
 
 
 def page_plane(flat, middle, across, down, half):
@@ -141,7 +181,7 @@ def measure_book(points, mask):
     yaw = (np.degrees(turn)+90) % 180-90
     book = dict(xy=np.asarray(middle, float), yaw=float(yaw), size=(float(long), float(short)))
     if any(abs(a-b) > c for a, b, c in zip(book['size'], SPREAD_MM, SIZE_ERROR_MM)):
-        raise ValueError(f'잰 크기 {long:.0f} x {short:.0f} mm가 펼친 책({SPREAD_MM[0]:.0f} x {SPREAD_MM[1]:.0f})과 다름. '
+        raise WrongSize(f'잰 크기 {long:.0f} x {short:.0f} mm가 펼친 책({SPREAD_MM[0]:.0f} x {SPREAD_MM[1]:.0f})과 다름. '
                          '책이 다 펼쳐졌는지, 위에 물건이 없는지 보세요')
     yaw = book['yaw'] = edge_turn(flat, book['xy'], yaw)
     if abs(yaw) > TURN_MAX:
@@ -405,7 +445,8 @@ class Shooter:
 
     def count(self, key):
         """이 줄에서 찍을 장수. 둘로 나눈 단은 절반씩 찍는다."""
-        return max(SHOTS[0], (self.shots+1)//2) if key[2] else self.shots
+        shots = self.shots or PAGE_SHOTS[key[0]]
+        return max(SHOTS[0], (shots+1)//2) if key[2] else shots
 
     def keep(self, message):
         """마지막 두 장만 들고 있는다."""
@@ -548,21 +589,27 @@ def look(arm, home, eye, finder, camera, start, middle, points_out):
     points_out['here'] = target
     color, depths, lens, tcp = eye.shoot(arm)
     ev.keep(color, depths, lens, tcp, folder=PHOTOS)
-    mask = pick_book(finder(color), color.shape)
     points = cloud(steady(np.asarray(depths)), lens, ev.matrix(tcp)@camera)
+    mask = drop_floor(points, pick_book(finder(color), color.shape))
     points_out.update(points=points, lens=lens, height=color.shape[0], color=color, mask=mask, eye=ev.matrix(tcp)@camera)
     if touches(mask):
-        rough = np.nanmean(points[mask][:, :2], axis=0)
-        return None, rough
-    book = measure_book(points, mask)
+        return None, guess_middle(points, mask)
+    if mask.sum() < WHOLE*mask.size:  # 화면 끝에 걸리지도 않았는데 작으면 펼친 책이 아니다.
+        raise NotSeen('책으로 보인 것이 너무 작음. 책이 펼쳐져 있는지 보세요')
+    try:
+        book = measure_book(points, mask)
+    except WrongSize:
+        if touches(mask, NEAR_EDGE):  # 화면 끝에 아슬아슬하게 잘렸다.
+            return None, guess_middle(points, mask)
+        raise
     return book, book['xy']
 
 
 def last_place():
-    """지난번 책 자리를 읽는다. 없거나 정한 자리에서 80 mm 넘게 떨어져 있으면 BOOK_XY를 쓴다."""
+    """지난번 책 자리를 읽는다. 없거나 정한 자리에서 LAST_MM 넘게 떨어져 있으면 BOOK_XY를 쓴다."""
     try:
         place = np.array(json.loads(LAST.read_text()), float)
-        if place.shape == (2,) and np.linalg.norm(place-BOOK_XY) < 80:
+        if place.shape == (2,) and np.linalg.norm(place-BOOK_XY) < LAST_MM:
             return place
     except (OSError, ValueError):
         pass
@@ -570,21 +617,27 @@ def last_place():
 
 
 def find_book(arm, home, eye, finder, camera):
-    """책을 보러 가서 잰다. 화면에서 잘렸으면 한 번만 옮겨 다시 잰다. (책, 찍은 자료)를 반환하고 보던 자리에 남는다."""
-    base = np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)
-    seen = dict(here=base)
-    spot = last_place()
+    """책을 찾아 잰다. 잘려 보이면 책 쪽으로 옮기고, 안 보이면 다음 자리를 본다. (책, 찍은 자료)를 반환하고 보던 자리에 남는다."""
+    seen = dict(here=(np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)))
+    base, last = seen['here'], last_place()
+    spots = [last, *[np.array(s) for s in (BOOK_XY, *MORE_SPOTS) if np.linalg.norm(last-s) > 100]]
+    spot, text, why = spots.pop(0), '책을 보러 갑니다. 손목이 크게 돕니다. 카메라 선과 주변을 보세요', None
     try:
-        ask('책을 보러 갑니다. 손목이 크게 돕니다. 카메라 선과 주변을 보세요')
-        book, rough = look(arm, home, eye, finder, camera, base, spot, seen)
-        if book is None:
-            ask('책이 화면에서 잘려 있어, 가운데 오게 옮겨 다시 잽니다')
-            book, _ = look(arm, home, eye, finder, camera, seen['here'], rough, seen)
-        if book is None:
-            raise ValueError(f'책이 화면 밖으로 잘림. 책 가운데를 X {BOOK_XY[0]:.0f}, Y {BOOK_XY[1]:.0f}에 두고 책상과 나란히 놓으세요')
-        PHOTOS.mkdir(parents=True, exist_ok=True)
-        LAST.write_text(json.dumps([float(v) for v in book['xy']]))
-        return book, seen
+        for _ in range(LOOKS):
+            ask(text)
+            try:
+                book, spot = look(arm, home, eye, finder, camera, seen['here'], spot, seen)
+            except NotSeen as error:
+                if not spots:
+                    raise
+                spot, text, why = spots.pop(0), '여기에는 책이 없어, 다른 자리를 봅니다', error
+                continue
+            if book:
+                PHOTOS.mkdir(parents=True, exist_ok=True)
+                LAST.write_text(json.dumps([float(v) for v in book['xy']]))
+                return book, seen
+            text, why = '책이 화면에서 잘려 있어, 가운데 오게 옮겨 다시 잽니다', '책이 화면 밖으로 잘림'
+        raise ValueError(f'{LOOKS}번 봤지만 책을 다 담지 못함({why}). 책 가운데를 X {BOOK_XY[0]:.0f}, Y {BOOK_XY[1]:.0f}에 두고 책상과 나란히 놓으세요')
     except ValueError:
         if seen['here'] is not base:
             ev.go_home(arm, home, seen['here'])
@@ -595,13 +648,13 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('find', 'hover', 'scan'))
     parser.add_argument('--page', choices=('both', *PAGES), default='both')
-    parser.add_argument('--shots', type=int, default=15)
+    parser.add_argument('--shots', type=int, help='단마다 찍을 장수. 안 적으면 왼쪽 30, 오른쪽 15')
     parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
     if not ev.env_ready():
         parser.error('이 터미널에 로봇 설정이 없음. 먼저 이 줄을 실행하세요: cd ~/cobot2_ws && source scripts/pen_env.bash')
-    if not SHOTS[0] <= args.shots <= SHOTS[1]:
+    if args.shots is not None and not SHOTS[0] <= args.shots <= SHOTS[1]:
         parser.error(f'단마다 찍을 장수는 {SHOTS[0]}~{SHOTS[1]}장')
     try:
         from assistant_grasp.segment import MODEL, Segmenter
