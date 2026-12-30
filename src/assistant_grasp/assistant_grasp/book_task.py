@@ -27,6 +27,7 @@ DRAG = 10                           # 놓은 뒤 손가락을 뺄 때 책이 끌
 FLOOR, FINGER = 5, 15               # 책등을 내려 줄 때 손가락과 책상 사이에 남기는 틈, 손가락의 두께(mm)
 TWIST = 62                          # 책을 매달아 옮길 때 무게중심이 쥔 곳에서 옆으로 벗어나도 되는 거리(mm). 더 벗어나면 손안에서 돈다.
 SLOT = ['slot_left', 'slot_right']
+BEHIND = 15                         # 북엔드 뒷판에서 이만큼 앞까지 찍힌 점은 뒷판으로 본다(mm). 깊이 카메라는 판 하나를 몇 mm 두께로 흩어 찍는다.
 FAN = 22                            # 책을 꽂을 때 책 가운데에서 양쪽으로 비어 있어야 하는 거리(mm). 책이 펴지는 만큼이다.
 
 
@@ -258,13 +259,14 @@ def spots(config):
     rows = np.arange(right + size[2] / 2, left - size[2] / 2 + .1, 1.0)
     room = np.minimum(rows - right, left - rows)                     # 책 가운데에서 가까운 철판까지
     if (seen := config.get('seen')) is not None:
+        seen = seen[seen[:, 0] < boxes['slot_back']['center'][0] - BEHIND]      # 책은 뒷판 앞에 놓으므로 뒷판은 옆 폭과 상관없다.
         for number, y in enumerate(rows):                            # 책은 책상과 북엔드의 바닥 철판 위에 서므로, 그보다 높은 점만 본다.
             gap, height = closest(seen, pose_at([place['at'][0], y, place['at'][2]], place['turn']), size)
             gap = np.abs(gap[height > 18])
             if len(gap) > 5:
                 room[number] = min(room[number], np.partition(gap, 5)[5])
     if room.max() < FAN:
-        raise ValueError(f'책장의 빈 폭이 {2 * room.max():.0f}mm뿐입니다. 버질 아블로가 빠졌는지, 두 철판이 벌어져 있는지 확인하세요')
+        raise ValueError(f'북엔드 안에서 비어 보이는 폭이 {2 * room.max():.0f}mm뿐입니다(필요한 폭 {2 * FAN}mm). 안에 물건이 있는지, 두 철판이 오므라들었는지 확인하세요')
     fits = rows[room >= FAN]
     middle = float(fits[np.abs(fits - (left + right) / 2).argmin()])      # 철판 윗부분이 조금 기운 것은 괜찮다. 옆으로 가면 팔이 닿는 끝에 걸린다.
     return [pose_at([place['at'][0], middle, place['at'][2]], place['turn'])]
