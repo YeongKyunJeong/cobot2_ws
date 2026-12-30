@@ -48,7 +48,7 @@ def analyze(graph, results, limits):
         level, reason = _judge(own, close, distant, len(days[key]), limits)
         judged.append({
             'id': key, 'name': concept['name'], 'unit': units[concept['unit']], **own,
-            'level': level, 'reason': reason, 'near': close, 'far': distant,
+            'level': level, 'reason': reason, 'score': _score(own, level, limits), 'near': close, 'far': distant,
             'accuracy': sum(own['tried'] >= count for count in limits['accuracy_problems']),
             'evidence': sorted(evidence[key], key=lambda item: not item['cause'])})
     # 정렬해도 순서가 같으면 교재에서 먼저 나오는 개념이 앞에 남는다.
@@ -109,6 +109,21 @@ def _judge(own, near, far, days, limits):
         if found:
             return level, reason
     return 'MASTERED', 'own'
+
+
+def _score(own, level, limits):
+    """맞힌 비율을 100점 만점으로 바꿔 반환한다. 문제가 부족하면 None(측정 중)이다.
+
+    점수와 판정이 어긋나 보이지 않게 판정마다 정해진 범위 안에 둔다. 이어진 개념이 약하거나 아직 적게
+    풀어 판정이 낮아졌으면 다 맞혔어도 그 판정의 가장 높은 점수까지만 준다.
+    """
+    if own['rate'] is None:
+        return None
+    weak, practice, mastered = (round(100 * (1 - limits[name]))
+                                for name in ('weak_rate', 'practice_rate', 'mastered_rate'))
+    low, high = {'WEAK': (0, weak), 'PRACTICE': (weak + 1, practice),
+                 'GOOD': (practice + 1, mastered - 1), 'MASTERED': (mastered, 100)}[level]
+    return min(max(round(100 * (1 - own['rate'])), low), high)
 
 
 def _add_before(judged, edges):

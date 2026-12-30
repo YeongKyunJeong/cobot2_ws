@@ -73,7 +73,11 @@ class Api(QObject):
         """body를 JSON으로 보낸다. 요청이 처리되면 done(결과, 오류 문장)을 호출한다."""
         self._finish(self.network.post(self._request(path), json.dumps(body or {}).encode()), done)
 
-    def _finish(self, reply, done):
+    def picture(self, path, done):
+        """그림 파일을 받아 done(바이트, 오류 문장)을 호출한다."""
+        self._finish(self.network.get(self._request(path)), done, raw=True)
+
+    def _finish(self, reply, done, raw=False):
         """응답이 도착했을 때 JSON과 오류를 구분해 done에 전달한다."""
         # 보관하지 않으면 Python이 응답 객체를 도중에 정리해 답이 오지 않을 수 있다.
         self.waiting.add(reply)
@@ -81,7 +85,8 @@ class Api(QObject):
         def finished():
             """응답을 읽어 전달하고 정리한다."""
             try:
-                body = json.loads(bytes(reply.readAll()))
+                data = bytes(reply.readAll())
+                body = data if raw and reply.error() == QNetworkReply.NoError else json.loads(data)
             except ValueError:
                 body = None
             error = ''

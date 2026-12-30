@@ -209,7 +209,7 @@ class ManualPage(QWidget):
         self.power.setText('수동 모드 끄기' if manual['on'] else '수동 모드 켜기')
         self.power.setEnabled(bool(online and manual['available'] and (manual['on'] or not busy)))
         self.unlock.setVisible(bool(online and manual['locked']))
-        self.unlock.setEnabled(bool(manual['on'] and robot.get('safety_state')
+        self.unlock.setEnabled(bool((manual['on'] or busy) and robot.get('safety_state')
                                     not in ('EMERGENCY_STOP', 'UNKNOWN')))
         if self.held and not ready:
             self.let_go()
@@ -243,7 +243,7 @@ class ManualPage(QWidget):
             if robot['safety_state'] == 'EMERGENCY_STOP':
                 return ('비상정지 버튼이 눌려 있습니다',
                         '할 일: 주변을 확인하고 현장의 버튼을 직접 풀어 주세요.', 'bad')
-            step = '운영 현황에서 작업을 취소하세요.' if busy else \
+            step = '정지 해제를 누른 뒤 운영 현황에서 복구를 실행하세요.' if busy else \
                 '정지 해제를 누르고 주변을 확인하세요.' if manual['on'] else '수동 모드를 켜세요.'
             return '로봇이 멈춰 있습니다', f'할 일: {step}', 'bad'
         if busy:

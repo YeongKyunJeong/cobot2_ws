@@ -47,6 +47,27 @@ def test_own_rate(right, wrong, days, level, reason):
     assert (found['level'], found['reason']) == (level, reason)
 
 
+@pytest.mark.parametrize('right, wrong, days, score', [
+    (2, 0, 1, None), (0, 2, 1, None), (0, 3, 1, 0), (5, 5, 2, 50), (6, 5, 2, 55), (7, 3, 2, 70),
+    (8, 3, 2, 73), (8, 1, 2, 89), (9, 1, 2, 90), (5, 0, 2, 100), (5, 0, 1, 89), (3, 0, 1, 89)])
+def test_score(right, wrong, days, score):
+    """맞힌 비율이 점수이고, 문제가 부족하면 점수가 없다. 숙달이 아니면 다 맞혀도 89점까지다."""
+    assert judge(solve('a', right, wrong, days))['a']['score'] == score
+
+
+def test_score_never_contradicts_level():
+    """어떤 결과가 나와도 점수의 순서와 판정의 순서가 뒤바뀌지 않는다."""
+    bands = {'WEAK': (0, 50), 'PRACTICE': (51, 70), 'GOOD': (71, 89), 'MASTERED': (90, 100)}
+    for right in range(13):
+        for wrong in range(13 - right):
+            for other in ((5, 0), (7, 3), (0, 9)):
+                item = judge(solve('a', right, wrong), solve('b', *other))['a']
+                if item['score'] is not None:
+                    low, high = bands[item['level']]
+                    assert low <= item['score'] <= high, (right, wrong, other)
+    assert judge(solve('a', 5, 0), solve('b', 0, 9))['a']['score'] == 70
+
+
 @pytest.mark.parametrize('right, wrong, near, far', [
     (1, 1, 'MASTERED', 'MASTERED'), (8, 2, 'MASTERED', 'MASTERED'), (7, 3, 'GOOD', 'MASTERED'),
     (5, 5, 'PRACTICE', 'GOOD'), (0, 9, 'PRACTICE', 'GOOD')])

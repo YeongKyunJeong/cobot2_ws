@@ -17,17 +17,17 @@ from .mock_robot import PERIOD, MockRobot
 
 OPEN = 0.096                                   # 그리퍼를 열었을 때 손가락 사이(m)
 REACH = 0.03                                   # TCP보다 손끝 쪽으로 이만큼 아래에서 물건을 잡는다.
-TILT = np.radians(45)                          # 책과 샤프를 책상에 놓을 때 기울이는 각도
+TILT = np.radians(45)                          # 책과 펜을 책상에 놓을 때 기울이는 각도
 CAMERA = 0.09                                  # 손목 중심에서 카메라까지의 거리
 VIEW_HEIGHT = 0.30
 BOARD_TOP = 0.006
 DOWN = np.diag([-1.0, 1.0, -1.0])              # 홈과 같이 손끝이 아래를 보는 방향
-# 물건의 (폭, 길이, 두께). 물건의 y축이 길이 방향이며 책은 윗변, 샤프와 마카는 뒤끝이 +y다.
-SIZES = {'math_book': (0.19, 0.26, 0.02), 'mechanical_pencil': (0.009, 0.145, 0.009),
+# 물건의 (폭, 길이, 두께). 물건의 y축이 길이 방향이며 책은 윗변, 펜과 마카는 뒤끝이 +y다.
+SIZES = {'math_book': (0.19, 0.26, 0.02), 'pen': (0.009, 0.145, 0.009),
          'eraser': (0.045, 0.022, 0.012), 'board_marker': (0.018, 0.14, 0.018)}
-FROM_TOP = {'math_book': 0.025, 'mechanical_pencil': 0.02, 'board_marker': 0.06}   # 뒤끝에서 잡는 곳까지
-WIDTHS = {'math_book': 0.02, 'mechanical_pencil': 0.009, 'eraser': 0.022, 'board_marker': 0.018}
-LIFT = {'math_book': 0.12, 'mechanical_pencil': 0.10, 'eraser': 0.08, 'board_marker': 0.08}
+FROM_TOP = {'math_book': 0.025, 'pen': 0.02, 'board_marker': 0.06}   # 뒤끝에서 잡는 곳까지
+WIDTHS = {'math_book': 0.02, 'pen': 0.009, 'eraser': 0.022, 'board_marker': 0.018}
+LIFT = {'math_book': 0.12, 'pen': 0.10, 'eraser': 0.08, 'board_marker': 0.08}
 STAND, BLOCK = 0.01, 0.03                      # 세워 둔 물건의 바닥 높이, 지우개 받침 높이
 
 
@@ -146,12 +146,15 @@ class SimRobot(MockRobot):
     async def _act(self, name, item='', to='', lines=(), half=False):
         """단계의 이름에 맞는 동작을 한다. half면 도중에 멈춘 상황을 만든다."""
         tip = frames(self.joints)[-1]
-        if tip[2, 3] < 0.12:                   # 책상 가까이에서 멈췄다면 옆으로 움직이기 전에 올린다.
+        if name != 'OPEN' and tip[2, 3] < 0.12:                   # 책상 가까이에서 멈췄다면 옆으로 움직이기 전에 올린다.
             with suppress(Unreachable):
                 await self._line(above(tip, 0.16 - tip[2, 3]))
-        if self.held:                          # 지난 작업이 취소돼 들고 있던 물건을 먼저 돌려놓는다.
+        if self.held and name != 'OPEN':       # 지난 작업이 취소돼 들고 있던 물건을 먼저 돌려놓는다.
             await self._put(self.held[0], 'STORAGE')
-        if name == 'LOOK':
+        if name == 'OPEN':                     # 복구. grip이 시작한 손가락이 멈출 때까지 기다린다.
+            if self.fingers:
+                await self.fingers
+        elif name == 'LOOK':
             await self._look(*((0.35, 0.33) if to == 'DESK' else (0.42, -0.17)))
         elif name == 'MOVE':
             await self._take(item, 'STORAGE' if to == 'DESK' else 'DESK')
@@ -182,7 +185,7 @@ class SimRobot(MockRobot):
         return (stored if place == 'STORAGE' else lying)(item, x, y)
 
     def _release_spot(self, item, place):
-        """물건을 잡거나 놓는 순간의 자세를 반환한다. 책상의 책과 샤프는 비스듬히 세운다."""
+        """물건을 잡거나 놓는 순간의 자세를 반환한다. 책상의 책과 펜은 비스듬히 세운다."""
         if place == 'STORAGE' or item == 'eraser':
             return self._spot(item, place)
         x, y = (value / 1000 for value in self.sim['places'][item]['desk'])

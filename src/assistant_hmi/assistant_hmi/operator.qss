@@ -44,7 +44,12 @@ QPushButton#menu { background: transparent; border: 0; border-bottom: 4px solid 
 QPushButton#menu:checked { color: #10203f; border-bottom-color: #c2923a; }
 QPushButton#menu:focus { background: #e9eef6; }
 QPushButton#cancel { font-size: 17px; padding: 12px 26px; border: 2px solid #10203f; }
+QPushButton#recover { font-size: 18px; padding: 14px 28px; background: #10203f; color: #ffffff; border: 2px solid #10203f; }
+QPushButton#recover:hover { background: #1c3462; }
+QPushButton#recover:disabled { background: #eef1f6; color: #4a5a78; border-color: #cfd8e6; }
 QLineEdit { background: #ffffff; border: 1px solid #8c9ab3; border-radius: 4px; padding: 8px 12px; }
+QLabel#camera { background: #0b1738; color: #f4f7fd; border-radius: 4px; font-size: 18px; }
+QTextBrowser#chat { background: #ffffff; border: 0; }
 QTableWidget { background: #ffffff; border: 0; selection-background-color: #dbe6fa; selection-color: #10203f; }
 QTableWidget::item { padding: 8px; border-bottom: 1px solid #dfe5ef; }
 QHeaderView::section { background: #ffffff; color: #4a5a78; border: 0; border-bottom: 1px solid #8c9ab3; padding: 8px; text-align: left; }

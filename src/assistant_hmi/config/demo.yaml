@@ -112,7 +112,7 @@ pages:
       - ['4', 'y = 8/x에서 x = -2일 때 y의 값', '-4', [inverse_graph, substitute]]
       - ['5', 'y = -3x의 그래프가 지나는 사분면', '', [direct_graph, quadrant], {blank: true, feedback: '아직 풀지 않았어요. 점 하나부터 찍어 볼까요?', hint: 'x에 1을 넣어 지나는 점을 하나 찾아보세요.'}]
   - at: 2026-12-14 19:00
-    page: 12
+    page: 18
     problems:
       - ['1', '1부터 10까지의 소수', '2, 3, 5, 7', [prime, divisor_multiple]]
       - ['2', '3² × 5의 약수의 개수', '6개', [divisor_count, power]]

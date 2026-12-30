@@ -7,8 +7,8 @@ from PyQt5.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHeade
                              QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from .operator_widgets import (AI, CHECKS, GRIPPER, INTENTS, MODES, OBJECTS, PHASES,
-                               PROBLEM_PHASES, ROBOT, STEP_MARKS, UNKNOWN, VERDICTS, card, clear, event_row,
-                               fill, label, local_time, show, side_by_side, table)
+                               PROBLEM_PHASES, ROBOT, STEP_MARKS, UNKNOWN, VERDICTS, ChatView, card, clear,
+                               event_row, fill, label, local_time, show, side_by_side, table)
 
 
 def set_tone(frame, tone):
@@ -20,11 +20,66 @@ def set_tone(frame, tone):
             widget.style().polish(widget)
 
 
+class RecoveryPanel(QFrame):
+    """멈춘 작업의 복구. 실행 조건과 안내 바로 아래에 버튼 하나를 둔다."""
+
+    def __init__(self, on_recover):
+        """조건 칸, 안내, 실행 버튼, 진행을 배치한다."""
+        super().__init__(objectName='card')
+        self.title, self.received = label('', 'heading'), label('', 'muted')
+        self.grid, self.steps = QGridLayout(), QHBoxLayout()
+        self.grid.setHorizontalSpacing(28)
+        self.warning, self.blocked = label('', 'notice'), label('')
+        self.go = QPushButton('안전 확인 후 복구 실행 · 그리퍼 열기 → 홈 복귀', objectName='recover')
+        self.go.clicked.connect(on_recover)
+        for text in (self.warning, self.blocked):
+            text.setWordWrap(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setSpacing(12)
+        layout.addLayout(side_by_side(self.title, None, self.received))
+        layout.addLayout(self.grid)
+        layout.addWidget(self.warning)
+        layout.addLayout(side_by_side(self.go, None))
+        layout.addWidget(self.blocked)
+        layout.addLayout(self.steps)
+
+    def update_view(self, recovery, online):
+        """받은 조건과 진행을 표시한다. 실행할 수 없으면 확인되지 않은 조건을 버튼 옆에 적는다."""
+        self.setVisible(bool(recovery))
+        if not recovery:
+            return
+        done, running = recovery['done'], recovery['running']
+        self.title.setText('복구 완료 · 새 요청 가능' if done else '복구하는 중' if running else '로봇 복구')
+        self.received.setText(f"장비 상태 마지막 수신 {local_time(recovery['robot_at'], '%H:%M:%S')}"
+                              if recovery['robot_at'] else '장비 상태 수신 없음')
+        clear(self.grid)
+        for column, row in enumerate(recovery['conditions']):
+            value = label(row['value'], 'value')
+            show(value, (row['value'], 'plain' if row['ok'] or running else 'bad'))
+            self.grid.addWidget(label(row['name'], 'muted'), 0, column)
+            self.grid.addWidget(value, 1, column)
+        self.warning.setText(recovery['warning'])
+        ready = online and recovery['ready']
+        missing = [f"{row['name']}({row['value']})" for row in recovery['conditions'] if not row['ok']]
+        self.go.setEnabled(bool(ready))
+        self.blocked.setText('백엔드와 연결되지 않아 실행할 수 없습니다.' if not online else
+                             '먼저 확인할 것: ' + ', '.join(missing))
+        for widget, shown in ((self.warning, not done), (self.go, not done and not running),
+                              (self.blocked, not (done or running or ready))):
+            widget.setVisible(bool(shown))
+        clear(self.steps)
+        for step in recovery['steps'] if done or running else []:
+            item = label(f"{STEP_MARKS[step['status']][0]}  {step['name']}", 'step')
+            item.setProperty('state', step['status'])
+            self.steps.addWidget(item, 1)
+
+
 class StatusPage(QWidget):
     """운영 현황. 위에서부터 지금 할 일, 장비 상태, 판독과 최근 이력을 보여 준다."""
 
-    def __init__(self, on_cancel):
-        """화면 요소를 배치하고 취소 버튼을 연결한다."""
+    def __init__(self, on_cancel, on_recover):
+        """화면 요소를 배치하고 취소와 복구 버튼을 연결한다."""
         super().__init__()
         self.title, self.phase = label('', 'headline'), label('', 'phase')
         self.request, self.notice = label('', 'request'), label('', 'notice')
@@ -70,18 +125,19 @@ class StatusPage(QWidget):
         self.reading = card(label('읽은 문제와 판서', 'heading'), self.problem_number, self.problem,
                             self.solution)
         self.reading.layout().addStretch()
-        self.history = table(['시각', '상태', '내용'], 2)
-        self.history.setMinimumHeight(220)
+        self.chat = ChatView()
         bottom = QHBoxLayout()
         bottom.setSpacing(12)
         bottom.addWidget(self.reading, 2)
-        bottom.addWidget(card(side_by_side(label('이번 작업의 진행', 'heading'), None, self.ids),
-                              self.history), 3)
+        bottom.addWidget(card(side_by_side(label('대화와 진행', 'heading'), None, self.ids),
+                              self.chat), 3)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
+        self.recovery = RecoveryPanel(on_recover)
         layout.addWidget(self.banner)
+        layout.addWidget(self.recovery)
         layout.addLayout(tiles)
         layout.addLayout(bottom, 1)
 
@@ -90,6 +146,7 @@ class StatusPage(QWidget):
         task = view and view['task']
         self._update_banner(view, task, online)
         self._update_devices(view, task, online)
+        self.recovery.update_view(task and task['recovery'], online)
         found = bool(task and task['problem_text'])
         self.problem_number.setText(f"{task['problem_number']}번" if found else '아직 읽은 문제가 없습니다')
         self.problem.setText(task['problem_text'] if found else '')
@@ -102,16 +159,18 @@ class StatusPage(QWidget):
                          if task else '')
         self.ids.setToolTip('작업 {task_id}\n세션 {session_id}\n관측 {observation_id}'.format(**task)
                             if task else '')
-        fill(self.history, [event_row(event) for event in reversed(view['events'])] if view else [])
+        self.chat.update_lines(view['log'] if view else [])
 
     def _update_banner(self, view, task, online):
         """지금 무엇을 하는지와 관리자가 할 일을 맨 위에 적고, 조치가 필요할 때만 색을 켠다."""
         notes = []
         if task:
-            if task['phase'] == 'CANCELING':
+            if task['phase'] == 'CANCELING' or task['stage'] == 'WAIT_ROBOT_READY':
                 notes.append(task['waiting'])
             if task['question']:
                 notes.append(f"학생에게 물은 말: {task['question']}")
+            if task['source']:
+                notes.append(f"원인: {task['source']} ({task['code']}) {task['detail']}")
             if task['guide']:
                 notes.append(f"할 일: {task['guide']}")
         text, tone = PHASES.get(task['phase'], (task['phase'], 'plain')) if task else ('', 'plain')
@@ -129,6 +188,14 @@ class StatusPage(QWidget):
             tone = 'bad'
         manual = view['manual'] if view else None
         idle = VERDICTS.get(task['phase'], '정상 진행 중') if task else '새 요청을 기다리는 중'
+        if task and task['phase'] == 'WAITING_USER' and task['stage'] == 'WAIT_ROBOT_READY':
+            idle = '현장 안전 확인을 기다리는 중'
+        recovery = task and task['recovery']
+        if recovery and recovery['done']:
+            idle, text, tone = '복구 완료 · 새 요청 가능', '중단된 작업은 실패로 기록', 'plain'
+            notes = [f"멈춘 원인: {task['source']} ({task['code']}) {task['detail']}"]
+        elif recovery and recovery['running']:
+            idle = '로봇을 복구하는 중'
         if online and task and task['code'] == 'NOT_IMPLEMENTED':
             idle, tone = '아직 없는 기능입니다', 'plain'
             notes = ['작업 관리자에 아직 만들어지지 않았습니다. 고장이 아닙니다.']
@@ -136,7 +203,8 @@ class StatusPage(QWidget):
         if online and manual['gate'] == 'MANAGER_OFFLINE':
             idle, tone = '작업 관리자 연결 안 됨', 'bad'
             notes = ['할 일: 작업 관리자가 켜져 있는지 확인하세요. 아래 작업은 마지막으로 받은 내용입니다.']
-        elif online and manual['gate'] and not (task and task['can_cancel']):
+        elif online and manual['gate'] and not (task and (
+                task['can_cancel'] or task['phase'] == 'BLOCKED')):
             idle, step, tone = (
                 ('로봇이 멈춰 있습니다', '주변을 확인하고 정지를 해제하세요.', 'bad') if manual['locked']
                 else ('수동 조작 중', '점검을 마치면 수동 모드를 끄세요.', 'warn') if manual['on']
@@ -286,6 +354,9 @@ class EventsPage(QWidget):
         if task['problem_text']:
             lines.append(f"판독: {task['problem_number']}번  {task['problem_text']} · 검산 "
                          f"{CHECKS.get(task['check_state'] or '', UNKNOWN)[0]}")
+        if task['completed_ids'] or task['unresolved_ids']:
+            lines.append(' · '.join(f"{OBJECTS.get(item, item)} {result}" for result, items in (
+                ('완료', task['completed_ids']), ('미확인', task['unresolved_ids'])) for item in items or ()))
         if self.developer.isChecked():
             lines += [f"작업 {task['task_id']}", f"세션 {task['session_id'] or '-'}"]
         self.summary.setText('\n'.join(lines))

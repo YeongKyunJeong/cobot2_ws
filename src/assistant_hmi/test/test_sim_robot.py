@@ -57,7 +57,7 @@ def test_home_matches_measured_value():
 
 
 @pytest.mark.parametrize('scenario, text, answers', [
-    ('NORMAL', '수학 공부 준비해 줘', ()), ('NORMAL', '공부 끝났어 정리해 줘', ()),
+    ('NORMAL', '수학 공부 준비해 줘', ()), ('NORMAL', '정리해 주세요', ()), ('NORMAL', '펜과 지우개 주세요', ()),
     ('NORMAL', '다 풀었어요', ()), ('PAGE_UNREADABLE', '다 풀었어요', ()),
     ('NORMAL', '2번 문제 풀이해 줘', ('confirm',)), ('ROBOT_STOP', '수학 공부 준비해 줘', ()),
     ('ROBOT_STOP', '2번 문제 풀이해 줘', ('confirm',))])
@@ -69,6 +69,9 @@ def test_every_flow_moves_smoothly(clock, scenario, text, answers):
     async def run():
         """작업 하나를 끝까지 진행한다."""
         manager = MockTaskManager(load('mock.yaml'), lambda state: phases.append(state), robot)
+        if '정리' in text:    # 정리는 이 세션에서 가져온 물건만 한다.
+            await manager.submit('ready', 'TEXT', '수학 공부 준비해 줘', 'student')
+            await manager.runner
         manager.scenario = scenario
         robot.on_change = lambda: states.append(robot.snapshot())
         await manager.submit('r', 'TEXT', text, 'student')
@@ -92,10 +95,13 @@ def test_every_flow_moves_smoothly(clock, scenario, text, answers):
         return
     assert robot.held is None and robot.gripper_state == 'OPEN'
     assert np.allclose(robot.joints, robot.home)
-    place = 'DESK' if '준비' in text else 'STORAGE'
-    if '준비' in text or '정리' in text:
-        assert {state['held_object_id'] for state in states} >= {'math_book', 'eraser'}
-        for item in ('math_book', 'mechanical_pencil', 'eraser'):
+    if last['completed_ids']:
+        moved = set(last['completed_ids'])
+        assert moved == ({'pen', 'eraser'} if '주세요' in text and '정리' not in text
+                         else {'math_book', 'pen', 'eraser'})
+        assert {state['held_object_id'] for state in states} >= moved
+        for item in ('math_book', 'pen', 'eraser'):
+            place = 'DESK' if item in moved and '정리' not in text else 'STORAGE'
             assert np.allclose(robot.items[item], robot._spot(item, place))
     if '풀이' in text:
         assert len(robot.ink) == 64 and any(state['state'] == 'WRITING' for state in states)
@@ -115,7 +121,7 @@ def test_open_after_stop_drops_and_next_task_recovers(clock):
         await robot.fingers
         assert robot.held is None and robot.items['math_book'][2, 3] == pytest.approx(0.01)
         await robot.perform({'name': 'MOVE', 'item': 'eraser', 'to': 'DESK', 'half': True}, 0)
-        await robot.perform({'name': 'MOVE', 'item': 'mechanical_pencil', 'to': 'DESK'}, 0)
+        await robot.perform({'name': 'MOVE', 'item': 'pen', 'to': 'DESK'}, 0)
         assert np.allclose(robot.items['eraser'], robot._spot('eraser', 'STORAGE'))
 
     asyncio.run(run())

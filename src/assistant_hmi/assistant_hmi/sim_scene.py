@@ -110,7 +110,7 @@ def robot_models():
 
 
 def pen(name, body, tip):
-    """길이 방향이 y인 샤프나 마카를 반환한다. 펜 끝은 -y다."""
+    """길이 방향이 y인 펜이나 마카를 반환한다. 펜 끝은 -y다."""
     width, length, _ = SIZES[name]
     along = turn((1, 0, 0), np.pi / 2)
     return model(name, [tube('body', width / 2, length - 0.012, body, (0, 0.006, 0), along),
@@ -133,7 +133,7 @@ def item_models():
                                      (0, 0, -0.002)),
                                  box('fold', (0.002, long - 0.008, 0.0004), GREY, (0, 0, 0.0012)),
                                  *page]),
-        pen('mechanical_pencil', YELLOW, DARK), pen('board_marker', WHITE, BLUE),
+        pen('pen', YELLOW, DARK), pen('board_marker', WHITE, BLUE),
         model('eraser', [box('rubber', SIZES['eraser'], WHITE),
                          box('sleeve', (0.028, 0.0224, 0.0124), BLUE, (0.008, 0, 0))])]
 
@@ -168,7 +168,7 @@ def desk_models(sim):
                         box('green_book', (0.022, 0.19, 0.25), (0.25, 0.65, 0.35), (0.055, 0, 0.135))],
               spot('math_book'), still=True),
         model('pencil_cup', [tube('cup', 0.03, 0.09, (0.3, 0.55, 0.75), (0, 0, 0.045))],
-              spot('mechanical_pencil'), still=True),
+              spot('pen'), still=True),
         model('eraser_rest', [box('block', (0.07, 0.05, 0.03), WOOD, (0, 0, 0.015))],
               spot('eraser'), still=True),
         model('marker_rest', [tube('holder', 0.02, 0.05, WOOD, (0, 0, 0.025))],

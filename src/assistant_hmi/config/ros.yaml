@@ -15,8 +15,13 @@ manager:
   submit_service: /assistant/task/submit
   answer_service: /assistant/task/answer
   cancel_service: /assistant/task/cancel
+  recover_service: /assistant/task/recover   # 작업 관리자에 아직 없다. 없어도 켜진다.
   state_topic: /assistant/task/state
   robot_topic: /assistant/robot/state   # 아직 보내는 노드가 없다. 생기면 관리자 앱에 바로 보인다.
   ai_topic: /assistant/ai/state         # 위와 같다.
+  camera_topic: /camera/color/image_raw/compressed   # 관리자 앱의 카메라 화면을 열었을 때만 받는다.
+  input_topic: /assistant/input/state   # AI 담당의 음성 노드가 보낸다. 듣는 동안 학생 웹에 뇌가 뜬다.
+  # --book-test를 붙였을 때만 robot_topic 대신 쓴다. 팀의 모의 로봇(book_test:=true)이 보내는 곳이다.
+  test_robot_topic: /assistant/test/robot/state
   lost_seconds: 3.0     # 상태가 이만큼 안 오면 연결이 끊긴 것으로 본다. 작업 관리자는 1초마다 보낸다.
   reply_seconds: 3.0    # 요청의 접수 응답을 기다리는 시간. 작업이 끝날 때까지의 시간이 아니다.
