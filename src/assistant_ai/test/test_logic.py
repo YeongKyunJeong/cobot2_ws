@@ -32,7 +32,8 @@ def test_interpret(text, expected):
 @pytest.mark.parametrize('text,items', [
     ('수학책 주세요', ['math_book']), ('펜 주세요.', ['pen']), ('지우개 좀 줄래요?', ['eraser']),
     ('펜과 지우개 주세요', ['pen', 'eraser']), ('지우개랑 펜 가져다줘', ['eraser', 'pen']),
-    ('수학책, 펜, 지우개 주세요', ['math_book', 'pen', 'eraser']), ('펜 펜 주세요', ['pen'])])
+    ('수학책, 펜, 지우개 주세요', ['math_book', 'pen', 'eraser']), ('펜 펜 주세요', ['pen']),
+    ('공부 준비해주세요.', ['math_book', 'pen', 'eraser']), ('공부 준비해 줘', ['math_book', 'pen', 'eraser'])])
 def test_fetch(text, items):
     """달라고 한 물건을 말한 순서대로 찾는지 확인한다."""
     assert interpret(text, KEYWORDS)[0::3] == ('FETCH', items)
@@ -41,7 +42,7 @@ def test_fetch(text, items):
 @pytest.mark.parametrize('text', [
     '펜', '주세요', '칠판지우개 주세요', '칠판 지우개 주세요', '펜 주지 마세요', '펜 말고 지우개 주세요',
     '책상 주세요', '펜 쓰는 법 알려줘', '지우개로 지워 주세요', '친구가 펜 줬어요', '물 주세요',
-    '랑 펜 주세요', '이랑 지우개 주세요', '하고 펜 주세요'])
+    '랑 펜 주세요', '이랑 지우개 주세요', '하고 펜 주세요', '공부 준비 다 했어요', '공부 준비하지 마세요', '준비해 주세요'])
 def test_not_fetch(text):
     """다른 말이 섞이면 로봇이 움직이는 명령으로 보지 않는지 확인한다."""
     assert interpret(text, KEYWORDS)[0] == 'UNKNOWN'
