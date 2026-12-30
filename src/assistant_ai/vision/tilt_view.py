@@ -37,12 +37,23 @@ def find_tilt(depth, box, matrix, config):
     return *np.degrees(np.arctan2(normal[:2], -normal[2])), center[2]
 
 
+def is_open():
+    """창이 열려 있는지 반환한다. 창을 X로 닫으면 OpenCV가 오류를 내므로 닫힌 것으로 본다."""
+    try:
+        return cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1
+    except cv2.error:
+        return False
+
+
 def main():
     """명령행 진입점. 창이 닫힐 때까지 각도를 보여 준다. 스페이스바는 연속 촬영 시작과 멈춤, q는 종료다."""
     parser = argparse.ArgumentParser(description='카메라 각도 확인과 페이지 촬영')
     parser.add_argument('session', help='촬영 회차 이름. 예: normal')
-    session = parser.parse_args().session
+    parser.add_argument('--interval', type=float, help='촬영 간격(초). 없으면 cloud.yaml의 값')
+    args = parser.parse_args()
+    session = args.session
     config = yaml.safe_load((HERE / 'cloud.yaml').read_text())
+    interval = args.interval or config['shot_interval_seconds']
     folder = ROOT / config['page_dir']
     (folder / 'depth').mkdir(parents=True, exist_ok=True)
     log = folder / f'{session}_log.csv'
@@ -52,7 +63,7 @@ def main():
     cv2.resizeWindow(WINDOW, 1280, 720)
     shooting, count, last = False, 0, 0.0
     print('카메라 영상을 기다립니다.', flush=True)
-    while cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1:
+    while is_open():
         if frame := read():
             image, depth, matrix = frame
             height, width = depth.shape
@@ -63,7 +74,7 @@ def main():
                 text = f'left-right {tilt[0]:+.0f}  up-down {tilt[1]:+.0f} deg   {tilt[2] * 100:.0f} cm'
                 good = max(map(abs, tilt[:2])) <= config['max_page_tilt']
                 color = (0, 255, 0) if good else (0, 200, 255)
-            if shooting and time.monotonic() - last >= config['shot_interval_seconds']:
+            if shooting and time.monotonic() - last >= interval:
                 last, now, pose = time.monotonic(), datetime.now(), robot.read()
                 angle = f'{np.hypot(*tilt[:2]):.0f}' if tilt else 'none'
                 stamp = f'{now:%m%d_%H%M%S_%f}'[:-4]
