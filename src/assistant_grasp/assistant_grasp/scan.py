@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from .locate import cloud, locate, steady, stick
+from .trace import note
 
 CELL = 10                                           # 장애물 지도의 칸
 AREA = np.array([[-100, 920], [-630, 320]])         # 살필 범위(x, y). 두 책상을 덮는다.
@@ -60,42 +61,53 @@ def merge(shots, finder):
 
     shots는 (사진, 깊이들, 렌즈, 손목 자세, 카메라 자세)의 목록이고, finder는 사진에서 물건 영역을 찾는 함수다.
     """
-    seen, layers, skipped = [], [], []
-    shape = cells(np.zeros((1, 3)))[2]
-    for number, (image, depths, lens, hand, camera) in enumerate(shots):
-        depth = steady(depths)
-        depth[depth > FAR] = 0
-        points, found = cloud(depth, lens, camera), finder(image)
-        every = np.zeros(depth.shape, bool)
-        for one in found:
-            every |= np.asarray(one.mask, bool)
-        for one in found:
-            try:
-                item = measure(points, one, every)
-                seen.append((one.name, number, *item))
-            except ValueError as error:
-                skipped.append((number, one.name, str(error)))
-        grow = cv2.dilate(every.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-        rest = points[np.isfinite(points).all(-1) & ~grow]           # 찾은 물건은 장애물 지도에서 뺀다.
-        rest = rest[~own_body(rest, hand)]
-        index, good, _ = cells(rest)
-        layer = np.full(shape, np.nan)
-        order = np.argsort(rest[good][:, 2])
-        rows = index[good][order]
-        flat, first, count = np.unique(rows[:, 0] * shape[1] + rows[:, 1], return_index=True, return_counts=True)
-        # 칸마다 높은 쪽 5%를 버려 튀는 점 하나가 장애물이 되지 않게 한다.
-        group = np.argsort(rows[:, 0] * shape[1] + rows[:, 1], kind='stable')
-        heights, starts = rest[good][order][group][:, 2], np.r_[0, np.cumsum(count)[:-1]]
-        enough = count >= 8
-        layer.flat[flat[enough]] = heights[starts[enough] + (count[enough] * .95).astype(int)]
-        layers.append(layer)
-    stack = np.stack(layers)
-    height = np.full(shape, np.nan)
+    return combine([look(shot, finder) for shot in shots])
+
+
+def look(shot, finder):
+    """사진 한 장에서 ([(물건 이름, 잰 값)], [(못 잰 물건 이름, 이유)], 칸마다의 높이)를 구한다. 다른 사진 없이 계산할 수 있다."""
+    image, depths, lens, hand, camera = shot
+    seen, skipped, shape = [], [], cells(np.zeros((1, 3)))[2]
+    depth = steady(depths)
+    depth[depth > FAR] = 0
+    points, found = cloud(depth, lens, camera), finder(image)
+    note('cloud', points=points[::3, ::3].astype(np.float32), colors=image[::3, ::3])
+    every = np.zeros(depth.shape, bool)
+    for one in found:
+        every |= np.asarray(one.mask, bool)
+    for one in found:
+        try:
+            seen.append((one.name, measure(points, one, every)))
+        except ValueError as error:
+            skipped.append((one.name, str(error)))
+    grow = cv2.dilate(every.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    rest = points[np.isfinite(points).all(-1) & ~grow]               # 찾은 물건은 장애물 지도에서 뺀다.
+    rest = rest[~own_body(rest, hand)]
+    index, good, _ = cells(rest)
+    layer = np.full(shape, np.nan)
+    order = np.argsort(rest[good][:, 2])
+    rows = index[good][order]
+    flat, count = np.unique(rows[:, 0] * shape[1] + rows[:, 1], return_counts=True)
+    # 칸마다 높은 쪽 5%를 버려 튀는 점 하나가 장애물이 되지 않게 한다.
+    group = np.argsort(rows[:, 0] * shape[1] + rows[:, 1], kind='stable')
+    heights, starts = rest[good][order][group][:, 2], np.r_[0, np.cumsum(count)[:-1]]
+    enough = count >= 8
+    layer.flat[flat[enough]] = heights[starts[enough] + (count[enough] * .95).astype(int)]
+    return seen, skipped, layer
+
+
+def combine(looks):
+    """사진마다 구한 look의 결과들을 합쳐 Scan을 만든다."""
+    seen = [(name, number, *item) for number, (items, _, _) in enumerate(looks) for name, item in items]
+    skipped = [(number, *one) for number, (_, missed, _) in enumerate(looks) for one in missed]
+    stack = np.stack([layer for _, _, layer in looks])
+    height = np.full(stack.shape[1:], np.nan)
     known = np.isfinite(stack).any(0)
     height[known] = np.nanmedian(stack[:, known], 0)
     # 한 사진에서만 높게 보인 칸은 두 번째로 높은 값을 써서 움직인 물건이나 튀는 점을 줄인다.
     twice = np.isfinite(stack).sum(0) >= 2
-    height[twice] = np.sort(np.where(np.isfinite(stack), stack, -np.inf), 0)[-2][twice]
+    if twice.any():
+        height[twice] = np.sort(np.where(np.isfinite(stack), stack, -np.inf), 0)[-2][twice]
     return Scan(join(seen), height, skipped)
 
 

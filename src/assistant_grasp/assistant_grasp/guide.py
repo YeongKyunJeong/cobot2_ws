@@ -195,6 +195,21 @@ class Guide:
             print()
             say('다시 연결하지 않았습니다')
 
+    def revive_camera(self):
+        """영상이 끊긴 카메라만 껐다 켠다. 로봇은 움직이지 않는다. 다시 들어오면 True다."""
+        camera = self.programs['color']
+        if camera.process is None:                     # 이 프로그램이 켠 카메라가 아니다.
+            return False
+        say('⚠ 카메라 영상이 끊겨 카메라만 다시 켭니다. 로봇은 그대로 있습니다')
+        camera.log.with_name(f'camera_{time.strftime("%H%M%S")}.log').write_text(camera.log.read_text(errors='replace'), encoding='utf-8')
+        camera.stop()
+        camera.start()
+        self.recorder.color, self.recorder.info, self.recorder.depths, self.recorder.joints = None, None, [], []
+        if not self.wait_ready(30):
+            return False
+        time.sleep(4)                                  # 막 켜면 색이 초록빛이다. 색과 밝기가 맞을 때까지 기다린다.
+        return True
+
     def teach(self):
         """직접교시를 켜거나 끈다."""
         if self.arm.manual():

@@ -5,7 +5,7 @@
 import numpy as np
 
 from .choose import between, pose_at, without
-from .locate import cloud, steady
+from .locate import cloud, smallest_box, steady
 from .scan import boxes
 from .shelf import find_spine, standing
 
@@ -44,6 +44,71 @@ def lying(scan, name, expected, thing, limit):
     return pose_at([*one.center[:2], expected[2, 3]], [np.degrees(yaw), 0, 0])
 
 
+BADGE = (118, -82)                                                   # 수매씽 앞표지 오른쪽 위의 검은 동그라미(책 가운데에서 윗변 쪽, 책등 쪽 mm)
+
+
+def right_way(shots, pose):
+    """앞표지의 검은 동그라미를 보고 누운 책의 위아래를 바로잡는다. 모양만으로는 180도 돌아간 것과 구별되지 않는다."""
+    here, there = [], []
+    for image, depths, lens, _, camera in shots:
+        points, gray = cloud(steady(depths), lens, camera), np.asarray(image, float).mean(2)
+        for way, kept in ((1, here), (-1, there)):
+            spot = pose[:2, 3] + way * (pose[:2, 0] * BADGE[0] + pose[:2, 1] * BADGE[1])
+            near = np.linalg.norm(points[..., :2] - spot, axis=2) < 28       # 책이 조금 잘려 가운데가 10mm쯤 어긋나도 동그라미가 들어온다.
+            if near.sum() > 400:
+                kept.append(np.mean(gray[near] < 110))               # 검은 곳의 비율
+    one, other = (np.median(kept) if kept else np.nan for kept in (here, there))
+    if other > .1 and not one > other:
+        return pose @ np.diag([-1.0, -1, 1, 1])
+    return pose
+
+
+def seen_middle(shots, finder, expected, thing):
+    """사진마다 조금씩 잘린 누운 책의 점들을 모아 어림한 가운데. 안 보이면 None이다. 다시 찍을 곳을 겨눌 때만 쓴다."""
+    top, kept = expected[2, 3] + thing['size'][2] / 2, []
+    for image, depths, lens, _, camera in shots:
+        points = cloud(steady(depths), lens, camera)
+        for one in finder(image):
+            if one.name == 'math_book':
+                own = points[np.asarray(one.mask, bool)]
+                own = own[np.isfinite(own).all(1)]
+                kept.append(own[(own[:, 2] > top - 12) & (own[:, 2] < top + 16), :2])
+    if not kept or len(points := np.concatenate(kept)) < 500:
+        return None
+    _, first = np.unique((points // 3).astype(int), axis=0, return_index=True)       # 여러 번 찍힌 곳이 가운데를 끌지 않게 한다.
+    return np.r_[smallest_box(points[first])[0], expected[2, 3]]
+
+
+def on_edge(shots, finder, expected, thing, limit):
+    """책상에 누웠거나 끝에 걸친 책의 자세. 끝에 걸치면 둘레에 바닥이 없어 lying으로는 재지 못하므로, 아는 책상 높이에 맞는 점들만 쓴다."""
+    size, top, found, why = np.array(thing['size'], float), expected[2, 3] + thing['size'][2] / 2, [], []
+    for image, depths, lens, _, camera in shots:
+        points = cloud(steady(depths), lens, camera)
+        for one in finder(image):
+            if one.name != 'math_book':
+                continue
+            own = points[np.asarray(one.mask, bool)]
+            own = own[np.isfinite(own).all(1)]
+            own = own[(own[:, 2] > top - 12) & (own[:, 2] < top + 16)]      # 속지가 부풀어 실제 윗면이 더 높다.
+            if len(own) < 500:
+                why.append('책상 높이에 맞는 점이 적습니다')
+                continue
+            middle, yaw, long, wide = smallest_box(own[:, :2])
+            if abs(long - size[0]) > 18 or abs(wide - size[1]) > 18:
+                why.append(f'크기가 {long:.0f}×{wide:.0f}로 다릅니다')
+                continue
+            if np.cos(yaw - np.arctan2(expected[1, 0], expected[0, 0])) < 0:
+                yaw += np.pi
+            found.append([*middle, np.cos(yaw), np.sin(yaw)])
+    if len(found) < 2:
+        raise ValueError(f'누운 책을 두 장 이상에서 재지 못했습니다. {why or "안 보임"}')
+    found = np.array(found)
+    x, y, c, s = np.median(found, 0)
+    if (off := np.linalg.norm(found[:, :2] - [x, y], axis=1).max()) > 2 * limit:
+        raise ValueError(f'사진마다 잰 책의 위치가 {off:.0f} mm씩 다릅니다')
+    return pose_at([x, y, expected[2, 3]], [np.degrees(np.arctan2(s, c)), 0, 0])
+
+
 def standing_pen(scan, expected, thing, cup, limit):
     """컵에 기대 선 펜의 자세. 윗끝과 기운 방향을 재고, 가려진 아래 끝은 펜 길이로 계산한다."""
     pens = [one for one in scan.items if one.name == 'pen' and one.axis is not None
@@ -73,10 +138,14 @@ def shelved_book(shots, finder, thing, limit):
     if len(spines) < 2:
         raise ValueError(f'책등을 두 장 이상에서 재지 못했습니다. {why or ""}')
     centers = np.array([one.center for one in spines])
-    middle = np.median(centers, 0)
-    if np.linalg.norm(centers - middle, axis=1).max() > 2 * limit:
-        raise ValueError(f'사진마다 잰 책등이 {np.linalg.norm(centers - middle, axis=1).max():.0f} mm씩 다릅니다')
-    up, into = np.median([one.up for one in spines], 0), np.median([one.into for one in spines], 0)
+    near = np.linalg.norm(centers[:, None] - centers[None], axis=2) <= 2 * limit      # 표지가 벌어지면 한 장만 크게 다를 수 있다.
+    group = near[near.sum(1).argmax()]
+    if group.sum() < 2:
+        raise ValueError(f'사진마다 잰 책등이 {np.linalg.norm(centers - np.median(centers, 0), axis=1).max():.0f} mm씩 다릅니다')
+    middle, up = np.median(centers[group], 0), np.median([one.up for one, good in zip(spines, group, strict=True) if good], 0)
+    # 책은 책등 가까이에서 휜다. 책등 면의 방향은 너무 꺾이고 표지 전체의 방향은 덜 꺾여, 둘 다 보이면 가운데를 쓴다.
+    ways = [np.median([one.into for one in spines if one.cover == kind], 0) for kind in {one.cover for one in spines}]
+    into = np.mean(ways, 0)
     pose, up = np.eye(4), up / np.linalg.norm(up)
     out = -into + up * (into @ up)
     out /= np.linalg.norm(out)

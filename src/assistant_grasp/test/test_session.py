@@ -8,7 +8,6 @@ import pytest
 from assistant_grasp.choose import place_family
 from assistant_grasp.logbook import Logbook
 from assistant_grasp.mission import HOME
-from assistant_grasp.reach import hand_of
 from assistant_grasp.record import load_config
 from assistant_grasp.route import slide
 from assistant_grasp.session import SPOTS, Session
@@ -57,7 +56,7 @@ class FakeGripper:
 
     def grip(self, config, width):
         """폭을 바꾼다. 좁힐 때는 물건(목표 + 6)에 걸린다."""
-        closing = width < self.width and width not in (50, 60)
+        closing = width < self.width and width not in (50, 60) and (width, config['force']) != (0, 10)      # 빈손으로 닫을 때는 걸리지 않는다.
         self.gripped = closing and self.misses == 0
         self.misses = max(self.misses - closing, 0)
         self.width = width + 6 if self.gripped else width
@@ -82,8 +81,13 @@ class Tryout(Session):
         """아무것도 못 본 것으로 한다."""
         self.scan = None
 
-    def measure(self, name, back):
+    def measure(self, name, back, close=False):
         """설정한 자리에서 조금 벗어난 곳에 있다고 한다."""
+        self.closes.append((name, back, close))
+        if self.lies is not None:
+            pose = self.lies.copy()
+            pose[:2, 3] += [2, -1]
+            return pose
         pose = self.homes_now.get(name)
         if pose is None or not back:
             pose = place_family(self.scene['places'][SPOTS[name][back]])[0]
@@ -97,6 +101,7 @@ class Tryout(Session):
         return {name: pose for name, (pose, _) in self.placed_at.items()}
 
     placed_at = {}
+    closes = []
 
     def look_board(self, title, **more):
         """처음과 첫 확인에는 글씨가 있고 그 뒤에는 깨끗하다."""
@@ -111,8 +116,9 @@ class Tryout(Session):
 
 def make(tmp_path, monkeypatch, answers=(), only=(), **gripper):
     """가짜 로봇과 그리퍼로 Session을 만든다. answers에 없는 물음에는 Enter로 답한다."""
-    monkeypatch.setattr('assistant_grasp.session.ORDER', ('pen', 'eraser'))
+    monkeypatch.setattr('assistant_grasp.session.ORDER', ('eraser', 'pen'))
     monkeypatch.setattr('assistant_grasp.wipe.time.sleep', lambda _: None)
+    monkeypatch.setattr(Tryout, 'closes', [])
     hand, arm, given, asked = FakeGripper(**gripper), FakeArm(), list(answers), []
 
     def ask(text, *_):
@@ -137,14 +143,15 @@ def test_whole_day(tmp_path, monkeypatch):
     assert 35 in hand.forces
     events = [json.loads(line) for line in (tmp_path / 'events.jsonl').read_text().splitlines()]
     kinds = [one['kind'] for one in events]
-    assert events[-1]['ready'] == ['pen', 'eraser'] and events[-1]['tidied'] == ['eraser', 'pen']
+    assert events[-1]['ready'] == ['eraser', 'pen'] and events[-1]['tidied'] == ['eraser', 'pen']
     assert {'cycle', 'plan', 'step', 'gripper', 'hold', 'press', 'moved'} <= set(kinds)
 
 
 def test_missed_grip_goes_back_and_tries_again(tmp_path, monkeypatch):
-    """한 번 놓치면 온 길로 HOME까지 돌아온 뒤 다시 해서 성공한다."""
+    """한 번 놓치면 온 길로 떠난 자세까지 돌아온 뒤 다시 해서 성공한다."""
     session, arm, hand, asked, log = make(tmp_path, monkeypatch, misses=1)
     assert session.carry('eraser', 0)
+    session.go_home()
     log.close()
     assert any('되돌아갑니다' in text for text in asked) and np.abs(arm.q - np.degrees(HOME)).max() < .5
 
@@ -167,14 +174,88 @@ def test_skip(tmp_path, monkeypatch):
 
 
 def test_board_eraser_trip(tmp_path, monkeypatch):
-    """보드마카 지우개를 판에 놓고 HOME에 왔다가, 놓인 자리를 다시 재서 집어 처음 자리로 돌려놓는다."""
+    """보드마카 지우개를 수직으로 집어, 놓지 않고 판 위에 다녀와 처음 자리에 놓는다. 그 자리는 한 번만 찍는다."""
     session, arm, hand, asked, log = make(tmp_path, monkeypatch, only=('board_eraser',))
     measured, plain = [], session.measure
-    session.measure = lambda name, back: measured.append((back, np.abs(arm.q - np.degrees(HOME)).max() < .5)) or plain(name, back)
+    session.measure = lambda name, back, close: measured.append((back, close, np.abs(arm.q - np.degrees(HOME)).max() < .5)) or plain(name, back)
     session.run()
     log.close()
     events = [json.loads(line) for line in (tmp_path / 'events.jsonl').read_text().splitlines()]
-    assert measured == [(0, True), (1, True)] and not hand.gripped
+    assert measured == [(0, True, True)] and not hand.gripped
+    assert np.abs(arm.q - np.degrees(HOME)).max() < .5
     plans = [one for one in events if one['kind'] == 'plan']
-    assert np.allclose(np.array(plans[1]['place'])[:2, 3], np.array(plans[0]['pick'])[:2, 3], atol=1)
-    assert 'force/task_compliance_ctrl' not in arm.calls and [one for one in events if one['kind'] == 'board_eraser'][0]['back']
+    assert len(plans) == 1 and np.allclose(plans[0]['place'], plans[0]['pick'])
+    names = [one[0] for one in plans[0]['steps']]
+    assert names.index('쥐기') < names.index('판 위로') < names.index('놓기') and names.count('놓기') == 1
+    assert abs(np.array(plans[0]['grasp'])[2, 2]) > .999 and abs(np.array(plans[0]['grasp'])[0, 3]) < 1
+    assert 'force/task_compliance_ctrl' not in arm.calls and [one for one in events if one['kind'] == 'board_eraser'][0]['done']
+
+
+def test_book_is_pushed_then_shelved(tmp_path, monkeypatch):
+    """책 정리는 밀기 여러 번과 꽂기로 나눠 묻고, 밀 때마다 그 자리를 다시 재며, 사이에 HOME에 들르지 않는다."""
+    session, arm, hand, asked, log = make(tmp_path, monkeypatch)
+    homes, plain = [], arm.move
+    monkeypatch.setattr(arm, 'move', lambda start, goal, speed=None: (plain(start, goal, speed), homes.append(np.abs(arm.q - np.degrees(HOME)).max() < .5)))
+    assert session.carry('math_book', True)
+    starts = [text for text in asked if '▶' in text]
+    assert len(starts) >= 4 and all('밀기' in text for text in starts[:-1]) and '제자리로 정리' in starts[-1]
+    assert [close for *_, close in session.closes] == [False] + [True] * (len(starts) - 1)
+    assert not any(homes) and not hand.gripped
+    session.go_home()
+    log.close()
+    assert np.abs(arm.q - np.degrees(HOME)).max() < .5
+
+
+def test_no_home_between_things(tmp_path, monkeypatch):
+    """준비하는 물건 사이에는 HOME에 들르지 않고, 사람이 책상을 만지기 전과 끝날 때만 들른다."""
+    session, arm, _, _, log = make(tmp_path, monkeypatch, only=('pen', 'eraser'))
+    visits, plain = [], arm.move
+    monkeypatch.setattr(arm, 'move', lambda start, goal, speed=None: (plain(start, goal, speed), visits.append(np.abs(arm.q - np.degrees(HOME)).max() < .5)))
+    session.run()
+    log.close()
+    assert sum(visits) == 2 and visits[-1]
+
+
+def test_scan_is_enough(tmp_path, monkeypatch):
+    """스캔에서 잰 물건은 다시 찍지 않고, 못 재면 그 물건만 찍는다."""
+    session, _, _, _, log = make(tmp_path, monkeypatch)
+    asked = []
+    session.scan = object()
+    session.from_scan = lambda name, back: 'scan' if name == 'pen' else (_ for _ in ()).throw(ValueError('안 보임'))
+    session.close_up = lambda name, back: asked.append(name) or 'close'
+    measure = lambda name, close=False: Session.measure(session, name, 0, close)      # noqa: E731
+    assert [measure('pen'), measure('eraser'), measure('pen', True)] == ['scan', 'close', 'close'] and asked == ['eraser', 'pen']
+    log.close()
+
+
+def test_resume_skips_preparing(tmp_path, monkeypatch):
+    """resume이면 준비를 건너뛰고 보드마카 지우개와 정리만 하며, 지난번에 집은 자리로 돌려놓는다."""
+    session, _, _, _, log = make(tmp_path, monkeypatch, only=('eraser', 'board_eraser'))
+    home = place_family(session.scene['places']['eraser_tray'])[0]
+    home[:2, 3] += [6, -4]
+    session.resume = True
+    session.homes['eraser'] = home
+    session.run()
+    log.close()
+    moved = [json.loads(line) for line in (tmp_path / 'events.jsonl').read_text().splitlines()]
+    plans = [one for one in moved if one['kind'] == 'plan']
+    assert [one['thing'] for one in plans] == ['board_eraser', 'eraser']
+    assert np.allclose(np.array(plans[1]['place'])[:2, 3], home[:2, 3], atol=1)
+
+
+def test_lost_camera_is_restarted_once(tmp_path, monkeypatch):
+    """영상이 끊기면 카메라를 다시 켜고 다시 찍는다. 다시 켜지 못하거나 관절 값이 끊겼으면 멈춘다."""
+    session, _, _, _, log = make(tmp_path, monkeypatch)
+    answers = [TimeoutError('색상 토픽이 오지 않습니다'), 'photo', TimeoutError('관절 토픽이 오지 않습니다')]
+
+    def shoot(*_, **__):
+        """준비한 답을 차례로 준다."""
+        one = answers.pop(0)
+        if isinstance(one, Exception):
+            raise one
+        return one
+    session.recorder.shoot, session.revive = shoot, lambda: True
+    assert session.photo('시험') == 'photo'
+    with pytest.raises(TimeoutError):
+        session.photo('시험')
+    log.close()
