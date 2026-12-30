@@ -8,12 +8,13 @@ from html import escape
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QTableWidget,
-                             QTableWidgetItem, QTextBrowser, QVBoxLayout)
+from PyQt5.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+                             QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout)
 
 from .messages import ITEM_NAMES
 
 UNKNOWN = ('확인 불가', 'warn')
+FAR = 5.0      # 계획한 길에서 이만큼(mm) 벗어나면 알린다. 지난 실기에서는 2mm를 넘지 않았다.
 
 # 상태 코드를 화면 문구와 색으로 바꾸는 표. 표에 없는 값은 코드를 그대로 보여 준다.
 PHASES = {
@@ -99,6 +100,23 @@ def side_by_side(*items):
     for item in items:
         layout.addStretch() if item is None else layout.addWidget(item)
     return layout
+
+
+def choices(*names):
+    """하나만 고를 수 있는 버튼 묶음과 그 배치를 만든다."""
+    group, layout = QButtonGroup(), QHBoxLayout()
+    layout.setSpacing(0)
+    for number, name in enumerate(names):
+        button = QPushButton(name, objectName='choice', checkable=True)
+        group.addButton(button, number)
+        layout.addWidget(button)
+    group.button(0).setChecked(True)
+    return group, layout
+
+
+def gap_text(gap, title=''):
+    """계획한 길과의 차이를 (문구, 색)으로 반환한다. FAR를 넘으면 노란색이다."""
+    return ('' if title else '-', '') if gap is None else (f'{title}{gap:.1f} mm', 'warn' if gap > FAR else '')
 
 
 def clear(layout):

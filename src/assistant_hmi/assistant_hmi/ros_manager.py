@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from .records import FINAL_PHASES
 from .recovery import HOMING, OPENING, conditions
 from .ros_node import latest_only, open_node
+from .sensors import Sensors
 
-CAMERA_SECONDS = 2    # 영상이 이만큼 안 오면 끊긴 것으로 보고, 요청이 이만큼 없으면 구독을 끝낸다.
 HISTORY = 20    # 잠깐 바빠도 짧게 지나간 상태를 놓치지 않게 받아 두는 수
 # 상태를 받지 못할 때 관리자 화면에 보일 값. 정상처럼 보이지 않게 모두 모름으로 둔다.
 NO_ROBOT = {'state': 'UNKNOWN', 'safety_state': 'UNKNOWN', 'gripper_state': 'UNKNOWN',
@@ -78,8 +78,7 @@ class RosTaskManager:
         self.latest = {}            # 'robot', 'ai', 'voice'의 마지막 상태
         self.robot_at = None        # 로봇 상태를 마지막으로 받은 시각
         self.recovering = False     # 접수된 복구의 결과를 기다리는 중인지
-        self.camera_topic, self.camera_link = settings['camera_topic'], None
-        self.camera_asked, self.frame = 0, (0, b'')    # 마지막으로 요청한 시각, (받은 시각, 영상)
+        self.sensors = Sensors(self.node, settings)    # 카메라와 로봇이 보내는 값
         self.requests = {}          # 접수된 요청. {요청 번호: (내용, 응답)}
         self.service = self.loop = self.thread = self.watcher = self.executor = None
         self.resuming = None        # 실행 중에 사라지지 않게 잡아 둔 이어받기 작업
@@ -143,21 +142,6 @@ class RosTaskManager:
         """로봇과 AI의 상태를 반환한다. 최근에 받지 못했으면 모름으로 표시한다."""
         return {'robot': self.latest['robot'] if self._fresh('robot') else NO_ROBOT,
                 'ai': self.latest['ai'] if self._fresh('ai') else NO_AI}
-
-    def camera(self):
-        """최신 컬러 영상을 JPEG로 반환한다. 없으면 None이다. 처음 부르면 구독을 시작한다."""
-        from rclpy.qos import qos_profile_sensor_data
-        from sensor_msgs.msg import CompressedImage
-        self.camera_asked = time.monotonic()
-        if self.camera_link is None:
-            self.camera_link = self.node.create_subscription(
-                CompressedImage, self.camera_topic, self._on_frame, qos_profile_sensor_data)
-        at, data = self.frame
-        return data if time.monotonic() - at < CAMERA_SECONDS else None
-
-    def _on_frame(self, message):
-        """ROS 흐름에서 최신 영상만 보관한다. 이전 영상은 쌓지 않는다."""
-        self.frame = time.monotonic(), bytes(message.data)
 
     @property
     def voice(self):
@@ -284,7 +268,5 @@ class RosTaskManager:
             if now != shown:
                 shown = now
                 self.service.notify()
-            if self.camera_link and time.monotonic() - self.camera_asked > CAMERA_SECONDS:
-                self.node.destroy_subscription(self.camera_link)
-                self.camera_link = None
+            self.sensors.rest()
             await asyncio.sleep(self.lost / 6)

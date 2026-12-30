@@ -13,6 +13,7 @@ from uuid import NAMESPACE_OID, uuid4, uuid5
 from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
 
 from .chat import ChatLog
+from .devices import Devices
 from .messages import is_retreating, item_statuses, student_message
 from .records import FINAL_PHASES
 from .textbook import page_of, save_grades, save_hint
@@ -66,6 +67,7 @@ class LearningService:
         self.operator_screens = set()
         self.operator_view = None
         self.manual = None          # 관리자의 수동 조작. 만든 뒤 연결한다.
+        self.devices = Devices(None, None, self.notify)      # 로봇과 카메라의 연결. 모의 실행에서는 켤 수 없다.
         self.queue = asyncio.Queue()
         self.pending = Counter()
         self.rejected = set()
@@ -246,14 +248,14 @@ class LearningService:
         active, notice = self.manager.active, GATE_NOTICES.get(self.manual.gate(), '')
         busy = active or bool(notice)
         if not state or self.owner != student_id:
-            return {'task_id': None, 'phase': 'IDLE', 'desk_busy': busy,
+            return {'task_id': None, 'phase': 'IDLE', 'desk_busy': busy, 'devices': self.devices.view(),
                     'mode': self.manager.mode, 'notice': notice, 'voice': self._voice(student_id),
                     'scenarios': self.manager.can_choose_scenario, 'message':
                     notice or '다른 학생이 학습대를 사용하고 있어요' if busy else '무엇을 도와드릴까요?'}
         checked = state['intent'] == 'SOLVE' and state['check_state'] == 'PASSED'
         task_id = state['task_id']
         return {
-            'task_id': task_id, 'phase': state['phase'], 'intent': state['intent'],
+            'devices': self.devices.view(), 'task_id': task_id, 'phase': state['phase'], 'intent': state['intent'],
             'session_id': state['session_id'], 'request_text': state['request_text'],
             'session_started_at': _iso(self.session_times['started_at']),
             'session_ended_at': _iso(self.session_times['ended_at']),

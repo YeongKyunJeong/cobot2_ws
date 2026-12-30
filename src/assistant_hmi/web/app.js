@@ -2,6 +2,7 @@
 // 작업의 성공과 완료는 스스로 판단하지 않고 백엔드가 보낸 내용만 표시한다. 로봇에는 직접 접근하지 않는다.
 import { openGate, openRename } from './account.js';
 import { $, api, attempt, make, place, sheetRow, state } from './common.js';
+import { showDevices } from './devices.js';
 import { loadProblems } from './practice.js';
 import { renderRecords } from './records.js';
 import { loadReview } from './skills.js';
@@ -272,6 +273,7 @@ function render() {
   document.querySelectorAll('[data-ask], #ask-form button, #voice button').forEach(button => { button.disabled = !online || busy || sending; });
   $('ask').hidden = !view || busy;
   showVoice(online ? view?.voice : null);
+  showDevices(online ? view?.devices : null);
   if (view) { renderStage(view); renderChat(view.chat ?? []); }
   if (page === 'records') renderRecords();
 }
