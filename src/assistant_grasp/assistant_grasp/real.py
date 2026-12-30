@@ -112,6 +112,9 @@ def squeeze(width):
     return next((more for more in range(14, 6, -1) if closing_push(width, max(width - more, 0)) <= 3.4), 6)
 
 
+OPENING = (10, 25, 40)      # 그리퍼를 여는 힘(N). 12월 30일 실기에서 40N으로 1분 쥔 책을 10N으로는 놓지 못했다.
+
+
 class Worker:
     """계획한 단계를 실행하고, 잘못되면 온 길로 되돌아간다."""
 
@@ -140,6 +143,15 @@ class Worker:
         self.log('gripper', asked=width, force=force, state=state)
         return state
 
+    def release(self, width):
+        """그리퍼를 width까지 연다. 안 열리면 힘을 올려 다시 하고, 그래도 안 열리면 예외를 낸다. 쥔 채 손을 빼면 물건이 끌려 나온다."""
+        for force in OPENING:
+            state = self.width(width, force)
+            if state['width_mm'] >= width - 5:
+                return state
+            say(f'⚠ 그리퍼가 {force} N으로 열리지 않았습니다(폭 {state["width_mm"]} mm, 시킨 폭 {width:.0f} mm, 상태 {state.get("status")})')
+        raise RuntimeError('그리퍼가 열리지 않아 팔을 멈췄습니다. 물건을 손으로 받치고, 손가락이 무엇에 막혔는지와 그리퍼의 안전 스위치를 확인하세요')
+
     def check_hold(self):
         """물건을 놓쳤으면 예외를 낸다."""
         state = self.read(self.config['gripper'])
@@ -158,7 +170,7 @@ class Worker:
             self.holding = len(self.trail) - 1
             return True
         say('제대로 잡지 못했습니다. 다시 벌립니다')
-        self.width(self.opened, 10)
+        self.release(self.opened)
         return False
 
     def back(self):
@@ -168,7 +180,7 @@ class Worker:
         speed = self.config['real']['slow_deg_s']
         while len(self.trail) > 1:
             if self.holding == len(self.trail) - 1:
-                self.width(self.opened, 10)
+                self.release(self.opened)
                 self.holding = None
             self.arm.move(np.degrees(self.trail[-1]), np.degrees(self.trail[-2]), speed)
             self.trail.pop()
@@ -189,7 +201,7 @@ class Worker:
                     if not self.close(step.width):
                         return False
                 else:
-                    self.width(step.width, 10)
+                    self.release(step.width)
                     self.holding, self.opened = None, step.width
                 continue
             tip = hand_of(step.path[-1:])[0][:3, 3]
