@@ -16,6 +16,7 @@
     hint_keywords: ["N번 힌트 주세요"]
     solve_keywords: ["N번 풀어 주세요"]
     cleanup_keywords: ["정리해 주세요"]
+    prepare_keywords: ["공부 준비해 주세요", "공부 준비해 줘"]   # 수학책, 펜, 지우개를 차례로 가져온다
     math_keywords: ["수학"]
     # 물건 가져오기와 물건별 정리. 물건 이름 + 부탁하는 말(fetch 또는 tidy) + 조사로만 된 문장을 인정한다
     math_book_keywords: ["수학책", "수학 책", "수학 문제집", "문제집", "책"]
