@@ -7,16 +7,19 @@ boxes:                             # 움직이지 않는 것. center는 상자�
   desk: {center: [385, -3, -199], size: [1070, 648, 400]}            # 나무 책상, 윗면 1
   mat: {center: [445, 108, 6], size: [600, 325, 11.5]}               # 갈색 매트, 윗면 11.5
   board: {center: [543, 102, 16], size: [352, 306, 10]}              # 흰 아크릴판, 윗면 21
-  student_desk: {center: [355, -480, -23], size: [890, 300, 40]}     # 학생 책상, 윗면 -3
+  student_desk: {center: [355, -478.5, -23], size: [890, 297, 40]}     # 학생 책상, 윗면 -3
   cup: {center: [319, -88, 47.5], size: [74, 74, 95]}
-  virgil: {center: [835, -102, 151], size: [180, 27, 300], mass: 0.7}           # 왼쪽 철판 옆에 선 책(12월 29일 사진 IMG_6486)
   books: {center: [835, -213, 151], size: [186, 74, 300], mass: 2.0}     # mass가 있으면 시뮬에서 밀리고 넘어진다(가정)
   post_near: {center: [805, -340, 100], size: [40, 40, 400]}         # 학생 책상 끝의 흰 기둥 두 개와 가로대
   post_far: {center: [805, -625, 100], size: [40, 40, 400]}
-  rail: {center: [805, -480, 170], size: [30, 300, 60]}
-  # 책장의 세워진 철판(북엔드) 두 장. 높이 113. 왼쪽 자리는 깊이 사진, 가운데 자리는 사진 속 자로 어림한 값이다.
-  slot_left: {center: [840, -77, 57.5], size: [150, 3, 113]}
-  slot_right: {center: [840, -157, 57.5], size: [150, 3, 113]}
+  rail: {center: [797, -480, 186], size: [40, 300, 92]}     # 12월 29일 19시 스캔에서 윗면 232mm
+  # 왼쪽 끝에도 같은 대가 있다(사용자 확인). 아직 재지 않아, 오른쪽 대를 책상 가운데에서 뒤집은 값이다.
+  left_near: {center: [-95, -340, 100], size: [40, 40, 400]}
+  left_far: {center: [-95, -625, 100], size: [40, 40, 400]}
+  left_rail: {center: [-87, -480, 186], size: [40, 300, 92]}
+  # 책장의 세워진 철판(북엔드) 두 장. 높이 113, 사이 폭 80(사용자가 잼). 왼쪽은 12월 30일 15시 스캔에서 바닥 쪽이 -88이었다. 옆에 있던 버질 아블로는 뺐다.
+  slot_left: {center: [840, -86.5, 57.5], size: [150, 3, 113]}
+  slot_right: {center: [840, -169.5, 57.5], size: [150, 3, 113]}
   marker_jig: {center: [450, 305, 60], size: [110, 70, 118]}
   desk_book: {center: [497, -505, 4], size: [222, 302, 14]}       # 준비된 책. 책을 옮길 때는 뺀다
 
@@ -26,9 +29,10 @@ noise: {place: 2.5, turn: 2.0}     # 위치(mm)와 방향(도)이 흔들리는 �
 # 물건. size는 (긴 변, 짧은 변, 높이), mass는 kg(아직 재지 않은 가정), force는 잡는 힘(N)
 things:
   eraser: {size: [76, 28, 19], mass: 0.03, force: 10}
-  board_eraser: {size: [121, 50, 26], mass: 0.06, force: 12}
+  board_eraser: {size: [121, 50, 26], mass: 0.06, force: 12, above: true}   # above: 똑바로 내려와 긴 옆면의 가운데만 쥔다. 그대로 판을 지워야 한다.
   pen: {size: [133, 11, 11], mass: 0.012, force: 8, round: true}
-  math_book: {size: [300, 220, 10], mass: 0.55, force: 40}   # RG2의 가장 센 힘
+  # com은 가운데에서 무게중심까지(윗변, 책등, 앞표지 쪽). 책상 끝으로 밀어 보면 책등 쪽 45mm(tips)에서 넘어가는데, 처진 몫이 섞여 있어 30으로 본다.
+  math_book: {size: [300, 220, 10], mass: 0.55, force: 40, com: [0, 30, 0], tips: 45, turns: 5}   # turns는 손을 돌려 보는 간격(도). 40N은 RG2의 가장 센 힘
 
 # 자리. at은 물건 가운데의 위치, turn은 (긴 변의 방향 yaw, 기울기 pitch, 굴림 roll), floor는 닿는 바닥
 places:
@@ -41,5 +45,5 @@ places:
   cup_drop: {thing: pen, at: [319, -88, 84], turn: [0, -90, 0], floor: desk, spin: true, flip: true}
   desk_pen: {thing: pen, at: [650, -398, 2.5], turn: [90, 0, 0], floor: student_desk, flip: true, release: 6}
   # 책은 세 축으로 적는다: 책 윗변 쪽, 책등 쪽, 앞표지 쪽
-  shelf_book: {thing: math_book, at: [801, -142, 151.5], turn: [[0, 0, 1], [-1, 0, 0], [0, -1, 0]], floor: desk}
+  shelf_book: {thing: math_book, at: [801, -128, 151.5], turn: [[0, 0, 1], [-1, 0, 0], [0, -1, 0]], floor: desk}
   desk_book: {thing: math_book, at: [497, -505, 2.5], turn: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], floor: student_desk}

@@ -34,7 +34,7 @@ def read_gripper(config):
             return None
         r = [value - 65536 if value >= 32768 else value for value in result.registers]
         return {'width_mm': r[17] / 10, 'raw_width_mm': r[9] / 10, 'finger_offset_mm': r[0] / 10,
-                'busy': bool(r[10] & 1), 'gripped': bool(r[10] & 2)}
+                'busy': bool(r[10] & 1), 'gripped': bool(r[10] & 2), 'status': r[10:17]}
     except Exception:   # 그리퍼를 못 읽는다고 촬영까지 멈추지 않는다.
         return None
     finally:

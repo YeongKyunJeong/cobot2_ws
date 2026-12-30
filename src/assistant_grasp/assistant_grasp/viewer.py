@@ -1,4 +1,5 @@
 """카메라의 색상 영상과 모델이 찾은 물건을 창으로 보여 준다. 보기만 하며 저장이나 로봇 제어는 하지 않는다."""
+import os
 import sys
 import threading
 import time
@@ -60,7 +61,7 @@ class Viewer(QWidget):
         bottom.addWidget(self.show_objects)
         layout.addLayout(bottom)
         self.setWindowTitle('D435i 카메라')
-        self.resize(960, 580)
+        self.setGeometry(964, 60, 950, 455)                          # 화면 오른쪽 위. 그 아래에 계산 과정 창(watch.rviz)이 온다.
         node.create_subscription(Image, topic, self.keep,
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
         self.timer = QTimer(self, interval=15, timeout=self.tick)
@@ -114,6 +115,7 @@ def main():
     import rclpy
     rclpy.init()
     node = rclpy.create_node('grasp_viewer')
+    os.environ.setdefault('QT_QPA_PLATFORM', 'xcb')                  # Wayland에서는 창이 뜰 자리를 정할 수 없다.
     app = QApplication(sys.argv[:1])
     window = Viewer(node, load_config()['topics']['color'])
     window.show()

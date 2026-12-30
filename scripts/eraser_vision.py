@@ -75,6 +75,12 @@ MAX_SHIFT_MM = 150.    # 기준에서 이보다 멀리 있으면 집지 않는�
 FLOOR_ERROR_MM = 6.    # 집는 높이는 저장한 값이므로 바닥 높이가 기준과 이보다 다르면 집지 않는다.
 MIN_DEPTH = .4        # 지우개 윗면에서 깊이가 잡힌 비율이 이보다 작으면 높이를 믿지 않는다.
 PLACE_ABOVE_MM = (27., 37.)  # 돌려놓을 때 집는 높이(위치 4의 저장값)가 잰 바닥보다 이만큼 위여야 한다. 위치 4는 30, 위치 1은 33이다.
+# 관절은 50도/s, 50도/s²로 확인한 뒤 조금 올렸다. 물건 6 cm 위부터 내려가는 속도(50 mm/s)는 그대로 두고 올라갈 때만 빠르게 한다.
+# blend_mm은 멈추지 않고 이어 갈 때 모서리를 자르는 거리의 한도다. 지우면 전처럼 구간마다 멈춘다.
+FAST = dict(joint_speed_deg_s=60., joint_acc_deg_s2=80., rise_speed_mm_s=80., free_speed_mm_s=150.,
+            free_acc_mm_s2=250., blend_mm=30., down_speed_mm_s=120.)
+ONCE_MM = 40.          # 처음 본 자리가 화면 가운데에서 이 안이면 다시 재지 않는다. 책상의 펜과 보드 지우개는 두 번 잰 차이가 0.3~1.1 mm였다(2026-12-30).
+CUP_SAFE_Z_MM = 190.   # TCP가 이보다 높으면 닫은 손끝(약 28 mm 아래)이 꽂이에 꽂힌 펜 끝(약 141)보다 20 mm 넘게 위다.
 AGREE_MM = 15.         # 두 번 잰 위치가 이보다 다르면 믿지 않는다.
 HOVER_MM = 100.
 SAFE_Z_MM = 200.       # 카메라로 보러 다닐 때 TCP가 이보다 낮아지면 안 된다.
@@ -244,15 +250,50 @@ def flipped(poses):
     return result
 
 
-def plan_cycle(arm, home, poses, at, steps=STEPS, pick=('grasp', 'lift')):
-    """잡는 곳 pick[0]을 at으로 옮겨 한 사이클을 검사한다. 손목이 너무 돌면 집게를 180도 돌린 쪽도 해 본다."""
+def cup_gap(arm, holder, start, end):
+    """MoveJ로 start에서 end까지((TCP, 관절)) 갈 때, 낮은 구간이 연필꽂이와 가장 가까운 수평 거리(mm). 계속 높으면 inf."""
+    from dsr_msgs2 import srv
+    path = np.array([arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in q], ref=0).conv_posx[:3]
+                     for q in np.linspace(start[1], end[1], 41)])
+    low = path[path[:, 2] < CUP_SAFE_Z_MM]
+    return float(np.linalg.norm(low[:, :2]-np.asarray(holder)[:2], axis=1).min()) if len(low) else np.inf
+
+
+def plan_from(arm, home, poses, names, steps, prefix='pen_', view=None, skip=1, holder=None):
+    """common.plan과 같이 검사하고 (위치와 관절, 순서)를 반환한다. view가 있으면 HOME 대신 지금 보고 있는 자리에서 출발한다.
+
+    view는 (TCP, 관절)이다. skip은 view에서 한 번에 갈 처음 이동 수다. 못 집었을 때 HOME으로 돌아갈 수 있도록
+    HOME에서 가는 원래 길도 함께 검사한다. holder(연필꽂이의 펜 자리)를 주면 새 길이 그 옆을 낮게 지나는지 본다.
+    """
+    from assistant_robot.pen_path import require
+    if view is None:
+        return common.plan(arm, home, poses, names, steps, prefix), steps
+    first, usual, last = steps[0], steps[1:1+skip], steps[skip]
+    begin = ((first[0], 'view', 'view', *first[3:]), ('J', 'view', last[2], *last[3:]), *steps[1+skip:])
+    here = dict(tcp_base_mm_deg=[float(v) for v in view[0]], joints_deg=[float(v) for v in view[1]])
+    points = common.plan(arm, home, {**poses, prefix+'view': here}, (*names, 'view'), (*begin, *usual), prefix)
+    points['view'] = view
+    if holder is not None:
+        # 원래 쓰던 HOME에서 가는 길보다 가까워지지만 않으면 된다.
+        near, before = (cup_gap(arm, holder, points[k], points[last[2]]) for k in ('view', 'home'))
+        require(near >= min(moved_grasp.HOLDER_GAP_MM, before-5), f'보던 자리에서 가는 길이 연필꽂이와 가까움: {near:.0f} mm')
+    return points, begin
+
+
+def plan_cycle(arm, home, poses, at, steps=STEPS, pick=('grasp', 'lift'), view=None):
+    """잡는 곳 pick[0]을 at으로 옮겨 한 사이클을 검사하고 (위치와 관절, 순서)를 반환한다.
+
+    손목이 너무 돌면 집게를 180도 돌린 쪽도 해 본다. view가 있으면 그 자리에서 바로 출발한다.
+    """
     changed, reasons = moved_grasp.moved(poses, *('eraser_'+k for k in pick), at), []
     for option in (changed, flipped(changed)):
         try:
             with log_only():
-                points = common.plan(arm, home, option, NAMES, steps, 'eraser_')
+                # 돌려놓기는 이미 지우개 위에 있으므로 위치 2를 거치지 않고 위치 3으로 바로 간다.
+                points, route = plan_from(arm, home, option, NAMES, steps, 'eraser_', view, 1 if pick[0] == 'grasp' else 2,
+                                          poses['pen_grasp']['tcp_base_mm_deg'])
             moved_grasp.check_holder(arm, poses, points, steps, 'eraser_', pick)
-            return points
+            return points, route
         except ValueError as error:
             reasons.append(str(error))
     raise ValueError('이 위치의 지우개는 집을 수 없음: '+' / '.join(reasons))
@@ -361,29 +402,52 @@ def go_view(arm, home, spot, camera, start, near=None):
     return target
 
 
-def find_eraser(arm, home, eye, finder, camera, spot, kind=ERASER, look=None):
-    """HOME에서 물건을 보러 가 두 번 재고 HOME으로 돌아온다. 마지막에 잰 값을 반환한다."""
+def go_home(arm, home, here):
+    """here(TCP, 관절)에 서 있을 때만 HOME으로 간다."""
+    common.common.ask('HOME으로 돌아갑니다')
+    arm.ready(arm.cfg['tcp'])
+    arm.check_joints(here[1])
+    arm.joint(np.array(home['home_joints_deg'], float), np.array(home['home_tcp_base_mm_deg'], float))
+
+
+def find_eraser(arm, home, eye, finder, camera, spot, kind=ERASER, look=None, stay=False, once_mm=0.):
+    """HOME에서 물건을 보러 가 두 번 재고 마지막에 잰 값을 반환한다. 처음 본 자리가 가운데에서 once_mm 안이면 한 번만 잰다.
+
+    끝나면 HOME으로 온다. stay면 보던 자리에 남고 (잰 값, 그 자리의 (TCP, 관절))을 반환한다. 못 찾으면 언제나 HOME으로 온다.
+    """
     base = np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)
     look = look or measured
     common.common.ask(f'{kind["label"]} 자리를 보러 갑니다. 가는 길에 물건과 사람이 없어야 합니다')
     first = go_view(arm, home, spot, camera, base)
     here = first
     try:
-        rough = look(arm, eye, finder, camera)
-        common.common.ask(f'{kind["label"]} 자리가 화면 가운데 오는 자리로 옮겨 다시 잽니다')
-        here = go_view(arm, home, [*rough['xy'], spot[2]], camera, first, spot)
-        result = look(arm, eye, finder, camera)
-        gap = np.linalg.norm(np.subtract(result['xy'], rough['xy']))
-        if gap > AGREE_MM:
-            raise ValueError(f'두 번 잰 위치가 {gap:.0f} mm 다름. 물건이나 카메라가 움직였는지 보세요')
-    finally:
-        # 지우개를 못 찾았어도 높은 자세이므로 HOME으로 돌아온다. 이동 중 멈췄으면 자세 확인에서 걸려 움직이지 않는다.
-        if sys.exc_info()[0] in (None, ValueError):
-            common.common.ask('HOME으로 돌아갑니다')
-            arm.ready(arm.cfg['tcp'])
-            arm.check_joints(here[1])
-            arm.joint(base[1], base[0])
+        result = rough = look(arm, eye, finder, camera)
+        if np.linalg.norm(np.subtract(rough['xy'], spot[:2])) > once_mm:
+            common.common.ask(f'{kind["label"]} 자리가 화면 가운데 오는 자리로 옮겨 다시 잽니다')
+            here = go_view(arm, home, [*rough['xy'], spot[2]], camera, first, spot)
+            result = look(arm, eye, finder, camera)
+            gap = np.linalg.norm(np.subtract(result['xy'], rough['xy']))
+            if gap > AGREE_MM:
+                raise ValueError(f'두 번 잰 위치가 {gap:.0f} mm 다름. 물건이나 카메라가 움직였는지 보세요')
+    except ValueError:
+        # 못 찾았어도 높은 자세이므로 HOME으로 돌아온다. 이동 중 멈췄으면 자세 확인에서 걸려 움직이지 않는다.
+        go_home(arm, home, here)
+        raise
+    if stay:
+        return result, here
+    go_home(arm, home, here)
     return result
+
+
+def from_here(arm, home, here, make):
+    """make(here)로 보던 자리에서 바로 가는 계획을 만든다. 안 되면 HOME으로 온 뒤 make(None)으로 HOME에서 가는 계획을 만든다."""
+    try:
+        return make(here)
+    except ValueError as error:
+        with log_only():
+            print(f'보던 자리에서 바로 갈 수 없음: {error}')
+        go_home(arm, home, here)
+        return make(None)
 
 
 def keep(color, depths, lens, tcp, most=30, folder=PHOTOS):
@@ -430,7 +494,7 @@ def main():
     from assistant_robot.pen_path import require
     from assistant_robot.pen_real import RG2, Arm
     cfg = dict(yaml.safe_load((CONFIG/'pen_real.yaml').read_text()), open_mm=OPEN_MM, close_mm=CLOSE_MM,
-               force_n=FORCE_N, held_mm=None, joint_speed_deg_s=25., joint_acc_deg_s2=30.)
+               force_n=FORCE_N, held_mm=None, **FAST)
     home = yaml.safe_load((CONFIG/'m0609_home.yaml').read_text())
     poses = yaml.safe_load((CONFIG/'taught_poses.yaml').read_text())
     taught = np.array(poses['eraser_grasp']['tcp_base_mm_deg'], float)
@@ -456,8 +520,13 @@ def main():
                 print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
                 time.sleep(3)
             place = np.array(poses['eraser_place']['tcp_base_mm_deg'], float)
-            now = find_eraser(arm, home, eye, finder, camera, [*(place if back else taught)[:2], 10.])
-            if args.stage == 'ref':
+            ref_stage = args.stage == 'ref'
+            if not ref_stage:                 # 보러 가기 전에 확인한다.
+                ref = yaml.safe_load(REF.read_text())
+                require(np.allclose(ref['grasp_xy'], taught[:2], atol=.01), '기준을 만든 뒤 eraser_grasp가 바뀜. ref를 다시 하세요')
+            found = find_eraser(arm, home, eye, finder, camera, [*(place if back else taught)[:2], 10.], stay=not ref_stage)
+            now, here = (found, None) if ref_stage else found
+            if ref_stage:
                 gap = np.linalg.norm(np.subtract(now['xy'], taught[:2]))
                 print(f'저장한 위치 1과 카메라로 잰 가운데의 차이 {gap:.1f} mm')
                 require(gap < 25, '차이가 큼. 지우개가 위치 1에 있는지 확인하세요. 기준을 저장하지 않음')
@@ -466,20 +535,26 @@ def main():
                                + yaml.safe_dump(dict(now, grasp_xy=taught[:2].tolist(), measured=time.strftime('%Y-%m-%d %H:%M:%S')), sort_keys=False))
                 print('저장됨:', REF)
                 return
-            ref = yaml.safe_load(REF.read_text())
-            require(np.allclose(ref['grasp_xy'], taught[:2], atol=.01), '기준을 만든 뒤 eraser_grasp가 바뀜. ref를 다시 하세요')
             steps, (low, high) = (BACK_STEPS, ('place', 'carry')) if back else (STEPS, ('grasp', 'lift'))
-            at = back_grasp(taught, place, ref, now) if back else new_grasp(taught, ref, now)
-            points = plan_cycle(arm, home, poses, at, steps, (low, high))
+
+            def make(view):
+                at = back_grasp(taught, place, ref, now) if back else new_grasp(taught, ref, now)
+                return at, *plan_cycle(arm, home, poses, at, steps, (low, high), view)
+            at, points, steps = from_here(arm, home, here, make)
             if args.stage in ('cycle', 'return'):
-                print(f'중간에 멈추면: python3 scripts/eraser_{"return" if back else "give"}.py resume --at {at[0]:.3f} {at[1]:.3f} {at[2]:.3f}')
+                print(f'중간에 멈추면: python3 ~/cobot2_fixed_pose/scripts/eraser_{"return" if back else "give"}.py resume --at {at[0]:.3f} {at[1]:.3f} {at[2]:.3f}')
                 common.run(arm, hand, cfg, points, 0, steps, check_grip=False)
                 return
             # 잡는 자세에서 10 cm 위. 그 위의 자세(위치 2나 3)보다 낮고 책상보다 높다.
             over = points[low][0]+[0, 0, HOVER_MM, 0, 0, 0]
-            common.common.ask('위치 2로 갑니다')
-            arm.joint(points['lift'][1], points['lift'][0])
-            if back:
+            straight = back and here is not None and 'view' in points
+            if straight:
+                common.common.ask('지우개 위(위치 3)로 갑니다')
+                arm.joint(points['carry'][1], points['carry'][0])
+            else:
+                common.common.ask('위치 2로 갑니다')
+                arm.joint(points['lift'][1], points['lift'][0])
+            if back and not straight:
                 common.common.ask('지우개 위(위치 3)로 갑니다')
                 arm.line(points['carry'][0], False)
                 arm.check_joints(points['carry'][1])

@@ -14,9 +14,10 @@ import yaml
 
 from .gripper import fingertip
 from .reach import Scene, clearance, near_turns, room, solve_all
+from .trace import note, watched
 
 CONFIG = Path(__file__).parents[1] / 'config' / 'scene.yaml'
-ON_DESK = ('student_desk', 'post_near', 'post_far', 'rail', 'desk_book')      # 학생 책상과 함께 움직이는 상자
+ON_DESK = ('student_desk', 'post_near', 'post_far', 'rail', 'left_near', 'left_far', 'left_rail', 'desk_book')      # 학생 책상과 함께 움직이는 상자
 PAD = np.array([20.0, 40.0])          # 손끝 패드의 폭과 길이
 GRAVITY = 9.81
 DEEPEST = 55                          # 손가락을 넣을 수 있는 깊이
@@ -62,8 +63,9 @@ class Grasps:
     span: np.ndarray         # 닿은 곳의 길이 (N, 2): 손끝이 나아가는 쪽과 그 옆쪽(mm)
 
 
-def candidates(size, hand, barrel=False):
-    """상자 모양 물건을 마주 보는 면에서 잡는 모든 후보를 만든다. barrel이면 둥근 막대라 둘레 어느 쪽에서나 잡는다."""
+def candidates(size, hand, barrel=False, centered=False, turns=10):
+    """상자 모양 물건을 마주 보는 면에서 잡는 모든 후보를 만든다. barrel이면 둥근 막대라 둘레 어느 쪽에서나 잡고, centered면 긴 변의
+    가운데만 잡는다. turns는 손을 돌려 보는 간격(도)이다."""
     size, found = np.array(size, float), []
     half = size / 2
     for close in range(3):
@@ -74,9 +76,11 @@ def candidates(size, hand, barrel=False):
         # 얇은 쪽은 손끝이 몇 mm만 어긋나도 바닥에 닿거나 헛잡으므로 촘촘하게 둔다.
         lines = [np.linspace(-half[k] - 5, half[k] + 5, int((size[k] + 10) / (1.5 if size[k] < 15 else 3 if size[k] < 40 else 10)) + 1)
                  for k in (one, two)]
+        if centered and one == 0:
+            lines[0] = np.zeros(1)
         tips = np.zeros((len(lines[0]) * len(lines[1]), 3))
         tips[:, one], tips[:, two] = (part.ravel() for part in np.meshgrid(*lines))
-        for angle in np.radians(np.arange(0, 360, 10)):
+        for angle in np.radians(np.arange(0, 360, turns)):
             into = np.zeros(3)                                       # 손끝이 나아가는 방향
             into[one], into[two] = np.cos(angle), np.sin(angle)
             along = np.zeros(3)
@@ -183,13 +187,15 @@ def openings(thing_width, hand):
 class Side:
     """물건이 한 자세로 있을 때의 후보들. 싼 계산(관절, 쥐는 힘)은 한꺼번에, 비싼 충돌 계산은 필요한 것만 한다."""
 
-    def __init__(self, grasps, thing, pose, scene, config, floor, start, keep, leave=None, rests=False):
+    def __init__(self, grasps, thing, pose, scene, config, floor, start, keep, leave=None, rests=False, pivots=False):
         """후보마다 관절 각도 두 가지(손목을 뒤집은 것)를 풀고, 충돌을 뺀 점수의 윗값 bound를 구한다."""
         self.grasps, self.scene, self.floor, self.hand = grasps, scene, floor, config['hand']
         self.leave = leave                                           # 물러나는 방향(mm). 없으면 손끝이 온 길로 되돌아간다.
         count = len(grasps.width)
         self.goals = pose @ grasps.hand
-        slip, twist, bend = hold(grasps, thing, self.hand, pose[:3, :3].T @ np.array([0, 0, 1.0]))
+        slip, twist, bend = hold(grasps, thing, self.hand, pose[..., 2, :3])      # 물건 기준의 위쪽
+        if pivots:                                                   # 손안에서 돌아도 된다.
+            twist = np.full(count, np.inf)
         if rests:                                                    # 반대쪽 끝이 바닥에 얹혀 있으면 꺾이지 않는다.
             bend = np.full(count, np.inf)
         self.score = {'미끄러짐': slip, '돌아감': twist, '꺾임': bend, '접촉': grasps.patch}
@@ -261,23 +267,27 @@ class Choice:
     pick: np.ndarray
     place: np.ndarray
     detail: dict
-    load: tuple              # (손 기준 무게중심, 벗어나도 되는 거리 셋)
+    load: tuple              # (쥔 곳에서 무게중심까지, 벗어나도 되는 거리 셋, 쥔 곳). 손 기준이다.
     weakest: str
     tried: int
     usable: int
 
 
 def choose(thing, pick_pose, place_poses, pick_floor, place_floor, scene, config, start=np.radians([0, 0, 90, 0, 90, 0]),
-           count=1, leave=None, rests=False, allow=None):
+           count=1, leave=None, rests=False, allow=None, pivots=False):
     """집는 자세와 놓아도 되는 자세들에서 가장 좋은 방법 count개를 점수 순서로 반환한다.
 
     충돌을 뺀 점수의 윗값이 큰 것부터 충돌을 계산한다. 남은 것의 윗값이 이미 찾은 점수보다 낮으면 더 볼 필요가 없다
     (가지치기). 그래서 결과는 모두 계산했을 때와 같다.
     leave는 놓은 뒤 물러나는 방향(mm)이고, 없으면 손끝이 온 길로 되돌아간다.
+    놓을 자세는 후보들을 받아 후보마다의 자세 (N, 4, 4)를 돌려주는 함수여도 된다. pivots면 놓을 때 물건이 손안에서 돌아도 된다.
     rests가 True면 놓을 때, 'both'면 집을 때 물건의 반대쪽 끝이 바닥에 얹혀 있어 꺾이지 않는다. allow는 후보들을 받아 써도 되는 것을 True로 돌려주는 함수다.
     """
-    grasps = candidates(thing['size'], config['hand'], thing.get('round', False))
+    grasps = candidates(thing['size'], config['hand'], thing.get('round', False), thing.get('above', False), thing.get('turns', 10))
+    grasps.arm = grasps.arm - np.array(thing.get('com', [0, 0, 0]), float)      # 무게중심이 가운데가 아닌 물건
     total = len(grasps.width)
+    if thing.get('above') and allow is None:
+        allow = straight_down
     first = Side(grasps, thing, pick_pose, scene, config, pick_floor, np.broadcast_to(start, (total, 6)),
                  np.ones(total, bool) if allow is None else allow(grasps), rests=rests == 'both')
     first.room = np.minimum(first.room, 1)
@@ -287,7 +297,7 @@ def choose(thing, pick_pose, place_poses, pick_floor, place_floor, scene, config
     sides, pairs = [], []
     lead = np.where(np.isfinite(first.joints[:, :1]), first.joints[:, :1], first.joints[:, 1:])[:, 0]
     for number, pose in enumerate(place_poses):
-        second = Side(grasps, thing, pose, scene, config, place_floor, np.nan_to_num(lead), able, leave, rests is True)
+        second = Side(grasps, thing, pose(grasps) if callable(pose) else pose, scene, config, place_floor, np.nan_to_num(lead), able, leave, rests is True, pivots)
         sides.append(second)
         for one in range(2):
             for two in range(2):
@@ -325,14 +335,47 @@ def choose(thing, pick_pose, place_poses, pick_floor, place_floor, scene, config
                 (float(first.opened[index, a]), float(second.opened[index, b])), first.joints[index, a],
                 second.joints[index, b], {name: round(float(value), 2) for name, value in values.items()},
                 (grasps.hand[index, :3, :3].T @ -grasps.arm[index],
-                 swing_limit(grasps.patch[index], grasps.span[index], thing, config['hand'])),
+                 swing_limit(grasps.patch[index], grasps.span[index], thing, config['hand']),
+                 grasps.hand[index, :3, :3].T @ (grasps.arm[index] + np.array(thing.get('com', [0, 0, 0]), float) - grasps.hand[index, :3, 3])),
                 min(parts, key=parts.get), total, 0)))
+    if watched():
+        show_grasps(grasps, thing, pick_pose, scene, first, sides, pairs, found)
     if not found:
         raise ValueError(f'후보 {total}개 가운데 집고 놓을 수 있는 것이 없습니다')
     result = [one[3] for one in sorted(found, key=lambda one: (-one[0], -one[1], one[2]))[:count]]
     for one in result:
         one.usable = len(found)
     return result
+
+
+def straight_down(grasps):
+    """똑바로 내려와 긴 옆면의 가운데를 쥐는 후보만 True다."""
+    return (grasps.hand[:, 2, 2] < -.999) & (np.abs(grasps.hand[:, 1, 0]) > .999) & (np.abs(grasps.hand[:, 0, 3]) <= 6)
+
+
+def show_grasps(grasps, thing, pose, scene, first, sides, pairs, found):
+    """후보마다 어떻게 됐는지를 계산 과정 창에 보낸다. 0 팔이 안 닿거나 힘이 모자람, 1 부딪힘, 2 더 볼 필요가 없어 건너뜀, 3 가능."""
+    state = np.zeros(len(grasps.width), int)
+    state[np.unique(pairs[:, 1].astype(int))] = 2
+    for side in (first, *sides):
+        tried = ~np.isnan(side.gap)
+        state[(tried.any(1)) & ~(side.gap > 0).any(1) & (state == 2)] = 1
+    ways = [int(pairs[one[2], 1]) for one in found]
+    state[ways] = 3
+    drop = np.array([fingertip(width) for width in grasps.width])
+    hands = pose @ grasps.hand
+    order = sorted(found, key=lambda one: (-one[0], -one[1], one[2]))
+    best = order[0][3] if order else None
+    some = np.unique(np.r_[np.linspace(0, len(pairs) - 1, min(len(pairs), 6000)).astype(int), [one[2] for one in found]]).astype(int)
+    which, number, one, two = pairs[some, 1:5].astype(int).T
+    ends = np.array([sides[k].joints[index, b] for k, index, b in zip(number, which, two)]).reshape(-1, 6)
+    gaps = np.array([sides[k].gap[index, b] for k, index, b in zip(number, which, two)])
+    values = {one[2]: one[0] for one in found}
+    kinds = np.where(np.isin(some, [one[2] for one in found]), 3, np.where((first.gap[which, one] <= 0) | (gaps <= 0), 1, 2))
+    note('grasps', pose=pose, size=thing['size'], boxes=(scene.names, scene.center, scene.half, scene.turn), state=state,
+         tips=hands[:, :3, 3] + hands[:, :3, 2] * drop[:, None], into=hands[:, :3, 2],
+         sides=hands[:, :3, 0], widths=grasps.width, moves=(first.joints[which, one], ends, kinds, which, np.array([values.get(row, 0.0) for row in some]), len(pairs)),
+         best=None if best is None else (pose @ best.grasp, best.width, best.score, best.weakest))
 
 
 def wide_side(size):

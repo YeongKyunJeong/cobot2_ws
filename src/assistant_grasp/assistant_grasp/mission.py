@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .choose import BACK, choose, load_scene, place_family, without
-from .reach import hand_of
+from .choose import BACK, choose, load_scene, place_family, pose_at, without
+from .reach import hand_of, near_turns, solve_all
 from .route import Route, box_points, slide
 
 HOME = np.radians([0, 0, 90, 0, 90, 0])
@@ -40,6 +40,8 @@ class Mission:
     size: tuple = ()
 
 
+FLOORS = ('desk', 'student_desk', 'mat', 'board')
+ABOVE = 60.0                  # 아크릴판에 다녀올 때 쥔 물건의 밑면과 판 사이(mm)
 LIFTS = (((0, 0, 60),), ((0, 0, 12), (-40, 0, 40)), ((0, 0, 12), (0, 40, 40)), ((0, 0, 12), (-30, 40, 30)), ((0, 0, 25),))
 
 
@@ -60,6 +62,12 @@ def safe_slide(joints, ways, route, name):
     raise ValueError(reason)
 
 
+def beside(pose, size, scene):
+    """놓인 물건이 이미 CLOSE보다 가까이 있는 바닥들(두 책상, 매트, 판). 곧게 들면 멀어지므로 들 때는 가까워도 된다."""
+    gaps = scene.gap(box_points(np.eye(4), size) @ pose[:3, :3].T + pose[:3, 3], np.zeros(1)).min(0)
+    return [one for one, gap in zip(scene.names, gaps) if one in FLOORS and gap < CLOSE + 2]
+
+
 def transfer(name, thing, pick, places, scene, config, floors, lift=LIFTS, lower=LIFTS, touch=((), ()),
              start=HOME, tries=40, end=HOME, seed=0, accept=None):
     """물건을 pick에서 places 중 하나로 옮기는 Mission을 만든다.
@@ -72,7 +80,7 @@ def transfer(name, thing, pick, places, scene, config, floors, lift=LIFTS, lower
     for option in options:
         held = box_points(option.grasp, thing['size'])
         back = [hand_of(joints)[0][:3, 2] * -BACK for joints in (option.pick, option.place)]
-        near = [[floor, *more] for floor, more in zip(floors, touch)]
+        near = [[floor, *more, *(one for one in close if one != floor)] for floor, more, close in zip(floors, touch, (beside(pick, thing['size'], scene), []))]
         try:
             if accept is not None:
                 accept(option)
@@ -113,3 +121,36 @@ def simple(source, target, config=None, pick=None, accept=None):
     mission.place[:3, 3] -= lifted
     mission.goal, mission.size = target, tuple(config['things'][name]['size'])
     return mission
+
+
+def visit(config=None, pick=None):
+    """보드마카 지우개를 쥔 채 아크릴판 위에 다녀와 집은 자리에 내려놓는다. 판을 지우는 동작은 '판 위로'와 '제자리로' 사이에 들어간다."""
+    config = config or load_scene()
+    name, home = 'board_eraser', config['places']['board_eraser_home']
+    thing, board, scene = config['things'][name], config['places']['board_start'], without(config)
+    pick = place_family(home)[0] if pick is None else pick
+    over = pose_at(np.add(board['at'], [0, 0, ABOVE]), board['turn'])
+    floors, reasons = (home['floor'], home['floor']), []
+    for option in choose(thing, pick, [pick], *floors, scene, config, HOME, 40):
+        held = box_points(option.grasp, thing['size'])
+        back = hand_of(option.pick)[0][:3, 2] * -BACK
+        try:
+            away = safe_slide(option.pick, [[back]], Route(scene, option.opened[0], None, floors[:1], CLOSE), '다가가기')
+            up = safe_slide(option.pick, LIFTS, Route(scene, option.width, held, floors[:1], CLOSE), '빼기')
+            come = Route(scene, option.opened[0], target=(pick, thing['size'])).plan(HOME, away[-1])
+            route = Route(scene, option.width, held, load=option.load)
+            ends = near_turns(solve_all(over @ option.grasp)[0], up[-1])
+            ends = ends[np.isfinite(ends).all(1)]
+            ends = ends[route.free(ends)] if len(ends) else ends
+            if not len(ends):
+                raise ValueError('판 위로: 팔이 닿지 않습니다')
+            go = route.plan(up[-1], min(ends, key=lambda one: np.abs(one - up[-1]).max()))
+        except ValueError as error:
+            reasons.append(str(error))
+            continue
+        steps = [Step('벌리기', width=option.opened[0]), Step('물건 앞으로', come), Step('다가가기', away[::-1], True),
+                 Step('쥐기', width=option.width, grip=True), Step('빼기', up, True), Step('판 위로', go), Step('제자리로', go[::-1]),
+                 Step('내려놓기', up[::-1], True), Step('놓기', width=option.opened[0]), Step('물러나기', away, True),
+                 Step('돌아가기', come[::-1])]
+        return Mission(name, steps, option, pick, pick.copy(), reasons, 'board_eraser_home', tuple(thing['size']))
+    raise ValueError(f'판에 다녀오는 길이 모두 막혔습니다: { {one: reasons.count(one) for one in dict.fromkeys(reasons)} }')

@@ -3,8 +3,9 @@ import re
 
 INTENTS = ('GRADE', 'HINT', 'SOLVE', 'CLEANUP')  # 정해진 문장으로만 받는 명령
 ITEMS = ('math_book', 'pen', 'eraser')  # 학생에게 가져다주고 정리할 수 있는 물건
+STUDY_ITEMS = ('math_book', 'pen', 'eraser')  # "공부 준비해 주세요"에 가져다줄 물건과 순서
 VERBS = {'FETCH': 'fetch', 'RETURN': 'tidy'}  # 물건 이름이 필요한 의도: 부탁하는 말의 단어 목록
-KEYWORDS = (*INTENTS, 'math', *ITEMS, *VERBS.values(), 'filler')  # 설정에서 읽는 단어 목록
+KEYWORDS = (*INTENTS, 'prepare', 'math', *ITEMS, *VERBS.values(), 'filler')  # 설정에서 읽는 단어 목록
 
 
 def either(words):
@@ -94,13 +95,15 @@ def interpret(text, keywords):
     keywords는 KEYWORDS를 키로 하는 단어 목록이다.
     아는 명령이 아니면 UNKNOWN이다. 과목과 번호가 없으면 빈 문자열이다.
     물건 목록은 FETCH(말한 물건만 가져오기)와 RETURN(말한 물건만 정리)일 때만 채운다.
-    물건 이름 없는 "정리해 주세요"는 가져온 물건을 모두 정리하는 CLEANUP이다.
+    "공부 준비해 주세요"는 STUDY_ITEMS를 모두 달라는 FETCH다. 물건 이름 없는 "정리해 주세요"는 가져온 물건을 모두 정리하는 CLEANUP이다.
     """
     subject = 'math' if any(word in text for word in keywords['math']) else ''
     for intent in INTENTS:
         matched, number = match_sentence(text, keywords[intent])
         if matched:
             return intent, subject, number, []
+    if match_sentence(text, keywords['prepare'])[0]:
+        return 'FETCH', subject, '', list(STUDY_ITEMS)
     for intent, verb in VERBS.items():
         if items := find_items(text, keywords, verb):
             return intent, subject, '', items

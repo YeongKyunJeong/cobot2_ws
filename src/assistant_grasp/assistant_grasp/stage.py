@@ -43,8 +43,8 @@ class Luck:
     mass: float = 1.0             # 무게의 배수
     force: float = 1.0            # 잡는 힘의 배수
     tip: float = 0.0              # 손끝이 더 긴 정도(mm)
-    lean: float = 0.0             # 옆 책이 수매씽 쪽으로 기운 각도(도)
     slide: float = .35            # 물건과 책상, 틀, 컵 사이의 마찰계수. 부딪치는 둘 가운데 작은 값이 쓰인다.
+    com: float = None             # 책의 무게중심이 책등 쪽으로 쏠린 거리(mm). 없으면 설정값
 
 
 def draw(seed, noise):
@@ -166,7 +166,18 @@ def robot(tip, round_thing=False):
     return text + '</model>'
 
 
-def book(size, pose, mass, friction):
+def uneven(com, wide):
+    """무게중심이 책등 쪽으로 com(mm)만큼 쏠리게 하는 띠마다의 무게 비율(합 1)."""
+    middle = ((np.arange(STRIPS) + .5) / STRIPS - .5) * wide
+    for slope in np.linspace(0, .2, 400):
+        share = np.maximum(1 + slope * middle, .05)
+        share /= share.sum()
+        if share @ middle >= com:
+            break
+    return share
+
+
+def book(size, pose, mass, friction, com=0.0):
     """책을 앞뒤 두 겹으로 나누고, 겹마다 너비 방향의 띠들을 스프링으로 이어 SDF로 쓴다. 두 겹은 책등에서만 붙어 있다.
 
     실제 책처럼 휘고, 책등이 아닌 쪽은 벌어진다. 띠는 책의 y축을 따라 놓이고 가장 큰 번호가 책등이다.
@@ -174,14 +185,14 @@ def book(size, pose, mass, friction):
     long, wide, thick = size
     strip = wide / STRIPS
     spring = hinge(*BEND, mass, wide, STRIPS) / 2                    # 겹마다 절반씩 버틴다.
-    last = STRIPS - 1
+    last, share = STRIPS - 1, uneven(com, wide)
     text = (f'<model name="thing"><pose>{spell(pose)}</pose><self_collide>true</self_collide><link name="s{last}">'
-            f'<pose>{spell(move(y=(last + .5) * strip - wide / 2))}</pose>{body(mass / STRIPS, (long, strip, thick))}'
+            f'<pose>{spell(move(y=(last + .5) * strip - wide / 2))}</pose>{body(mass * share[last], (long, strip, thick))}'
             f'{box("s", (long, strip, thick), friction=friction, color=".2 .5 .6")}</link>')
     for layer, z in (('s', -thick / 4), ('t', thick / 4)):
         for number in range(last - 1, -1, -1):
             y, before = (number + .5) * strip - wide / 2, f's{last}' if number == last - 1 else f'{layer}{number + 1}'
-            text += (f'<link name="{layer}{number}"><pose>{spell(move(y=y, z=z))}</pose>{body(mass / STRIPS / 2, (long, strip, thick / 2))}'
+            text += (f'<link name="{layer}{number}"><pose>{spell(move(y=y, z=z))}</pose>{body(mass * share[number] / 2, (long, strip, thick / 2))}'
                      f'{box("s", (long, strip - .5, thick / 2 - .1), friction=friction, color=".95 .95 .97")}</link>'
                      f'<joint name="{layer}h{number}" type="revolute"><pose>{spell(move(y=strip / 2))}</pose><parent>{before}'
                      f'</parent><child>{layer}{number}</child><axis><xyz>1 0 0</xyz><limit><lower>-1.2</lower><upper>1.2</upper>'
@@ -205,14 +216,9 @@ def cup(spec, friction):
     return text + '</link></model>'
 
 
-def neighbor(name, spec, lean, friction):
-    """밀리고 넘어질 수 있는 옆 책을 쓴다. lean(도)만큼 +y 쪽으로, 그쪽 아래 모서리를 바닥에 댄 채 기운다."""
-    size, turn = np.array(spec['size'], float), np.radians(lean)
-    c, s = np.cos(turn), np.sin(turn)
-    pose = move(*spec['center'])
-    pose[:3, :3] = [[1, 0, 0], [0, c, s], [0, -s, c]]
-    corner = np.array([0, size[1] / 2, -size[2] / 2])
-    pose[:3, 3] = spec['center'] + corner - pose[:3, :3] @ corner + [0, 0, .3]
+def neighbor(name, spec, friction):
+    """밀리고 넘어질 수 있는 주변 물건을 쓴다."""
+    size, pose = np.array(spec['size'], float), move(*np.add(spec['center'], [0, 0, .3]))
     return (f'<model name="{name}"><pose>{spell(pose)}</pose><link name="{name}">{body(spec["mass"], size)}'
             f'{box(name, size, friction=friction, color=".6 .6 .65")}</link></model>')
 
@@ -238,7 +244,7 @@ def world(mission, config, luck):
     text += '</link></model>'
     for name, spec in config['boxes'].items():
         if spec.get('mass'):
-            text += neighbor(name, spec, luck.lean if name == 'virgil' else 0, luck.slide)
+            text += neighbor(name, spec, luck.slide)
     if hollow:
         text += cup(config['boxes']['cup'], luck.slide)
     thing, real = config['things'][mission.thing], mission.pick.copy()
@@ -248,7 +254,7 @@ def world(mission, config, luck):
     real[2, 3] += .3
     mass = thing['mass'] * luck.mass
     if mission.thing == 'math_book':
-        text += book(thing['size'], real, mass, luck.friction)
+        text += book(thing['size'], real, mass, luck.friction, thing.get('com', [0, 0, 0])[1] if luck.com is None else luck.com)
     else:
         look = box('s', thing['size'], friction=luck.friction, color='.9 .3 .5')
         if thing.get('round'):
@@ -261,13 +267,14 @@ def world(mission, config, luck):
 class Player:
     """계획을 시간에 맞춰 명령으로 바꾼다. Gazebo가 계산 한 번마다 before를 부른다."""
 
-    def __init__(self, mission, force, record=None):
+    def __init__(self, mission, force, record=None, others=()):
         """동작 순서와 잡는 힘(N)을 받는다. record에는 그림을 그릴 간격(번)을 넣는다."""
         self.mission, self.force, self.count, self.ready = mission, force, 0, False
         self.steps, self.at, self.inside = mission.steps, 0, 0
         self.arm = next(step.path[0] for step in self.steps if step.path is not None)
         self.path, self.width, self.grip, self.done = None, 100.0, False, False
         self.states, self.record, self.frames = {}, record, []
+        self.others, self.moved = others, {}                         # 밀릴 수 있는 주변 물건의 처음 자리와 옮겨진 거리
         self.push, self.wait, self.lag = 0.0, 0, 0.0                 # 손가락을 미는 힘, 여닫는 데 걸릴 시간, 팔이 뒤처진 각도(도)
 
     def find(self, ecm):
@@ -283,10 +290,18 @@ class Player:
         thing = Model(here.model_by_name(ecm, 'thing'))
         names = [f's{k}' for k in range(STRIPS)] if self.mission.thing == 'math_book' else ['s0']
         self.parts = [Link(thing.link_by_name(ecm, name)) for name in names]
+        self.loose = {name: Link(Model(here.model_by_name(ecm, name)).link_by_name(ecm, name)) for name in self.others}
+        self.others = {name: self.spot(ecm, link) for name, link in self.loose.items()}
         start = [*self.arm, fingertip(90) / 1000, .045, .045]
         for joint, value in zip(self.joints, start):
             joint.reset_position(ecm, [float(value)])
         self.ready = True
+
+    @staticmethod
+    def spot(ecm, link):
+        """물건 하나의 위치(mm)."""
+        place = link.world_pose(ecm).pos()
+        return np.array([place.x(), place.y(), place.z()]) * 1000
 
     def parts_now(self, ecm):
         """물건 조각들의 자세 (N, 4, 4)를 mm로 읽는다."""
@@ -357,12 +372,14 @@ class Player:
             self.states[step.name] = (self.parts_now(ecm), float(self.gap))
             self.at, self.inside = self.at + 1, 0
             self.done = self.at >= len(self.steps)
+            self.moved = {name: float(np.linalg.norm(self.spot(ecm, link) - self.others[name])) for name, link in self.loose.items()}
 
 
-def play(job, window=None):
+def play(job, window=None, linger=None):
     """시험 한 번을 실행하고 결과를 반환한다. job은 (동작, 설정, 시험 번호, 그림 간격)이다.
 
     window(Gazebo 창 프로그램)를 주면 실제 시간 속도로 천천히 돌고, 창이 닫히면 멈춘다.
+    linger(초)를 주면 동작이 끝나고 그만큼 뒤에 창을 스스로 닫는다.
     """
     mission, config, seed, record = job
     if window is None:
@@ -375,14 +392,15 @@ def play(job, window=None):
     path = f'/tmp/grasp_stage_{os.getpid()}.sdf'
     with open(path, 'w', encoding='utf-8') as file:
         file.write(world(mission, config, luck))
-    player = Player(mission, config['things'][mission.thing]['force'] * luck.force, record)
+    player = Player(mission, config['things'][mission.thing]['force'] * luck.force, record,
+                    [name for name, spec in config['boxes'].items() if spec.get('mass')])
     fixture = TestFixture(path)
     os.unlink(path)
     fixture.on_pre_update(player.before)
     fixture.finalize()
     server = fixture.server()
     if window is not None:
-        show(server, player, window)
+        show(server, player, window, linger)
     while window is None and not player.done and player.count < 90000:
         before = player.count
         server.run(True, 500, False)
@@ -390,21 +408,26 @@ def play(job, window=None):
             raise RuntimeError('Gazebo가 배치를 읽지 못했습니다')
     server.run(True, 500, False)
     return {'seed': seed, 'luck': luck, 'states': player.states, 'seconds': player.count * STEP, 'frames': player.frames,
-            'finished': player.done, 'lag': player.lag}
+            'finished': player.done, 'lag': player.lag, 'moved': player.moved}
 
 
-def show(server, player, window, step=20):
+def show(server, player, window, linger=None, step=20):
     """창에 보이도록 실제 시간에 맞춰 step번씩 계산한다. 동작이 끝나도 창을 닫을 때까지 이어 간다."""
     wait = time.monotonic() + 8                                      # 창이 뜰 때까지 멈춘 채 기다린다.
     while time.monotonic() < wait and window.poll() is None:
         time.sleep(.2)
-    name, last = '', time.monotonic()
+    name, last, ended = '', time.monotonic(), None
     while window.poll() is None:
         server.run(True, step, False)
         now = '끝' if player.done else player.steps[player.at].name
         if now != name:
             print('  ', now, flush=True)
             name = now
+        if player.done and linger is not None:
+            ended = ended or time.monotonic()
+            if time.monotonic() - ended > linger:
+                window.terminate()
+                window.wait()
         last += step * STEP
         time.sleep(max(0, last - time.monotonic()))
         last = max(last, time.monotonic() - .1)                      # 컴퓨터가 느리면 밀린 만큼 천천히 보여 준다.
