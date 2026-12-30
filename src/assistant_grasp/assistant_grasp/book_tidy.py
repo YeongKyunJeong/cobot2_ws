@@ -4,23 +4,26 @@
 만나는 모서리 쪽 윗변을 쥔다. 책등 가운데를 쥐고 들면 책이 90도 돌아 매달려 책장 앞에서 세울 수 없지만, 여기를 쥐면 무게가 책을 거의
 똑바로 세워 준다. 무게가 책등 쪽에 쏠려 있어(12월 29일 실측) 가장 쏠렸다고 본 무게중심이 늘 책상 안쪽에 남게 민다.
 
-1. 책을 두 번에 나눠 TURN도 돌린다.  2. 오른쪽으로 밀고, 앞쪽으로 내민다.  3. 윗변을 쥐어 세워 들고, 덜 꽂은 뒤 책등을 밀어 넣는다.
+1. 책을 두 번에 나눠 TURN도 돌린다.  2. 오른쪽으로 밀고, 앞쪽으로 내민다.  3. 윗변을 쥐어 들고, 처진 채로 책장 안까지 가져가 아래 모서리부터 대고 세워 놓는다.
 밀 때마다 책을 다시 재고, next_move가 지금 자세를 보고 다음에 할 것을 고른다.
 """
 
+import os
+from dataclasses import replace
 from multiprocessing import get_context
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
-from .book_task import SAFETY, SLOT, carry_level, come_to, raised, solve, spots
-from .choose import BACK, PAD, choose, load_scene, pose_at, without
+from .book_task import come_to, raised, solve, spots
+from .choose import BACK, FULL, PAD, choose, load_scene, pose_at, without
 from .gripper import fingertip
 from .mission import CLOSE, HOME, Mission, Step, safe_slide
 from .reach import hand_of, near_turns, room, solve_all
 from .route import Route, box_points, slide
 
-TURN = 93.0                         # 책을 돌리는 각도(도). 작으면 세울 때 팔이 막히고, 크면 책장에 깊이 넣지 못해 손을 빼자마자 넘어진다.
-FIT, NEAR = (91.5, 95), (87, 104)   # 꽂을 수 있는 각도와, 오른쪽으로 밀기 전에는 이만하면 되는 각도. 나머지는 앞으로 내밀 때 맞춘다.
+TURN = 90.0                         # 책을 돌리는 각도(도). 88~91도일 때 가장 깊이 꽂힌다. 93도면 100mm, 90도면 75mm를 덜 넣는다(12월 30일 계산).
+FIT, NEAR = (88, 92), (84, 101)   # 꽂을 수 있는 각도와, 오른쪽으로 밀기 전에는 이만하면 되는 각도. 나머지는 앞으로 내밀 때 맞춘다.
 SLIP = 2.5                          # 책을 조금만 돌리면 이만큼(도) 덜 돈다. 짧게 밀면 책장만 눌린다(12월 30일 실기).
 HALF = 55                           # 첫 번째로 돌리는 각도(도)
 INSIDE = 16                         # 내민 뒤 가장 쏠린 무게중심이 책상 끝에서 안쪽에 남는 거리(mm)
@@ -29,14 +32,20 @@ PIVOT = 110                         # 옆면 끝을 밀 때 책이 도는 점. �
 PIVOT_FOOT = 145                    # 아랫변 끝을 밀 때 도는 점. 책 가운데에서 책등 쪽으로 이만큼(mm). 무게 쏠림이 5~45mm일 때 두 손끝이 모두 닿아 있는 범위의 가운데다.
 LAG, LAG_FOOT = .98, 1.0            # 손이 돈 각도 가운데 책이 따라 도는 비율. 긴 변을 밀 때와 짧은 변을 밀 때(12월 30일 실기에서 .99와 1.05). 시뮬에서는
                                     # 짧은 변이 .73이라 덜 돈다. 덜 돌면 한 번 더 밀면 된다.
-DEEP = (100, 110, 120)              # 덜 넣는 거리(mm). 이보다 덜 넣으면 책장에 거의 걸치지 않아 손을 빼자마자 넘어진다(시뮬).
-LEANT = [(far, slant) for slant in (0, -3, 3, -6, 6) for far in (125, 140, 110)]      # 옆 책에 기댈 때 (덜 넣는 거리, 비트는 각도). 앞의 것부터 쓴다. 자리마다 되는 것이 달라 빼지 않는다.
-SLANTS = (0, 3, -3, 6, -6, 9, -9)   # 책장에 비스듬히 넣어 보는 각도(도). 책상에서 덜 돌거나 더 돈 만큼을 여기서 맞춘다.
+DEEP = (30, 45, 15, 0)              # 덜 넣는 거리(mm). 앞의 것부터 쓴다. 30이면 철판 안에 11cm가 들어가고, 옆으로 1~2cm 옮겨도 팔에 여유가 있다. 0은 여유가 적다.
+TILTS = (50, 55, 45, 40)        # 꽂을 때 손을 앞으로 눕히는 각도(도). 책은 쥔 곳을 축으로 돌아 늘 아래로 매달리므로 손만 눕혀도 된다. 눕히면 깊은 곳까지 팔이 닿는다.
+RISE = 25                           # 매달린 책의 아래 모서리를 책장 안에서 이만큼(mm) 띄워 놓고 내린다.
+WIDE = (44.0, 38.0, 32.0)           # 윗변으로 다가갈 때 벌리는 폭(mm). 넓은 것부터 해 본다.
+SWAY = 10                           # 책을 매달아 옮기는 동안 손이 정한 기울기 범위를 벗어나도 되는 각도(도)
+LOOSE = 1.0                         # 윗변을 쥘 때의 여유 배수. 책이 처지는 것은 막지 못해도 된다.
+ASIDE = 72                          # 윗변에서 쥐는 곳이 무게중심에서 책등 쪽으로 벗어나도 되는 거리(mm)
 SPREAD = 60.0                       # 책을 밀 때 벌리는 폭(mm). 두 곳을 밀어야 책이 돌지 않는다.
 SOFT = 10                           # 펴지는 쪽을 밀면 책장이 먼저 눌려 이만큼 덜 움직인다(mm). 12월 30일 실기 5번에서 9~12mm였다. 그만큼 더 민다.
 PULLS = [(x, y) for y in (0, 80, 160, 240) for x in (0, 80, -80, 160)]      # 책을 세우면서 옮겨 보는 거리(x, y)(mm)
 GAP = 20                            # 책 옆면에서 이만큼 떨어진 곳에 내려간다(mm). 책이 조금 어긋나 있어도 밟지 않는다.
 KEEP = 10                           # 가장 쏠렸다고 본 무게중심이 책상 끝에서 이보다 안쪽에 있어야 한다(mm).
+
+STOOD = {}                          # 쥔 방법마다 계산해 둔 세우는 길
 
 
 def lying_pose(config):
@@ -146,12 +155,12 @@ def swing(flat, degrees, scene, foot=False, more=0):
     return (*paths, end)
 
 
-def next_move(config, flat, tries=60):
+def next_move(config, flat):
     """누운 책의 지금 자세에서 다음에 할 Mission. goal이 'turned'면 하고 나서 책을 다시 재고 또 부른다."""
     now, left = turned(flat), left_in(config, flat)
     if left < KEEP:
         raise ValueError('책이 책상 앞쪽 끝에 너무 가까워 떨어질 수 있습니다. 책을 안쪽으로 옮겨 주세요')
-    if not -50 < now < TURN + 20:
+    if not -50 < now < TURN + 23:
         raise ValueError(f'책이 {now:.0f}도 돌아가 있습니다. 바로 놓아 주세요')
     desk = config['boxes']['desk']
     over = max(spot(flat, x, y)[1] for x in (-150, 150) for y in (-110, 110)) - (desk['center'][1] - desk['size'][1] / 2)
@@ -174,7 +183,7 @@ def next_move(config, flat, tries=60):
         return shoving(config, flat, [('돌리기', *paths), end], f'{TURN - now:.0f}도 맞춘다')
     if left <= INSIDE + 18:                                          # 집을 수 있을 만큼 나왔으면 더 밀지 않고 바로 집는다.
         try:
-            return shelve(config, flat, tries)
+            return shelve(config, flat, TILTS[:1] if left > INSIDE + 4 else TILTS)      # 더 내밀 수 있으면 오래 찾지 않는다.
         except ValueError:
             if left <= INSIDE + 4:                                   # 더 내밀 수는 없다. 각도가 다르면 짧은 변을 밀어 안쪽으로 들이면서 고친다.
                 if abs(TURN - 1 - now) < 1.5:
@@ -185,7 +194,7 @@ def next_move(config, flat, tries=60):
         soft, far = SOFT + config.get('softer', 0), (left - INSIDE) / -flat[1, 1]
         *paths, end = straight(flat, flat[:3, 1], far + soft, scene, 110, soft=soft)
         return shoving(config, flat, [('내밀기', *paths), end], f'책을 책상 앞으로 {far:.0f}mm 내민다(책장이 눌리는 {soft:.0f}mm를 더 민다)')
-    return shelve(config, flat, tries)
+    return shelve(config, flat)
 
 
 def shoving(config, flat, parts, note):
@@ -202,18 +211,16 @@ def shoving(config, flat, parts, note):
     return Mission('math_book', steps, None, flat, end, [note], 'turned', tuple(config['things']['math_book']['size']))
 
 
-def shelve(config, out, tries=40, start=HOME):
-    """내민 윗변을 쥐어 세우고 책장에 꽂는 Mission. 손가락이 옆 책 사이에 깊이 못 들어가면 조금 덜 넣고 책등을 밀어 마저 넣는다."""
-    config = {**config, 'hand': {**config['hand'], 'safety': SAFETY}}
+def shelve(config, out, tilts=TILTS, tries=200, start=HOME):
+    """내민 윗변을 쥐어 들고, 처진 채로 책장 안까지 가져가 아래 모서리부터 대고 세워 놓는 Mission."""
+    config = {**config, 'hand': {**config['hand'], 'safety': LOOSE}}
     reasons = []
-    places = spots(config)
-    slants = sorted(SLANTS, key=lambda one: abs(one - (TURN - turned(out))))
-    ways = LEANT if abs(places[0][1, 0]) > .02 else [(far, slant) for far in DEEP for slant in slants]
-    jobs = [(config, out, shelf, far, slant, tries, start) for far, slant in ways for shelf in places]
+    jobs = [(config, out, shelf, far, tilt, tries, start) for tilt in tilts for far in DEEP for shelf in spots(config)]
     if config.get('seen') is None:
         done = map(try_put, jobs)
     else:                                                            # 실기에서는 조합이 많아도 기다리지 않게 나눠서 한꺼번에 계산한다. 쓰는 것은 앞의 것부터다.
-        pool = get_context('spawn').Pool(8)
+        os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')      # 계산끼리 CPU를 다투지 않게 한다.
+        pool = get_context('spawn').Pool(4)
         done = pool.imap(try_put, jobs)
     try:
         for mission, why in done:
@@ -234,60 +241,74 @@ def try_put(job):
         return None, str(error)
 
 
-def put_in(config, out, shelf, far, slant, tries, start):
-    """책을 shelf 자리에 far만큼 덜, slant도 비스듬히 꽂고 책등을 미는 Mission."""
+def leaned(grasps, aim, tilt):
+    """책은 aim에 바로 서 있고 손만 쥔 곳을 축으로 tilt도 앞으로 눕힌, 후보마다의 놓을 자세 (N, 4, 4)."""
+    c, s, at = np.cos(np.radians(tilt)), np.sin(np.radians(tilt)), grasps.hand[:, :2, 3]
+    turn = np.broadcast_to(np.eye(4), (len(at), 4, 4)).copy()
+    turn[:, :2, :2] = [[c, -s], [s, c]]
+    turn[:, :2, 3] = at - at @ turn[0, :2, :2].T
+    return aim @ turn
+
+
+def set_upright(option, aim, thing, scene):
+    """처진 책의 안쪽 아래 모서리를 축으로 책을 세우는 길을, 다 선 자리에서 거꾸로 만든다. (길, 시작할 때 손이 눕는 각도의 차이(도))를 반환한다.
+
+    곧장 내리면 모서리가 손 바로 밑에서 책상에 걸려 책장이 눌리고 펼쳐진다(12월 30일 실기). 책은 손안에서 천천히만 미끄러지므로
+    손도 책과 함께 돌린다. 팔이 닿지 않으면 덜 돌린다.
+    """
+    (long, wide, _), grip, com = thing['size'], option.grasp[:3, 3], thing['com']
+    arm = np.array([grip[0] + long / 2, grip[1] + wide / 2])         # 모서리에서 쥔 곳까지(책 윗변 쪽, 책등 쪽)
+    hang = np.arctan2(grip[1] - com[1], grip[0] - com[0])            # 무게대로 매달렸을 때 처지는 각도
+    last, reason = hand_of(option.place)[0], ''
+    axis, held = aim[:3, 2], (aim @ [*grip, 1])[:3]
+    for share in (1, .75, .5):
+        hands = []
+        for angle in np.linspace(0, hang, 12)[1:]:
+            c, s = np.cos(angle), np.sin(angle)
+            move = aim[:3, :2] @ (np.array([c * arm[0] + s * arm[1], -s * arm[0] + c * arm[1]]) - arm)
+            turn = Rotation.from_rotvec(-axis * angle * share).as_matrix()
+            hand = np.eye(4)
+            hand[:3, :3], hand[:3, 3] = turn @ last[:3, :3], held + move + turn @ (last[:3, 3] - held)
+            hands.append(hand)
+        try:
+            path = solve(hands, option.place)
+            path = np.concatenate([path, slide(path[-1], (0, 0, RISE))[1:]])
+            route = Route(scene, option.width, None, [], CLOSE)
+            if not route.free(path).all():
+                raise ValueError(f'{route.nearest(path)}에 닿습니다')
+            return path, float(np.degrees(hang * share))
+        except ValueError as error:
+            reason = str(error)
+    raise ValueError(f'꽂기: {reason}')
+
+
+def put_in(config, out, shelf, far, tilt, tries, start):
+    """책을 shelf 자리에 far만큼 덜, 손을 tilt도 눕혀 꽂는 Mission."""
     thing, scene, reasons = {**config['things']['math_book'], 'turns': 2.5}, without(config, 'desk_book'), []
 
     def corner(grasps):
-        """책등 쪽 윗변을 쥐는 후보. 무게중심에서 옆으로 60mm 넘게 벗어난 곳을 쥐면 들 때 책이 손안에서 돈다."""
-        return (grasps.arm[:, 0] >= 35) & (grasps.arm[:, 1] >= -10) & (grasps.arm[:, 1] <= 60) & (grasps.hand[:, 0, 2] < -.6) & (grasps.patch > .3)
+        """책등 쪽 윗변을 쥐는 후보. 책은 손안에서 돌아 처지므로, 처진 모양으로 부딪히지 않는지는 옮기는 길에서 본다."""
+        return (grasps.arm[:, 0] >= 35) & (grasps.arm[:, 1] >= -10) & (grasps.arm[:, 1] <= ASIDE) & (grasps.hand[:, 0, 2] < -.6) & (grasps.patch > .3)
     aim = shelf.copy()
     aim[:3, 3] += [-far, 0, 3]
-    aim = about(spot(aim, 0, -110), slant) @ aim                     # 먼저 들어가는 쪽은 틈 가운데에 두고 책등 쪽만 옆으로 돌린다.
-    back = shelf.copy()
-    back[1, 3] += (spot(aim, 0, 110) - spot(shelf, 0, 110))[1]       # 책등이 있는 줄에서 민다.
-    leant = abs(shelf[1, 0]) > .02                                   # 옆 책에 기대어 놓은 책은 밀면 넘어진다(시뮬 4번 중 3번). 놓고 끝낸다.
-    pressing = None if leant else press(back, far, scene)
-    options = choose(thing, out, [aim], None, 'desk', scene, config, HOME, tries, rests='both', allow=corner)
-    for option in sorted(options, key=lambda one: -one.score)[:12]:
+    options = choose(thing, out, [lambda grasps: leaned(grasps, aim, tilt)], None, 'desk', scene, config, HOME, tries, rests='both', allow=corner, pivots=True)
+    able = []
+    for option in options:                                           # 점수가 높아도 세워 넣는 길이 없을 수 있다. 되는 것만 먼저 추린다.
         try:
-            steps = put_steps(option, out, far, thing, scene, start, pressing)
+            put = set_upright(option, aim, thing, scene)
         except ValueError as error:
             reasons.append(str(error))
             continue
-        lean = float(np.degrees(np.arcsin(-shelf[1, 0])))
-        note = (f'윗변을 쥐어 {far}mm 덜 넣고 놓는다' if leant else f'윗변을 쥐어 {far}mm 덜 넣고 책등을 민다') + (f'(책을 {slant:+d}도 비스듬히)' if slant else '')
-        note += f', 옆 책에 {abs(lean):.0f}도 기대어 세운다' if abs(lean) > 1 else ''
-        return Mission('math_book', steps, option, out, shelf, [note], 'shelf_book', tuple(thing['size']))
+        able.append((min(option.score, float(room(put[0]).min()) / FULL['관절']), option, put))
+    for _, option, put in sorted(able, key=lambda one: -one[0])[:12]:
+        try:
+            steps = put_steps(option, out, put, tilt, thing, scene, start)
+        except ValueError as error:
+            reasons.append(str(error))
+            continue
+        note = '윗변을 쥐어 처진 채로 책장 안까지 가져가, 아래 모서리부터 대고 세워 놓는다' + (f'({far}mm 덜 넣는다)' if far else '')
+        return Mission('math_book', steps, option, out, aim, [note], 'shelf_book', tuple(thing['size']))
     raise ValueError('; '.join(dict.fromkeys(reasons)))
-
-
-def press(shelf, far, scene):
-    """덜 들어간 책의 책등을 닫은 손끝으로 far만큼 밀어 넣는 (다가가는 길의 거꾸로, 미는 길, 물러나는 길).
-
-    손을 수평으로 뻗으면 팔꿈치가 한계보다 접히므로 위에서 비스듬히 댄다.
-    """
-    push, up, reason = -shelf[:3, 1], np.array([0, 0, 1.0]), '팔이 닿지 않습니다'
-    route = Route(scene, 0, None, [], CLOSE)
-    for height in (0, -30, 30):
-        for pitch in np.radians([30, 45, 20, 60]):
-            into = push * np.cos(pitch) - up * np.sin(pitch)
-            for way in (1, -1):
-                x = np.cross(up, push) * way
-                hand = np.eye(4)
-                hand[:3, :3] = np.c_[x, np.cross(into, x), into]
-                # 기울면 패드의 위쪽 모서리가 먼저 닿으므로 그만큼 덜 간다.
-                hand[:3, 3] = spot(shelf, height, 110) - push * (far + 12 + PAD[0] / 2 * np.sin(pitch))
-                for begin in near_turns(solve_all(hand[None])[0, :2], HOME):
-                    if not np.isfinite(begin).all() or room(begin) <= 0:
-                        continue
-                    try:
-                        go = safe_slide(begin, [[push * (far + 12)]], route, '밀어 넣기')
-                        away = safe_slide(begin, [[into * -BACK]], route, '책등 앞')
-                        return away, go, safe_slide(go[-1], [[push * -(far + 12 + BACK)], [push * -40, up * 60]], route, '물러나기')
-                    except ValueError as error:
-                        reason = str(error)
-    raise ValueError(f'책등을 밀어 넣지 못합니다: {reason}')
 
 
 def stand(option, out, thing, scene):
@@ -305,7 +326,7 @@ def stand(option, out, thing, scene):
                 tilt = solve(hands, option.pick)
                 if not bare.free(tilt).all():
                     raise ValueError(f'{bare.nearest(tilt)}에 닿습니다')
-                lift = safe_slide(tilt[-1], [[(0, 0, 80)], [(0, 0, 50)], [(0, 0, 30)]],
+                lift = safe_slide(tilt[-1], [[(0, 0, 120)], [(0, 0, 100)], [(0, 0, 80)]],
                                   Route(scene, option.width, held, ['student_desk', 'desk'], 1), '들기')
                 if not Route(scene, option.width, held).free(lift[-1:])[0]:
                     raise ValueError('들고 나서 주변과 너무 가깝습니다')
@@ -315,25 +336,78 @@ def stand(option, out, thing, scene):
     raise ValueError(f'세우기: {reason}')
 
 
-def put_steps(option, out, far, thing, scene, start, pressing):
-    """윗변을 쥐어 세워 들고, 책장에 far만큼 덜 꽂고, 책등을 밀어 마저 넣는 단계들을 만든다."""
+class Hanging(Route):
+    """매단 책을 옮기는 길. 손을 처음의 똑바른 쪽과 놓을 때의 눕힌 쪽(tilt도) 사이로만 기울인다.
+
+    고무가 책을 꽉 물면 책이 손을 따라 돈다. 길이 멋대로 기울면 책이 50도 넘게 들린 채 책장에 왔다(12월 30일 시뮬, 마찰 0.8).
+    """
+
+    def __init__(self, scene, option, held, tilt):
+        """option은 쥔 방법, held는 쥔 책의 점들이다."""
+        away, limit, grip = option.load
+        super().__init__(scene, option.width, held, away=6, load=(away, np.array([np.inf, *limit[1:]]), grip), loose='only')
+        self.tilt, self.along, self.spine = tilt, option.grasp[0, :3], option.grasp[1, :3]      # 책의 윗변 쪽과 책등 쪽(손 기준)
+        half = np.radians(tilt / 2)
+        self.upright = self.along * np.cos(half) - self.spine * np.sin(half)
+
+    def leaning(self, joints):
+        """손이 앞으로 누운 각도(도) (N,)."""
+        up = hand_of(joints)[:, 2, :3]
+        return np.degrees(np.arctan2(-up @ self.spine, up @ self.along))
+
+    def free(self, joints):
+        """원래 검사에 손의 기울기를 더한다."""
+        joints = np.atleast_2d(joints)
+        return (np.abs(self.leaning(joints) - self.tilt / 2) <= self.tilt / 2 + SWAY) & super().free(joints)
+
+    def level(self, joints):
+        """너무 기울었으면 두 자세의 가운데 기울기로 손을 바로잡는다."""
+        fine = np.abs(self.leaning(joints[None])[0] - self.tilt / 2) <= self.tilt / 2 + SWAY - 4 and self.swing(hand_of(joints[None])[:, :3, :3])[0] <= .8
+        if fine:
+            return joints
+        keep, self.load = self.load, (self.load[0], np.zeros(3) + 1e-9, self.load[2])      # 늘 바로잡게 한다.
+        try:
+            return super().level(joints)
+        finally:
+            self.load = keep
+
+
+def come_wide(option, out, size, scene, start):
+    """되도록 넓게 벌려 윗변으로 다가가는 (벌릴 폭을 바꾼 option, 가는 길, 다가가는 길).
+
+    책상 밖으로 나온 책등 쪽은 5mm쯤 처져서, 22mm만 벌리면 아래 손가락이 윗변을 밀어냈다(12월 30일 시뮬).
+    """
+    reason = ''
+    for width in WIDE:
+        wide = replace(option, opened=(width, option.opened[1]))
+        try:
+            return wide, *come_to(wide, out, size, scene, start)
+        except ValueError as error:
+            reason = str(error)
+    raise ValueError(reason)
+
+
+def put_steps(option, out, putting, tilt, thing, scene, start):
+    """윗변을 쥐어 세워 들고, 책장 안에 매단 채 가져가, 모서리부터 대고 세워 놓는 단계들을 만든다. putting은 set_upright의 결과다."""
     size, held = thing['size'], box_points(option.grasp, thing['size'])
-    ways = [[(0, 0, 5), (-gone, 0, 0), (0, 0, rise)] for gone in (230 - far, 200 - far, 170 - far) for rise in (60, 30, 12)]
-    put = safe_slide(option.place, ways, Route(scene, option.width, held, ['desk', *SLOT, 'virgil', 'books'], CLOSE), '꽂기')
+    put, turned_with = putting
     leave = safe_slide(option.place, [[(0, 0, 60)], [hand_of(option.place)[0][:3, 2] * -BACK]],
                        Route(scene, option.opened[1], None, [], 1.5), '물러나기')
-    come, near = come_to(option, out, size, scene, start)
-    tilt, lift = stand(option, out, thing, scene)
-    carry = carry_level(lift[-1], put[-1], option, scene, held, 0)
-    steps = [Step('다시 벌리기', width=option.opened[0]), Step('윗변 앞으로', come), Step('윗변에 다가가기', near, True),
-            Step('쥐기', width=option.width, grip=True), Step('세우기', tilt, True), Step('빼기', lift, True), Step('옮기기', carry, True),
-            Step('꽂기', put[::-1], True), Step('놓기', width=option.opened[1]), Step('손 빼기', leave, True)]
-    if pressing is None:
-        return [*steps, Step('돌아가기', Route(scene, option.opened[1]).plan(leave[-1], HOME))]
-    away, go, back = pressing
-    turn_back, home = Route(scene, option.opened[1]).plan(leave[-1], away[-1]), Route(scene, 10).plan(back[-1], HOME)
-    return [*steps, Step('책등 쪽으로', turn_back), Step('손가락 닫기', width=0.0), Step('책등 앞까지', away[::-1], True), Step('밀어 넣기', go, True), Step('물러나기', back, True),
-            Step('돌아가기', home)]
+    option, come, near = come_wide(option, out, size, scene, start)
+    key = option.pick.tobytes() + option.grasp.tobytes() + out.tobytes()
+    if key not in STOOD:                                             # 세우는 길은 어디에 꽂든 같다. 한 번만 계산한다.
+        try:
+            STOOD[key] = stand(option, out, thing, scene)
+        except ValueError as error:
+            STOOD[key] = str(error)
+    if isinstance(STOOD[key], str):
+        raise ValueError(STOOD[key])
+    up, lift = STOOD[key]
+    carry = Hanging(scene, option, held, tilt - turned_with).plan(lift[-1], put[-1], 400)
+    return [Step('다시 벌리기', width=option.opened[0]), Step('윗변 앞으로', come), Step('윗변에 다가가기', near, True),
+            Step('쥐기', width=option.width, grip=True), Step('세우기', up, True), Step('빼기', lift, True), Step('옮기기', carry, True),
+            Step('꽂기', put[::-1], True), Step('놓기', width=option.opened[1]), Step('손 빼기', leave, True),
+            Step('돌아가기', Route(scene, option.opened[1]).plan(leave[-1], HOME))]
 
 
 def tidy(config=None, flat=None):

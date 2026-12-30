@@ -1,7 +1,8 @@
 """12월 29일 19시 실기에서 잰, 16도 기댄 책을 학생 책상에 눕히는 계획을 시험한다. 로봇에는 접근하지 않는다."""
 import numpy as np
+import pytest
 
-from assistant_grasp.book_task import fetch
+from assistant_grasp.book_task import fetch, spots
 from assistant_grasp.book_tidy import SPREAD, TURN, front, lying_pose, next_move, spot, turned
 from assistant_grasp.choose import load_scene, pose_at, without
 from assistant_grasp.find import BADGE, right_way
@@ -74,12 +75,29 @@ def test_book_is_held_spine_up():
 def test_book_out_enough_is_gripped_without_another_push():
     """앞으로 충분히 나온 책은 더 밀지 않고 바로 집어 꽂는다."""
     config = load_scene()
-    flat = pose_at([486, -563, 2.5], [90 + 93.5, 0, 0])
+    flat = pose_at([486, -564, 2.5], [90 + 90, 0, 0])
     mission = next_move(config, flat)
     assert mission.goal == 'shelf_book'
     put = next(step.path for step in mission.steps if step.name == '꽂기')
-    book = hand_of(put[-1:])[0] @ np.linalg.inv(mission.choice.grasp)
-    assert spot(book, 0, -110)[0] > 785, '책장 철판(765) 사이에 들어가야 손을 빼도 서 있다'
+    book, grip = mission.place, mission.choice.grasp[:3, 3]
+    assert spot(book, 0, -110)[0] > 840 and abs(book[1, 3] + 128) < 1 and book[2, 0] > .999, '두 철판(765~915) 가운데에 깊이, 똑바로 세운다'
+    hands = hand_of(put)
+    held = hands[:, :3, 3] + hands[:, :3, :3] @ (hands[-1][:3, :3].T @ ((book @ [*grip, 1])[:3] - hands[-1][:3, 3]))
+    far = np.linalg.norm(held - (book @ [-150, -110, 0, 1])[:3], axis=1)
+    assert np.ptp(far[held[:, 2] < held[0, 2] - 26]) < 6, '아래 모서리를 축으로 원을 그리며 세워야 책장이 눌리지 않는다'
+    assert held[0, 2] - held[-1, 2] > 60 and held[0, 0] - held[-1, 0] > 80, '높은 곳에서 들어가 뒤로 빼며 내린다'
+
+
+def test_book_moves_only_when_the_middle_is_blocked():
+    """철판이 조금 기운 것은 무시하고, 많이 밀려 있으면 비킨 곳에 꽂고, 다른 책이 막고 있으면 알린다."""
+    config = load_scene()
+    x, z = np.meshgrid(np.arange(765, 915, 4.0), np.arange(25, 113, 4.0))
+    wall = lambda y: np.c_[x.ravel(), np.full(x.size, float(y)), z.ravel()]
+    middle = spots({**config, 'seen': np.r_[wall(-104), wall(-168)]})[0]
+    assert abs(middle[1, 3] + 128) < 2 and abs(middle[2, 0] - 1) < 1e-6
+    assert -140 < spots({**config, 'seen': np.r_[wall(-110), wall(-168)]})[0][1, 3] < -131
+    with pytest.raises(ValueError, match='버질'):
+        spots({**config, 'seen': np.r_[wall(-120), wall(-150)]})
 
 
 def test_turned_book_is_not_read_upside_down():

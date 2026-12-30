@@ -155,7 +155,7 @@ def carve_one(spine, view, thickness, band):
 
 def seen_shelf(shots, finder, boxes):
     """책장 둘레를 찍은 사진들에서 옮길 책을 뺀 점들(베이스 기준, mm). 책을 넣을 빈 곳을 찾을 때 쓴다."""
-    kept, middle = [], boxes['virgil']['center'][0]
+    kept, middle = [], boxes['slot_left']['center'][0]
     for image, depths, lens, _, camera in shots:
         points = cloud(steady(depths), lens, camera)
         mask = np.isfinite(points).all(-1) & (np.abs(points[..., 0] - middle) < 260) & (points[..., 1] > -270) & (points[..., 1] < 60)
@@ -177,55 +177,3 @@ def closest(points, pose, size, back=120):
     local = (points - pose[:3, 3]) @ pose[:3, :3]
     near = (np.abs(local[:, 0]) < size[0] / 2 - 3) & (local[:, 1] > -size[1] / 2) & (local[:, 1] < size[1] / 2 + back)
     return local[near, 2], local[near, 0] + size[0] / 2
-
-
-def openings(points, place, size, room=8):
-    """책을 기대어 세울 수 있는 자세들. 책이 놓일 폭(가운데에서 양쪽 room)이 비어 있고, 기운 쪽에 90mm보다 높은 받침이 있어야 한다.
-
-    옆 책이 기울거나 튀어나와 원래 자리가 막혔을 때 쓴다. 밑면은 바닥에 닿지 않고 매트 끝에 얹혀도 된다. 놓고 나면 옆 책에 더 누우므로 10도쯤 기운 것부터 준다.
-    """
-    found = []
-    for lean in (10, 8, 12):
-        for way in (1, -1):
-            c, s = np.cos(np.radians(lean * way)), np.sin(np.radians(lean * way))
-            tilt = np.array([[1, 0, 0], [0, c, -s], [0, s, c]])      # 양수면 윗변이 오른쪽(-y)으로 기운다.
-            for lift in (1, 13, 25):
-                for y in range(-250, 0, 3):
-                    pose = np.eye(4)
-                    pose[:3, :3] = tilt @ place[:3, :3]
-                    pose[:3, 3] = [place[0, 3], y, lift] + pose[:3, 0] * size[0] / 2
-                    gap, height = closest(points, pose, size)
-                    toward = -np.sign(pose[2, 2]) if abs(pose[2, 2]) > 1e-6 else 1
-                    below = gap * toward > 0                         # 책이 기댈 아래쪽 면에 있는 점들
-                    if len(gap) < 50 or below.sum() < 20 or np.partition(np.abs(gap), 5)[5] < room:
-                        continue
-                    rest = np.partition(np.abs(gap[below]), 5)[5]
-                    if rest < room + 6 and height[below & (np.abs(gap) < rest + 4)].max() > 90:
-                        found.append((abs(lean - 10), lift, rest, y, pose))
-    found.sort(key=lambda one: one[:3])
-    chosen = []
-    for *_, y, pose in found:
-        if all(abs(y - other) > 9 or abs(pose[2, 2] - one[2, 2]) > .06 for other, one in chosen):
-            chosen.append((y, pose))
-    return [pose for _, pose in chosen[:6]]
-
-
-def standing(points, boxes, tall=(125, 290), need=20):
-    """두 철판 사이에 서 있는 옆 책(버질)의 (오른쪽 끝 y, 왼쪽 끝 y, 기운 각도)를 잰다. 없으면 None이다.
-
-    points는 옮길 책을 뺀 점들(베이스 기준)이다. 옆 책의 앞면(책등) 깊이에서, 철판보다 높은 곳만 본다. 기울어 있으면 높이마다
-    잰 끝 가운데 가장 튀어나온 값이다. 어느 철판에 붙어 있는지 미리 정해 두지 않는다.
-    """
-    left, right, book = boxes['slot_left'], boxes['slot_right'], boxes['virgil']
-    front = book['center'][0] - book['size'][0] / 2
-    inside = points[(np.abs(points[:, 0] - front) < 15) & (points[:, 1] < left['center'][1] + 5)
-                    & (points[:, 1] > right['center'][1] - 5) & (points[:, 2] > tall[0]) & (points[:, 2] < tall[1])]
-    ends = []
-    for low in range(tall[0], tall[1], 15):
-        row = inside[(inside[:, 2] >= low) & (inside[:, 2] < low + 15), 1]
-        if len(row) >= need:
-            ends.append((low + 7.5, *np.quantile(row, [.03, .97])))
-    if len(ends) < 3:
-        return None
-    height, low, high = np.array(ends).T
-    return float(low.min()), float(high.max()), float(np.degrees(np.arctan(np.polyfit(height, (low + high) / 2, 1)[0])))

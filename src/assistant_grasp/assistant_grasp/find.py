@@ -7,7 +7,7 @@ import numpy as np
 from .choose import between, pose_at, without
 from .locate import cloud, smallest_box, steady
 from .scan import boxes
-from .shelf import find_spine, standing
+from .shelf import find_spine
 
 NEAR = 200                       # 예상한 자리에서 이보다 멀면 다른 곳에 있는 같은 이름의 물건으로 본다(mm).
 
@@ -152,26 +152,6 @@ def shelved_book(shots, finder, thing, limit):
     pose[:3, :3], pose[:3, 3] = np.c_[up, out, np.cross(up, out)], middle - out * thing['size'][1] / 2
     pose[2, 3] = thing['size'][0] / 2 * up[2] + thing['size'][2] / 2 * abs(pose[2, 2]) + 1.5      # 책은 책상 바닥에 서 있다.
     return pose
-
-
-def neighbour(shots, finder, boxes_known, book=None):
-    """책장의 옆 책(버질)이 두 철판 사이 어디에 있는지 재서 shelf.standing의 값을 반환한다. 옮길 책 자신의 점은 뺀다.
-
-    book은 꽂혀 있는 옮길 책의 (자세, 크기)다. 인식한 영역이 가장자리를 놓쳐도 그 둘레의 점까지 뺀다.
-    """
-    kept = []
-    for image, depths, lens, _, camera in shots:
-        points = cloud(steady(depths), lens, camera)
-        mask = np.isfinite(points).all(-1)
-        for one in finder(image):
-            if one.name == 'math_book':
-                mask &= ~np.asarray(one.mask, bool)
-        kept.append(points[mask])
-    points = np.concatenate(kept)
-    if book is not None:
-        pose, size = book
-        points = points[np.abs((points - pose[:3, 3]) @ pose[:3, 2]) > size[2] / 2 + 4]
-    return standing(points, boxes_known)
 
 
 def strangers(scan, scene, known_items):

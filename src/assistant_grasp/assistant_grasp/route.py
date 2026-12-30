@@ -37,7 +37,7 @@ class Route:
         """주변, 벌린 폭, 쥔 물건의 점들, 닿아도 되는 물건을 받는다. load는 (쥔 곳에서 무게중심까지, 벗어나도 되는 거리)다.
 
         target은 잡으려거나 막 놓은 물건의 (자세, 크기)다. 손끝이 바로 앞까지 가야 하므로 BESIDE만 떨어지면 된다.
-        loose면 쥔 물건이 손안에서 돌아 무게대로 매달린 모양도 함께 검사한다(load가 있어야 한다).
+        loose면 쥔 물건이 손안에서 돌아 무게대로 매달린 모양도 함께 검사한다(load가 있어야 한다). 'only'면 매달린 모양만 본다.
         upright(손 기준 방향)를 주면 길을 뻗을 때마다 그 방향이 위를 보게 손을 바로잡는다.
         """
         self.load, self.loose, self.upright = load, loose, upright
@@ -63,7 +63,7 @@ class Route:
     def clear(self, joints):
         """관절 한계 안이고 주변에서 떨어져 있는지 반환한다."""
         return (np.abs(joints) <= ANGLE - SPARE / 2).all(1) \
-            & (clearance(joints, self.width, self.scene, self.touch, self.held) >= self.away) \
+            & (clearance(joints, self.width, self.scene, self.touch, None if self.loose == 'only' else self.held) >= self.away) \
             & (self.target is None or clearance(joints, self.width, self.target) >= BESIDE) \
             & (not self.loose or self.hung(joints) >= self.away)
 
