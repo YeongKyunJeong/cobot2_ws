@@ -96,7 +96,10 @@ def test_book_moves_only_when_the_middle_is_blocked():
     middle = spots({**config, 'seen': np.r_[wall(-104), wall(-168)]})[0]
     assert abs(middle[1, 3] + 128) < 2 and abs(middle[2, 0] - 1) < 1e-6
     assert -140 < spots({**config, 'seen': np.r_[wall(-110), wall(-168)]})[0][1, 3] < -131
-    with pytest.raises(ValueError, match='버질'):
+    y, high = np.meshgrid(np.arange(-168, -88, 4.0), np.arange(25, 113, 4.0))
+    back = np.concatenate([np.c_[np.full(y.size, x), y.ravel(), high.ravel()] for x in (905.0, 910.0, 913.0)])      # 깊이 카메라가 흩어 찍은 뒷판
+    assert abs(spots({**config, 'seen': np.r_[wall(-88), wall(-168), back]})[0][1, 3] + 128) < 2, '뒷판을 가운데를 막는 물건으로 보면 안 된다'
+    with pytest.raises(ValueError, match='비어 보이는 폭'):
         spots({**config, 'seen': np.r_[wall(-120), wall(-150)]})
 
 
