@@ -361,3 +361,35 @@ def test_small_patch_is_the_book_only_at_the_edge(monkeypatch, box, wanted):
     else:
         with pytest.raises(ps.NotSeen):
             go()
+
+
+def looking(monkeypatch, limit):
+    """X가 limit보다 먼 곳은 갈 수 없는 팔을 흉내 낸다."""
+    def solve(arm, home, pose):
+        if pose[0] > limit:
+            raise ValueError('팔이 닿지 않는 위치')
+        return np.asarray(pose, float), np.zeros(6)
+    monkeypatch.setattr(ps, 'camera_pose', lambda spot, *_: np.r_[np.asarray(spot, float), 0, 0, 0])
+    monkeypatch.setattr(ps, 'solve', solve)
+    monkeypatch.setattr(ps, 'path_between', lambda *_: [[0, 0, 999.]])
+    home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
+    return lambda middle: ps.look_target(None, home, (np.zeros(6), np.zeros(6)), middle, CAMERA)[0][:2].tolist()
+
+
+def test_far_book_is_seen_from_the_nearest_reachable_spot(monkeypatch):
+    go = looking(monkeypatch, 440)
+    assert go((400., -400.)) == [400, -400]          # 갈 수 있으면 그대로 가운데를 본다.
+    assert go((472., -470.)) == [432, -470]          # 2026-12-30 17:35에 멈춘 자리
+
+
+def test_book_that_cannot_be_viewed_tells_which_way_to_move_it(monkeypatch):
+    with pytest.raises(ValueError, match='왼쪽으로 8 cm, 위.* 9 cm|왼쪽으로 8 cm, 위.* 8 cm'):
+        looking(monkeypatch, 300)((472., -470.))
+
+
+def test_same_view_is_not_repeated_for_a_cut_book(monkeypatch):
+    looking(monkeypatch, 440)
+    home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
+    here = np.r_[432., -470., ps.LOOK_Z, 0, 0, 0], np.zeros(6)
+    with pytest.raises(ValueError, match='다 담을 수 없음'):
+        ps.look(None, home, None, None, CAMERA, here, (472., -470.), dict(mask=1))
