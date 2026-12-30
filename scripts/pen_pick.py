@@ -116,19 +116,38 @@ def plan(arm, home, poses, names=NAMES, steps=STEPS, prefix='pen_'):
     return points
 
 
-def check_hand(hand, held):
-    """held가 None이면 열려 있는지, (신호, 폭)이면 잡은 뒤로 달라지지 않았는지 본다."""
+class EmptyHand(RuntimeError):
+    """닫았지만 물건이 없다. at은 그때 서 있는 위치 이름이다."""
+
+    def __init__(self, text, at):
+        super().__init__(text)
+        self.at = at
+
+
+def check_hand(hand, held, least=None):
+    """held가 None이면 열려 있는지, (신호, 폭)이면 잡은 뒤로 달라지지 않았는지 본다. least(mm)를 주면 신호 대신 폭만 본다."""
     busy, grip, width = hand.read()
+    if held is not None and least is not None:  # 클립처럼 눌리는 곳을 잡으면 옮기면서 더 조인다. 멈출 때까지 기다렸다 폭을 본다.
+        until = time.monotonic()+2
+        while busy and time.monotonic() < until:
+            time.sleep(.1)
+            busy, grip, width = hand.read()
     if held is None:
         ok = not busy and not grip and width > 90
+    elif least is not None:
+        ok = width >= least
     else:
         ok = not busy and grip >= held[0] and abs(width-held[1]) <= 1.5
     if not ok:
         raise RuntimeError(f'그리퍼 상태가 예상과 다름: 신호 {grip}, 폭 {width} mm')
 
 
-def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True):
-    """steps를 first부터 차례로 실행한다. check_grip이 False면 물건을 잡았는지, 놓쳤는지 보지 않는다."""
+def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=None, seen=None):
+    """steps를 first부터 차례로 실행한다. check_grip이 False면 물건을 잡았는지, 놓쳤는지 보지 않는다.
+
+    least(mm)를 주면 잡음 신호 대신 폭이 그보다 큰지로 잡았는지 판단하고, 닫았을 때 빈손이면 EmptyHand를 낸다.
+    seen을 주면 들어 올린 직후 불러, False를 반환하면 EmptyHand를 낸다. 카메라로 확인할 때 쓴다.
+    """
     _, grip, width = hand.read()
     grabbed = (grip, width) if width <= 90 else None
     for i, (action, a, b, held, text) in enumerate(steps[first:], first):
@@ -144,7 +163,10 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True):
             hand.command(True, close_only=True)
             _, grip, width = hand.read()
             print(f'닫은 결과: 신호 {grip}, 폭 {width} mm')
-            if check_grip and not grip:
+            if least is not None:
+                if width < least:
+                    raise EmptyHand(f'빈손으로 보임: 폭 {width} mm', a)
+            elif check_grip and not grip:
                 # 목표 폭까지 그냥 닫히면 신호가 없어 빈손과 구분되지 않는다.
                 if common.AUTO:
                     raise RuntimeError('잡음 신호가 없음. --auto 없이 실행해 눈으로 확인하세요')
@@ -153,21 +175,24 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True):
         else:
             look = check_grip or not held  # 빈손으로 갈 때 집게가 열려 있는지는 항상 본다.
             if look:
-                check_hand(hand, grabbed if held else None)
+                check_hand(hand, grabbed if held else None, least)
             if action == 'J':
                 arm.joint(points[b][1], points[b][0])
             else:
                 arm.cfg['line_speed_mm_s'] = 50. if action == 'S' else 100.
                 arm.line(points[b][0], False)
                 arm.check_joints(points[b][1])
+            if seen and steps[i-1][0] == 'close' and not seen():
+                raise EmptyHand('카메라로 보니 펜이 그대로 있음', b)
             try:
                 if look:
-                    check_hand(hand, grabbed if held else None)
+                    check_hand(hand, grabbed if held else None, least)
             except RuntimeError as error:
                 if not held or steps[i+1][0] != 'open':
                     raise
                 print(f'놓을 곳에 도착하면서 물건이 움직인 것 같음. 이어서 놓습니다. {error}')
-    print('한 사이클 끝. HOME 도착')
+    if steps[-1][2] == 'home':
+        print('한 사이클 끝. HOME 도착')
 
 
 def locate(arm, points):

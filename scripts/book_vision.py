@@ -26,7 +26,7 @@ import book_pick
 import pen_pick as common
 from board_erase import Tee
 from capture_photos import CAMERA
-from eraser_vision import Eye, camera_in_tcp, keep, matrix
+from eraser_vision import Eye, at_home, camera_in_tcp, env_ready, keep, matrix
 
 ROOT, CONFIG = common.ROOT, common.CONFIG
 sys.path.insert(0, str(ROOT/'src/assistant_grasp'))
@@ -220,8 +220,8 @@ def main():
     parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
-    if os.getenv('ROS_DOMAIN_ID') != '50':
-        parser.error('먼저 source scripts/pen_env.bash')
+    if not env_ready():
+        parser.error('이 터미널에 로봇 설정이 없음. 먼저 이 줄을 실행하세요: cd ~/cobot2_ws && source scripts/pen_env.bash')
     finder = None
     if args.stage in ('hover', 'cycle') and not REF.exists():
         parser.error('기준이 없음. 책을 저장한 자리에 꽂고 shoot, ref를 먼저')
@@ -277,7 +277,7 @@ def main():
                 _, _, width = hand.read()
                 require(width > 90, f'집게가 {width} mm로 닫혀 있음. 잡은 것을 받치고 gripper.py open으로 먼저 여세요')
             if args.stage not in ('resume', 'back'):
-                arm.check_home(home)
+                at_home(arm, home)
             if args.auto:
                 print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
                 time.sleep(3)
