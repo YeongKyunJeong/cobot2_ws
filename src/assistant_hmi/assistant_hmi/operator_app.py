@@ -15,8 +15,10 @@ from PyQt5.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QMainWindo
                              QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from . import operator_token
+from .operator_camera import CameraPage
 from .operator_link import Api, StatusLink
 from .operator_manual import ManualPage
+from .operator_motion import MotionPage
 from .operator_pages import AccountsPage, EventsPage, StatusPage
 from .operator_widgets import MODES, SAFETY, UNKNOWN, label, show, side_by_side
 
@@ -54,8 +56,9 @@ class OperatorWindow(QMainWindow):
         top.layout().setContentsMargins(24, 12, 24, 12)
         top.layout().setSpacing(22)
 
-        self.status, self.events = StatusPage(self.ask_cancel), EventsPage(api)
+        self.status, self.events = StatusPage(self.ask_cancel, self.recover), EventsPage(api)
         self.accounts, self.manual = AccountsPage(api), ManualPage(api)
+        self.camera, self.motion = CameraPage(api), MotionPage(api, self.open_moment)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(self.status)
@@ -64,9 +67,9 @@ class OperatorWindow(QMainWindow):
         menu = QHBoxLayout()
         menu.setContentsMargins(24, 0, 24, 0)
         menu.setSpacing(4)
-        for page in (scroll, self.events, self.accounts, self.manual):
+        for page in (scroll, self.events, self.accounts, self.manual, self.camera, self.motion):
             self.pages.addWidget(page)
-        for number, name in ((0, '운영 현황'), (3, '로봇 조작'), (1, '작업 이력'), (2, '학생 계정')):
+        for number, name in ((0, '운영 현황'), (4, '카메라'), (5, '로봇 동작'), (3, '로봇 조작'), (1, '작업 이력'), (2, '학생 계정')):
             button = QPushButton(name, objectName='menu', checkable=True)
             self.buttons.addButton(button, number)
             menu.addWidget(button)
@@ -99,6 +102,12 @@ class OperatorWindow(QMainWindow):
         self.pages.setCurrentIndex(number)
         if number in (1, 2):
             (self.events if number == 1 else self.accounts).refresh()
+
+    def open_moment(self, run, at):
+        """로봇 동작 화면에서 고른 순간을 카메라 화면에서 보여 준다."""
+        self.buttons.button(4).setChecked(True)
+        self.open_page(4)
+        self.camera.open_at(run, at)
 
     def receive(self, view):
         """백엔드가 보낸 상태를 표시하고, 저장이 끝난 시점에 열려 있는 목록을 갱신한다."""
@@ -162,6 +171,17 @@ class OperatorWindow(QMainWindow):
             '비상정지가 아닙니다. 위험하면 현장의 비상정지 버튼을 누르세요.')
         if answer == QMessageBox.Yes:
             self.api.post(f'tasks/{task_id}/cancel', self._canceled)
+
+    def recover(self):
+        """화면에 보이는 보류 작업의 복구를 한 번 요청한다. 답이 올 때까지 다시 누를 수 없다."""
+        self.status.recovery.go.setEnabled(False)
+        self.api.post(f"tasks/{self.view['task']['task_id']}/recover", self._recovering)
+
+    def _recovering(self, _, error):
+        """복구가 접수되지 않았으면 이유를 알리고 버튼을 현재 조건에 맞게 되돌린다."""
+        if error:
+            QMessageBox.warning(self, '복구를 시작하지 못했습니다', error)
+            self.render()
 
     def _canceled(self, _, error):
         """취소가 접수되지 않았을 때만 이유를 알린다."""

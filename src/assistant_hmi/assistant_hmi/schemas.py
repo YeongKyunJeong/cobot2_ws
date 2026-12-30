@@ -67,7 +67,7 @@ class Release(BaseModel):
 
 
 class Switch(BaseModel):
-    """수동 모드의 켜짐이나 그리퍼의 열림."""
+    """수동 모드나 장비의 켜짐, 그리퍼의 열림."""
 
     on: bool
 

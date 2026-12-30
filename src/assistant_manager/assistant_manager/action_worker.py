@@ -10,6 +10,7 @@ from action_msgs.msg import GoalStatus
 from assistant_interfaces.action import InterpretRequest, SolveProblem, Speak
 from rclpy.action import ActionClient
 
+from .question import failure_sentence
 from .worker import Outcome
 
 STATUS = {GoalStatus.STATUS_SUCCEEDED: 'SUCCEEDED', GoalStatus.STATUS_CANCELED: 'CANCELED'}
@@ -193,24 +194,27 @@ class ActionWorker:
 
 
 class Speaker:
-    """새 질문을 한 번씩 음성으로 읽게 하는 객체. 재생 결과는 작업 상태를 바꾸지 않는다."""
+    """새 질문과 실패 사유를 한 번씩 음성으로 읽게 하는 객체. 재생 결과는 작업 상태를 바꾸지 않는다."""
 
-    def __init__(self, port):
-        """port는 ai/speak의 ActionPort다."""
-        self.port = port
-        self.prompt_id = ''  # 마지막으로 처리한 질문 ID
+    def __init__(self, port, tell_failure=False):
+        """port는 ai/speak의 ActionPort다. tell_failure면 물품 작업의 실패와 보류도 읽는다."""
+        self.port, self.tell_failure = port, tell_failure
+        self.spoken = ''  # 마지막으로 처리한 질문 ID나 실패한 작업 ID
         self.calls = []  # 재생 중이거나 중단을 기다리는 목표. 마지막이 최신이다
 
     def follow(self, state):
-        """상태를 발행할 때마다 호출한다. 질문이 바뀌면 이전 재생을 중단하고 새 질문을 읽게 한다."""
-        if state.prompt_id == self.prompt_id:
+        """상태를 발행할 때마다 호출한다. 읽을 말이 바뀌면 이전 재생을 중단하고 새로 읽게 한다."""
+        failure = failure_sentence(state) if self.tell_failure else ''
+        current = state.prompt_id or failure and state.task_id
+        if current == self.spoken:
             return
-        self.prompt_id = state.prompt_id
+        self.spoken = current
         for call in self.calls:
             call.cancel()
-        if state.prompt_id:
+        if current:
             self.calls.append(ActionCall(self.port, Speak.Goal(
-                task_id=state.task_id, step_id=str(uuid.uuid4()), text=state.question), self.done))
+                task_id=state.task_id, step_id=str(uuid.uuid4()), text=state.question or failure),
+                self.done))
 
     def done(self, outcome):
         """재생이 끝나면 호출한다. 끝까지 재생하지 못한 성공 응답은 로그에 남긴다."""

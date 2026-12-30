@@ -4,13 +4,17 @@
 색은 확인하거나 조치할 것이 있을 때만 쓴다. 정상과 진행 중은 무채색으로 둔다.
 """
 from datetime import datetime
+from html import escape
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QTableWidget,
-                             QTableWidgetItem, QVBoxLayout)
+from PyQt5.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+                             QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout)
+
+from .messages import ITEM_NAMES
 
 UNKNOWN = ('확인 불가', 'warn')
+FAR = 5.0      # 계획한 길에서 이만큼(mm) 벗어나면 알린다. 지난 실기에서는 2mm를 넘지 않았다.
 
 # 상태 코드를 화면 문구와 색으로 바꾸는 표. 표에 없는 값은 코드를 그대로 보여 준다.
 PHASES = {
@@ -42,13 +46,16 @@ AI = {'OFFLINE': ('연결 안 됨', 'bad'), 'LOADING': ('준비 중', 'warn'), '
       'CHECKING': ('결과 확인 중', 'info'), 'ERROR': ('오류', 'bad'), 'UNKNOWN': UNKNOWN}
 CHECKS = {'PASSED': ('통과', 'good'), 'FAILED': ('실패', 'bad'), 'UNKNOWN': ('확인 불가', 'warn'),
           '': ('아직 없음', 'plain')}
-OBJECTS = {'math_book': '수학책', 'mechanical_pencil': '샤프', 'eraser': '지우개',
-           'board_marker': '마카'}
+OBJECTS = {**ITEM_NAMES, 'board_marker': '마카'}
 STAGES = {'WRITING': '판서', 'VIEWING': '촬영 자세로 이동', 'RETREATING': '물러나기',
           'INTERPRET': '요청 확인', 'READ_PAGE': '페이지 읽기', 'SELECT_INTENT': '도움 종류 묻기',
           'SELECT_PROBLEM': '문항 묻기', 'CONFIRM_PROBLEM': '문항 확인', 'SOLVE': '풀이 생성',
-          'WRITE': '판서'}
-INTENTS = {'GRADE': '채점', 'HINT': '힌트', 'SOLVE': '풀이', 'PREPARE': '준비', 'CLEANUP': '정리'}
+          'WRITE': '판서', 'VIEW': '관측 자세로 이동', 'LOCATE': '물건 찾기', 'INVENTORY': '자리 확인',
+          'VERIFY': '놓인 위치 확인', 'TRANSFER': '옮기기', 'SELECT_ITEM': '물건 고르기 묻기',
+          'RECOVER_OPEN': '복구 · 그리퍼 열기', 'RECOVER_HOME': '복구 · 홈 복귀', 'RECOVERED': '복구 완료',
+          'CLOSE_BOOK': '책 닫기 안내', 'WAIT_ROBOT_READY': '안전 확인 대기'}
+INTENTS = {'GRADE': '채점', 'HINT': '힌트', 'SOLVE': '풀이', 'PREPARE': '준비', 'FETCH': '가져오기',
+           'RETURN': '일부 정리', 'CLEANUP': '정리'}
 MODES = {'MOCK': '모의 환경', 'REAL': '실기 환경'}
 STEP_MARKS = {'DONE': ('✓', 'good'), 'ACTIVE': ('●', 'warn'), 'WAITING': ('○', 'plain'),
               'STOPPED': ('■', 'bad'), 'SKIPPED': ('–', 'plain'), 'UNRESOLVED': ('!', 'warn')}
@@ -95,6 +102,23 @@ def side_by_side(*items):
     return layout
 
 
+def choices(*names):
+    """하나만 고를 수 있는 버튼 묶음과 그 배치를 만든다."""
+    group, layout = QButtonGroup(), QHBoxLayout()
+    layout.setSpacing(0)
+    for number, name in enumerate(names):
+        button = QPushButton(name, objectName='choice', checkable=True)
+        group.addButton(button, number)
+        layout.addWidget(button)
+    group.button(0).setChecked(True)
+    return group, layout
+
+
+def gap_text(gap, title=''):
+    """계획한 길과의 차이를 (문구, 색)으로 반환한다. FAR를 넘으면 노란색이다."""
+    return ('' if title else '-', '') if gap is None else (f'{title}{gap:.1f} mm', 'warn' if gap > FAR else '')
+
+
 def clear(layout):
     """다시 그리기 전에 배치 안의 요소를 모두 없앤다."""
     while layout.count():
@@ -139,6 +163,50 @@ def fill(target, rows):
                 item.setForeground(QColor(colors[tone]))
             target.setItem(y, x, item)
     target.resizeRowsToContents()
+
+
+class ChatView(QTextBrowser):
+    """학생의 말은 오른쪽, Doorain의 말은 왼쪽에 두고, 사이에 시각·단계·코드를 작게 적는다."""
+
+    def __init__(self):
+        """읽기 전용으로 시작한다."""
+        super().__init__(objectName='chat')
+        self.lines, self.following = None, True
+        self.setMinimumHeight(260)
+        self.verticalScrollBar().rangeChanged.connect(self._to_end)
+
+    def _to_end(self, _, end):
+        """글자 배치가 끝나 길이가 바뀌면 맨 아래로 내린다. 위쪽을 읽는 중이면 그대로 둔다."""
+        if self.following:
+            self.verticalScrollBar().setValue(end)
+
+    def update_lines(self, lines):
+        """대화가 바뀌었을 때만 다시 그린다. 맨 아래를 보고 있었으면 새 줄을 따라 내려간다."""
+        if lines == self.lines:
+            return
+        bar = self.verticalScrollBar()
+        place, self.following = bar.value(), bar.value() >= bar.maximum() - 4
+        self.lines = lines
+        self.setHtml(''.join(map(self._row, lines)) or '<p style="color:#4a5a78">아직 나눈 말이 없습니다</p>')
+        bar.setValue(bar.maximum() if self.following else place)
+
+    @staticmethod
+    def _row(line):
+        """줄 하나를 HTML로 바꾼다."""
+        at = local_time(line['at'])
+        if line['who'] == 'STEP':
+            _, (phase, tone), note = event_row(line)
+            code = '' if line['code'] in ('OK', '') else f" · <b>{escape(line['code'])}</b>"
+            color = {'bad': '#b3261e', 'warn': '#8a5200'}.get(tone, '#4a5a78')
+            return (f'<p style="margin:3px 0; color:{color}; font-size:13px">{at}&nbsp;&nbsp;{escape(phase)}'
+                    f"{'' if note == '-' else ' · ' + escape(note)}{code}</p>")
+        mine = line['who'] == 'STUDENT'
+        name, back, empty = ('학생', '#dbe6fa', '<td width="22%"></td>') if mine else (
+            'Doorain', '#eef1f6', '<td width="22%"></td>')
+        said = (f'<td bgcolor="{back}" style="padding:9px 13px"><span style="color:#4a5a78; font-size:12px">'
+                f"{name} · {at}</span><br>{escape(line['text'])}</td>")
+        return ('<table width="100%" cellspacing="0" style="margin:7px 0"><tr>'
+                + (empty + said if mine else said + empty) + '</tr></table>')
 
 
 def event_row(event):

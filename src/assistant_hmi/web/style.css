@@ -88,6 +88,13 @@ nav button[aria-current], nav button[aria-current]:hover:enabled { color: #fff; 
 .desk.busy::before { background: #7da7f5; border-color: #7da7f5; } .desk.off::before { background: #ff8a7a; border-color: #ff8a7a; }
 header .chip { background: none; border-color: #52668f; } header .chip:hover:enabled, header .link:hover:enabled { color: #fff; border-color: #fff; } header .link { color: #b7c4dd; }
 .chip { border-radius: 99px; max-width: 9em; overflow: hidden; text-overflow: ellipsis; } .who > * { white-space: nowrap; } .who { display: flex; flex: none; align-items: center; gap: 12px; } .who .link { min-height: 44px; font-size: .95rem; }
+.devices { max-width: 1220px; margin: 0 auto; padding: 14px 20px 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; } #device-note { flex: 1; text-align: right; min-width: 0; }
+.voice-ready { font-size: .95rem; font-weight: 700; color: var(--muted); } .voice-ready::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; border: 1.5px solid currentColor; }
+.voice-ready[data-state=ON] { color: var(--ink); } .voice-ready[data-state=ON]::before { background: #2f9e6b; border-color: #2f9e6b; }
+.devices button { min-height: 44px; padding: 6px 16px; border-radius: 99px; white-space: nowrap; font-size: .95rem; } .devices b { margin-left: 6px; }
+.devices button::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; border: 1.5px solid currentColor; vertical-align: 1px; }
+#robot-on p { margin-top: 10px; } #robot-on form { margin-top: 20px; }
+.devices button[data-state="ON"] { border-color: var(--fill); background: var(--fill); color: #fff; } .devices button[data-state="ON"]::before { background: #6fd3a0; border-color: #6fd3a0; } .devices button[data-state="STARTING"]::before { background: var(--gold-light); border-color: var(--gold-light); }
 main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
 
 /* 공부 */
@@ -119,7 +126,20 @@ main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
 .stop { border: 1.5px solid var(--pencil); color: var(--pencil); font-size: 1.3rem; padding: 14px 44px; } .stop:hover:enabled { background: var(--pencil); border-color: var(--pencil); color: var(--on-pencil); }
 aside { display: grid; gap: 14px; align-content: start; }
 .grade-button { font-size: 1.45rem; padding: 26px; border-radius: 10px; }
-#guide h2 { margin: 16px 0 10px; } #stage #guide { margin-top: 26px; font-size: 1.3rem; } #stage .phrases div { padding: 20px 0; }
+#guide summary { margin: 16px 0 10px; font-family: var(--serif); font-weight: 700; font-size: 1.15rem; cursor: pointer; } #stage #guide summary { list-style: none; pointer-events: none; } #stage #guide summary::-webkit-details-marker { display: none; }
+/* 음성으로 말하는 동안 화면 아래에 뜨는 뇌. 바탕은 가장자리로 갈수록 사라져 경계가 보이지 않는다. */
+.voice-orb { position: fixed; left: 50%; bottom: 0; z-index: 5; width: 560px; max-width: 100vw; padding: 34px 0 26px; display: grid; justify-items: center; pointer-events: none; opacity: 0; visibility: hidden; transform: translate(-50%, 26px) scale(.94); transition: opacity .35s, transform .45s cubic-bezier(.2, .8, .2, 1), visibility 0s .45s; background: radial-gradient(closest-side, var(--page) 38%, color-mix(in srgb, var(--page) 78%, transparent) 62%, transparent); }
+.voice-orb.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+.voice-orb canvas { width: min(340px, 72vw); height: min(340px, 72vw); } .voice-orb p { margin: -14px 0 0; font-size: 1.35rem; font-weight: 700; } .voice-orb[data-state=ERROR] p { color: var(--pencil); }
+/* 대화. 내 말은 오른쪽, Doorain의 답은 왼쪽에 둔다. */
+#chat { min-width: 0; align-self: start; } #chat h2 { margin-bottom: 10px; font-size: 1.15rem; }
+#chat-lines { list-style: none; margin: 0; padding: 14px 4px 4px 0; border-top: 1px solid var(--line); display: grid; gap: 14px; max-height: 58vh; overflow-y: auto; }
+#chat-lines li { display: grid; gap: 4px; justify-items: start; } #chat-lines p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+#chat-lines .me { justify-items: end; } #chat-lines .me p { background: var(--blue-soft); border-radius: 16px 16px 4px 16px; padding: 9px 15px; }
+.who-said { font-size: .82rem; color: var(--muted); } #chat-lines .me .who-said { position: absolute; clip-path: inset(50%); }
+#chat-lines .doorain .who-said { color: var(--gold-dark); font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) { #chat-lines .new { animation: said .28s ease-out; } } @keyframes said { from { opacity: 0; transform: translateY(8px); } }
+ #stage #guide { margin-top: 26px; font-size: 1.3rem; } #stage .phrases div { padding: 20px 0; }
 .phrases { border-top: 1px solid var(--line); } .phrases div { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .phrases dt { font-weight: 700; } .phrases dd { color: var(--muted); }
 
@@ -174,6 +194,9 @@ aside { display: grid; gap: 14px; align-content: start; }
 footer { max-width: 1220px; margin: 0 auto; padding: 0 20px 28px; color: var(--muted); font-size: .92rem; } .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
 dialog { border: 0; border-radius: 12px; padding: 30px; width: min(92vw, 440px); color: inherit; background: var(--paper); box-shadow: 0 30px 80px -20px #0b173899; } dialog::backdrop { background: #0b173899; } dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } dialog h2 { font-size: 1.45rem; } dialog h3 { margin-top: 18px; } dialog .wide { width: 100%; margin-top: 12px; }
 #criteria { width: min(94vw, 860px); max-height: 90vh; } #criteria table { width: 100%; margin-top: 16px; border-collapse: collapse; } #criteria th, #criteria td { padding: 14px 12px 14px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; } #criteria thead th { border: 0; padding: 4px 0; color: var(--muted); font-size: .92rem; font-weight: 400; } #criteria td:last-child { width: 36%; }
+.grade { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .skill .grade { justify-content: center; gap: 0 7px; }
+.score { font-family: var(--serif); font-size: 1.7rem !important; line-height: 1.25; font-weight: 700; } .score small { font-size: .55em !important; margin-left: 1px; color: inherit !important; } .skill .score { font-size: 1.3rem !important; margin: 0; } .skill-head .score { font-size: 2.7rem !important; }
+.grade .level { font-size: .84rem; font-weight: 700; } .measuring { color: var(--muted); font-weight: 700; } .skill .measuring { font-size: .9rem; font-weight: 400; }
 .level { white-space: nowrap; color: var(--gold-dark); } .level.WEAK, .level.PRACTICE, .level.SUSPECT { color: var(--pencil); } .cheer { color: var(--gold-dark); }
 #big { width: min(92vw, 900px); text-align: center; } #big .math { font-size: clamp(2.6rem, 10vw, 5.5rem); margin: 20px 0 34px; }
 #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--fill); color: #fff; padding: 12px 22px; border-radius: var(--radius); width: max-content; max-width: 90vw; z-index: 5; }
@@ -182,7 +205,8 @@ dialog { border: 0; border-radius: 12px; padding: 30px; width: min(92vw, 440px);
   .gate { grid-template-columns: 1.15fr 1fr; align-content: stretch; } .gate-form { padding: 40px 24px; } .small-cover { display: none; }
   .gate-side { display: grid; position: sticky; top: 0; height: 100vh; } .cover { position: relative; width: min(92%, 66.8vh); aspect-ratio: 640 / 900; margin: auto; background: var(--still) center / 100% 100%; } .turning .cover { background-image: var(--arm); }
   .running .flow, .running .stop, .running .items, .running #steps li, .running .answer { font-size: 1.75rem; } .running #stop-note, .running #request { font-size: 1.25rem; }
-  #study:has(#ask:not([hidden])) { grid-template-columns: 1fr 320px; }
+  #study:has(#ask:not([hidden]), #chat:not([hidden])) { grid-template-columns: 1fr 320px; grid-template-rows: auto 1fr; }
+  #stage { grid-row: 1 / 3; } #ask, #chat { grid-column: 2; } #chat { grid-row: 2; } #ask[hidden] ~ #chat { grid-row: 1 / 3; } #ask[hidden] ~ #chat #chat-lines { max-height: 72vh; font-size: 1.15rem; }
 }
 /* 노트북 화면의 절반(약 960px)에서는 식과 관계도가 좁아지지 않게 위아래로 놓는다. */
 @media (min-width: 1100px) {
@@ -195,6 +219,7 @@ dialog { border: 0; border-radius: 12px; padding: 30px; width: min(92vw, 440px);
 }
 @media (max-width: 720px) {
   header { gap: 0 8px; padding: 8px 16px 0; } .brand { gap: 7px; font-size: 1.02rem; } .brand img:first-child { width: 28px; height: 28px; } .brand .wordmark { width: 88px; height: 22px; } .who { gap: 6px; } .chip { padding: 10px 12px; max-width: 6em; } header .chip, header .link { font-size: .9rem; } nav { order: 3; width: 100%; } nav button { flex: 1; } .desk { order: 4; width: 100%; margin: 0; padding: 8px 0; font-size: .85rem; } .who { margin-left: auto; }
+  .devices { flex-wrap: wrap; padding: 12px 16px 0; } .voice-ready { width: 100%; } #device-note { flex: none; width: 100%; order: 1; text-align: left; } #device-note:empty { display: none; } .devices button { flex: 1; }
   main { padding-top: 28px; } .sheet { padding: 6px 16px; } .sheet li { grid-template-columns: 56px 1fr; } .sheet .verdict { grid-column: 2; }
   .record summary { grid-template-columns: 1fr auto; } .record .math { order: 1; } .record .verdict { order: 2; }
   #ask { order: -1; } #study:has(#sheet > li, #solution:not([hidden])) #ask { order: 0; } #choices button { flex: 1; padding: 16px 12px; white-space: nowrap; } .pick .disc { width: 64px; height: 64px; font-size: 1.2rem; } .pick .disc .long { font-size: .9rem; } .tier { gap: 28px 6px; } .skill { width: calc((100% - 12px) / 3); max-width: 130px; padding: 12px 2px; font-size: .95rem; } .skill .disc { width: 64px; height: 64px; font-size: 1.2rem; } .skill .disc .long { font-size: .9rem; } #lines text { font-size: .8rem; } .panel { padding: 22px; }

@@ -3,19 +3,23 @@
 시험용 도메인을 쓰며, 로봇과 카메라는 쓰지 않는다. 팀 패키지를 빌드하지
 않았거나 install/setup.bash를 적용하지 않았으면 건너뛴다.
 """
+import math
 import os
 import signal
 import subprocess
 import time
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from assistant_hmi.messages import item_names
 from assistant_hmi.mock_manager import STATE_FIELDS
+from assistant_hmi.recovery import conditions
 from assistant_hmi.ros_manager import RosTaskManager, to_dict
-from assistant_hmi.ros_node import read_config, ros_environment
+from assistant_hmi.ros_node import latest_only, open_node, read_config, ros_environment
 from assistant_hmi.server import create_app, load_yaml
 from helpers import KEY, OPERATOR, SOCKET, ask, login, reply, wait
 
@@ -121,6 +125,114 @@ def test_solve_with_team_manager(env, course):
         # 1초마다 다시 오는 같은 상태는 이력을 늘리지 않는다.
         assert len(store.get_task(first['task_id'])['events']) == count
         assert client.post('/api/mock/scenario', json={'name': 'ASK'}).status_code == 409
+
+
+def see_cloud(client, node, driver, ask_camera):
+    """깊이를 보내면 점들로 받을 수 있는지, 장비 버튼이 남이 켠 연결을 끄지 않는지 확인한다."""
+    import numpy as np
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import CameraInfo, Image, JointState
+    names = [f'joint_{number}' for number in range(1, 7)]
+    depth = node.create_publisher(Image, '/camera/aligned_depth_to_color/image_raw', qos_profile_sensor_data)
+    lens = node.create_publisher(CameraInfo, '/camera/color/camera_info', qos_profile_sensor_data)
+    image = Image(height=72, width=128, encoding='16UC1', step=256, data=np.full((72, 128), 400, '<u2').tobytes())
+
+    def seen():
+        """깊이, 렌즈, 관절을 한 번 보내고 점들이 오는지 반환한다."""
+        lens.publish(CameraInfo(k=[91.0, 0.0, 64.0, 0.0, 91.0, 36.0, 0.0, 0.0, 1.0]))
+        driver.publish(JointState(name=names, position=[0.0, 0.0, math.pi / 2, 0.0, math.pi / 2, 0.0]))
+        # 그리퍼까지 묶은 값은 0일 수 있어 로봇 자세로 쓰지 않는다.
+        driver.publish(JointState(name=[*names, 'rg2_finger_joint'], position=[0.0] * 7))
+        depth.publish(image)
+        view = ask_camera('/api/operator/motion/view?data=gap&cloud=true').json()
+        return view.get('cloud') and view['joints'] and round(view['joints'][2]) == 90
+    until(seen)
+    points = ask_camera('/api/operator/motion/cloud')
+    assert points.status_code == 200 and len(points.content) > 90 and len(points.content) % 9 == 0
+    until(lambda: client.get('/api/current').json()['devices']['items']['camera']['state'] == 'ON')
+    assert '켠 곳에서' in client.post('/api/devices/camera', json={'on': False}).json()['detail']
+    assert client.get('/api/current').json()['devices']['items']['robot']['state'] == 'OFF'
+
+
+def test_items_with_team_manager(env, course):
+    """책, 펜과 지우개, 정리를 이어서 요청하면 요청한 물건만 보이고 한 세션으로 중복 없이 저장된다."""
+    _, store, prefix = env
+    with team_manager('mock:=true', 'book_test:=true'), backend(store, course, '--book-test') as client:
+        login(client, prefix + 'a')
+        connect_team(client)
+        until(lambda: client.app.state.service.manager.equipment['robot']['driver_connected'])
+        manager = client.app.state.service.manager        # 팀의 작업 관리자에는 아직 복구 서비스가 없다.
+        assert [row['value'] for row in conditions(manager) if not row['ok']] == ['복구 서비스 미연결']
+        with client.websocket_connect(SOCKET + '/operator', headers=OPERATOR) as socket:     # 받은 시각이 든 장비 상태도 보낼 수 있다.
+            assert socket.receive_json()['equipment']['robot']['driver_connected']
+        # AI 담당의 음성 노드가 보내는 상태는 지금 접속한 학생의 화면에 바로 보인다.
+        voice = open_node('test_voice', read_config(()))
+        sender = voice.create_publisher(messages.InputState, '/assistant/input/state', latest_only())
+        sender.publish(messages.InputState(state='LISTENING', code='OK'))
+        until(lambda: client.get('/api/current').json()['voice'] == {'state': 'LISTENING', 'code': 'OK'})
+        from action_msgs.msg import GoalStatus, GoalStatusArray
+        speaker = voice.create_publisher(GoalStatusArray, '/assistant/ai/speak/_action/status', latest_only())
+        for status, state in ((2, 'SPEAKING'), (4, 'LISTENING')):            # 말하는 동안에는 마이크가 꺼진다.
+            speaker.publish(GoalStatusArray(status_list=[GoalStatus(status=status)]))
+            sender.publish(messages.InputState(state='LISTENING', code='OK'))
+            until(lambda: (client.get('/api/current').json()['voice'] or {}).get('state') == state)
+        until(lambda: client.get('/api/current').json()['voice'] is None)    # 끊기면 듣는 척하지 않는다.
+        # ROS는 통신 설정을 처음 부를 때 정하므로 open_node 다음에 불러온다.
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import CompressedImage
+        url, ask_camera = '/api/operator/camera', partial(client.get, headers=OPERATOR)
+        assert ask_camera(url).status_code == 503 and client.get(url).status_code == 401
+        lens = voice.create_publisher(
+            CompressedImage, '/camera/color/image_raw/compressed', qos_profile_sensor_data)
+
+        def filmed():
+            """영상을 한 장 보내고 관리자 앱이 받을 수 있는지 반환한다."""
+            lens.publish(CompressedImage(format='jpeg', data=b'picture'))
+            return ask_camera(url).status_code == 200
+        until(filmed)
+        assert ask_camera(url).content == b'picture'
+        until(lambda: 'camera' not in manager.sensors.links)       # 화면을 닫으면 구독을 끝낸다.
+        assert lens.get_subscription_count() == 0
+        from sensor_msgs.msg import JointState
+        look = partial(ask_camera, '/api/operator/motion/view?data=angle')
+        assert look().json()['source'] == 'NONE'             # 드라이버가 없으면 로봇 자세를 지어내지 않는다.
+        driver = voice.create_publisher(JointState, '/dsr01/joint_states', qos_profile_sensor_data)
+
+        def posed():
+            """섞인 순서로 관절 각도를 보내고 관리자 앱이 받을 수 있는지 반환한다."""
+            driver.publish(JointState(name=[f'joint_{number}' for number in (2, 1, 3, 4, 5, 6)],
+                                      position=[0.0, math.pi / 2, 0.0, 0.0, 0.0, 0.0]))
+            return look().json()['source'] == 'ROS'
+        until(posed)
+        assert look().json()['joints'] == [90, 0, 0, 0, 0, 0] and look().json()['width'] is None
+        until(lambda: not manager.sensors.links)
+        see_cloud(client, voice, driver, ask_camera)
+        voice.destroy_node()
+        voice.context.try_shutdown()
+        rows = []
+        for text, intent, items in (
+                ('수학책 주세요', 'FETCH', ['math_book']), ('펜과 지우개 주세요', 'FETCH', ['pen', 'eraser']),
+                ('정리해 주세요', 'CLEANUP', ['math_book', 'pen', 'eraser'])):
+            task = ask(client, text).json()['task_id']
+            names, end = set(), time.monotonic() + 40
+            while (view := client.get('/api/current').json())['task_id'] != task or not view['finished']:
+                assert time.monotonic() < end, view
+                if view['task_id'] == task:
+                    names |= {item['name'] for item in view['items']}
+                time.sleep(0.02)
+            view = wait(client, 'SUCCEEDED', storage='SAVED')
+            assert names <= set(item_names(items))       # 요청하지 않은 물건은 한 번도 보이지 않는다.
+            assert view['items'] == [{'name': name, 'status': 'DONE'} for name in item_names(items)]
+            rows.append(store.get_task(task))
+            assert (rows[-1]['intent'], rows[-1]['completed_ids'], rows[-1]['mode']) == (
+                intent, items, 'MOCK')
+        assert len({row['session_id'] for row in rows}) == 1
+        counts = [len(row['events']) for row in rows]
+        time.sleep(1.5)                                   # 같은 상태가 다시 와도 이력은 늘지 않는다.
+        assert [len(store.get_task(row['task_id'])['events']) for row in rows] == counts
+        ask(client, '정리해 주세요')
+        until(lambda: client.get('/api/current').json()['task_id'] != rows[-1]['task_id'])
+        assert '정리할 것이 없어요' in wait(client, 'FAILED')['message']
 
 
 def test_restarts_keep_the_owner(env, course):

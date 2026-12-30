@@ -58,6 +58,11 @@ def find_owner(tx, task_id):
     return dict(row)
 
 
+def page_of(grade, state):
+    """문항의 쪽수를 반환한다. 문항에 쪽수가 없으면 작업의 쪽수를 쓴다."""
+    return grade.get('page') or state['page']
+
+
 def save_grades(store, state, concept_prefix, retry_days):
     """채점 작업의 문항별 결과를 새 시도로 저장하고 개수를 반환한다. 다시 저장해도 늘지 않는다.
 
@@ -67,14 +72,13 @@ def save_grades(store, state, concept_prefix, retry_days):
     def work(tx):
         """문항마다 같은 문제를 찾고 시도와 개념을 연결한다."""
         owner = find_owner(tx, state['task_id'])
-        numbers = [grade['problem_number'] for grade in state['grades']]
+        places = [(page_of(grade, state), grade['problem_number']) for grade in state['grades']]
         for index, grade in enumerate(state['grades']):
             attempt_id = f"{state['task_id']}#{index}"
             if tx.run('MATCH (a:Attempt {attempt_id: $id}) RETURN 1', id=attempt_id).peek():
                 continue
-            problem_id = find_problem(tx, owner, state['page'], grade['problem_number'],
-                                      grade['problem_text'],
-                                      numbers.count(grade['problem_number']) == 1)
+            problem_id = find_problem(tx, owner, *places[index], grade['problem_text'],
+                                      places.count(places[index]) == 1)
             causes = [concept_prefix + key for key in grade['cause_concept_ids']]
             tx.run(f'''
                 MATCH (u:Student {{student_id: $student}}), (p:Problem {{problem_id: $problem}}),
@@ -100,7 +104,7 @@ def save_grades(store, state, concept_prefix, retry_days):
                        'observation_id': state['observation_id'],
                        'candidate_id': grade['candidate_id']}).consume()
             _link_concepts(tx, problem_id, [concept_prefix + key for key in grade['concept_ids']])
-        return len(numbers)
+        return len(places)
     return store._write(work)
 
 

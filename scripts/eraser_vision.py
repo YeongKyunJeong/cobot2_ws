@@ -525,6 +525,7 @@ class RiseWatch:
         self.arm, self.eye, self.finder, self.judge = arm, eye, finder, judge
         self.fallback, self.label, self.folder = fallback, label, folder
         self.worker = ThreadPoolExecutor(1)
+        self.sure = False                      # 사진으로 확인했는지. 로봇 서버에 알린다.
 
     def start(self):
         from sensor_msgs.msg import CameraInfo, Image, JointState
@@ -579,7 +580,7 @@ class RiseWatch:
         if not answers:
             print(f'⚠ 카메라로 {self.label}을(를) 잡았는지 확인하지 못함. 이어서 갑니다: {why}', flush=True)
             return False
-        left = sum(answers)*2 > len(answers)
+        self.sure, left = True, sum(answers)*2 > len(answers)
         print(f'카메라 확인(올라가면서 {len(answers)}장, 남아 있음 {sum(answers)}장): '
               +('제자리에 남아 있음 -> 못 잡았음' if left else '집던 자리에 없음 -> 잡았음'), flush=True)
         return left

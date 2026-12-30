@@ -435,7 +435,7 @@ def test_photo_while_rising_is_judged_before_going_down(monkeypatch, ready, left
     hand = SimpleNamespace(shut=False, verify_idle=lambda: None)
     hand.command = lambda shut, close_only=False: setattr(hand, 'shut', shut)
     hand.read = lambda: (0, 1, 6.) if hand.shut else (0, 0, 96.)
-    watch = SimpleNamespace(start=lambda: log.append('start'), stop=lambda: log.append('stop') or ready,
+    watch = SimpleNamespace(sure=True, start=lambda: log.append('start'), stop=lambda: log.append('stop') or ready,
                             left=lambda: log.append('left') or left, fallback=lambda: log.append('fallback') or not left)
 
     def go():

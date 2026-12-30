@@ -9,7 +9,9 @@ import time
 from datetime import datetime, timezone
 
 from .records import FINAL_PHASES
+from .recovery import HOMING, OPENING, conditions
 from .ros_node import latest_only, open_node
+from .sensors import Sensors
 
 HISTORY = 20    # 잠깐 바빠도 짧게 지나간 상태를 놓치지 않게 받아 두는 수
 # 상태를 받지 못할 때 관리자 화면에 보일 값. 정상처럼 보이지 않게 모두 모름으로 둔다.
@@ -50,7 +52,7 @@ class RosTaskManager:
         self.lost, self.wait = settings['lost_seconds'], settings['reply_seconds']
         self.node = open_node('assistant_hmi_manager', config)
         try:
-            from assistant_interfaces.msg import AiState, RobotState, TaskState
+            from assistant_interfaces.msg import AiState, InputState, RobotState, TaskState
             from assistant_interfaces.srv import AnswerPrompt, CancelTask, SubmitTask
         except ImportError as error:
             raise SystemExit('팀 인터페이스를 찾을 수 없습니다. 저장소 루트에서 colcon build '
@@ -58,16 +60,29 @@ class RosTaskManager:
         self.services = {name: self.node.create_client(kind, settings[name + '_service'])
                          for name, kind in (('submit', SubmitTask), ('answer', AnswerPrompt),
                                             ('cancel', CancelTask))}
+        try:
+            from assistant_interfaces.srv import RecoverTask
+            self.services['recover'] = self.node.create_client(RecoverTask, settings['recover_service'])
+        except ImportError:
+            pass    # 작업 관리자 담당이 만들 예정이다. 화면에는 복구 서비스 미연결로 표시한다.
         for kind, topic, receive in (
                 (TaskState, 'state_topic', self._on_task),
                 (RobotState, 'robot_topic', lambda state: self._on_equipment('robot', state)),
-                (AiState, 'ai_topic', lambda state: self._on_equipment('ai', state))):
+                (AiState, 'ai_topic', lambda state: self._on_equipment('ai', state)),
+                (InputState, 'input_topic', self._on_voice)):
             self.node.create_subscription(
                 kind, settings[topic], lambda message, receive=receive: self._pass(receive, message),
                 latest_only(HISTORY))
+        from action_msgs.msg import GoalStatusArray
+        self.node.create_subscription(GoalStatusArray, settings['speak_topic'],
+                                      lambda message: self._pass(self._on_speak, message, convert=False), latest_only())
+        self.speaking = False       # 음성 노드가 말하는 중인지. 이때는 마이크가 꺼져 있다.
         self.state = None           # 마지막으로 받은 작업 상태
-        self.heard = {}             # 'task', 'robot', 'ai'를 마지막으로 받은 시각
-        self.latest = {}            # 'robot', 'ai'의 마지막 상태
+        self.heard = {}             # 'task', 'robot', 'ai', 'voice'를 마지막으로 받은 시각
+        self.latest = {}            # 'robot', 'ai', 'voice'의 마지막 상태
+        self.robot_at = None        # 로봇 상태를 마지막으로 받은 시각
+        self.recovering = False     # 접수된 복구의 결과를 기다리는 중인지
+        self.sensors = Sensors(self.node, settings)    # 카메라와 로봇이 보내는 값
         self.requests = {}          # 접수된 요청. {요청 번호: (내용, 응답)}
         self.service = self.loop = self.thread = self.watcher = self.executor = None
         self.resuming = None        # 실행 중에 사라지지 않게 잡아 둔 이어받기 작업
@@ -122,10 +137,23 @@ class RosTaskManager:
         return self.connected and self.active and self.state['phase'] not in ('CANCELING', 'BLOCKED')
 
     @property
+    def recovery_ready(self):
+        """작업 관리자의 복구 서비스가 켜져 있는지 반환한다."""
+        return 'recover' in self.services and self.services['recover'].service_is_ready()
+
+    @property
     def equipment(self):
         """로봇과 AI의 상태를 반환한다. 최근에 받지 못했으면 모름으로 표시한다."""
         return {'robot': self.latest['robot'] if self._fresh('robot') else NO_ROBOT,
                 'ai': self.latest['ai'] if self._fresh('ai') else NO_AI}
+
+    @property
+    def voice(self):
+        """음성 입력의 {state, code}를 반환한다. 최근에 받지 못했으면 None이다. 말하는 중이면 SPEAKING이다."""
+        if not self._fresh('voice'):
+            return None
+        now = self.latest['voice']
+        return {'state': 'SPEAKING', 'code': 'OK'} if self.speaking and now['state'] in ('IDLE', 'LISTENING') else now
 
     # 요청 ------------------------------------------------------------------
 
@@ -150,6 +178,24 @@ class RosTaskManager:
         reply = await self._call('cancel', task_id=task_id)
         # 취소에서 BUSY는 다른 작업이 있다는 뜻이 아니라 현장 확인이 필요하다는 뜻이다.
         return {**reply, 'code': 'NEEDS_CHECK'} if reply['code'] == 'BUSY' else reply
+
+    async def recover(self, task_id):
+        """보류한 작업의 복구를 한 번 요청한다. 끝났는지는 이후 상태로 확인한다."""
+        if not is_open(self.state) or task_id != self.state['task_id'] \
+                or self.state['phase'] != 'BLOCKED':
+            return {'accepted': False, 'code': 'NOT_BLOCKED'}
+        if self.recovering:
+            return {'accepted': False, 'code': 'RECOVERING'}
+        if failed := [row for row in conditions(self) if not row['ok']]:
+            return {'accepted': False, 'code': 'NOT_READY',
+                    'detail': f"{failed[0]['name']}: {failed[0]['value']}"}
+        self.recovering = True
+        self.service.notify_operators()
+        reply = await self._call('recover', task_id=task_id)
+        if not reply['accepted']:
+            self.recovering = False
+            self.service.notify_operators()
+        return reply
 
     async def _call(self, name, **fields):
         """서비스를 한 번 부르고 응답을 dict로 반환한다. 답이 늦어도 다시 보내지 않는다."""
@@ -184,8 +230,26 @@ class RosTaskManager:
         """로봇이나 AI의 상태를 기억하고 바뀌었을 때만 관리자 화면을 갱신한다."""
         changed = not self._fresh(name) or not is_same(self.latest.get(name), state)
         self.heard[name], self.latest[name] = time.monotonic(), state
+        if name == 'robot':
+            self.robot_at = datetime.now(timezone.utc)
         if changed:
             self.service.notify_operators()
+
+    def _on_voice(self, state):
+        """음성 입력의 상태를 기억하고 바뀌었을 때만 화면을 갱신한다. 같은 상태는 1초마다 다시 온다."""
+        before = self.voice
+        if before is None and 'voice' in self.heard:
+            self.speaking = False    # 음성 노드가 꺼졌다 켜졌으면 말하던 것도 끝난 것이다.
+        self.heard['voice'], self.latest['voice'] = time.monotonic(), {key: state[key] for key in ('state', 'code')}
+        if self.voice != before:
+            self.service.notify()
+
+    def _on_speak(self, message):
+        """말하기 요청들의 진행 상태를 받는다. 접수됐거나 실행 중인 것이 있으면 말하는 중이다."""
+        speaking = any(goal.status in (1, 2, 3) for goal in message.status_list)    # 접수, 실행, 취소하는 중
+        if speaking != self.speaking:
+            self.speaking = speaking
+            self.service.notify()
 
     def _on_task(self, state):
         """작업 상태를 학습 서비스에 전달한다. 같은 상태가 반복되면 연결 확인에만 쓴다."""
@@ -196,6 +260,8 @@ class RosTaskManager:
                 self.service.notify()
             return
         before, self.state = self.state, state
+        if state['phase'] != 'BLOCKED' or state['stage'] not in (OPENING, HOMING):
+            self.recovering = False    # 작업이 끝났거나 복구가 중단됐다.
         if is_open(before) and state['task_id'] != before['task_id']:
             # 작업 관리자는 작업을 저장하지 않으므로 다시 켜지면 하던 작업의 결과를 알 수 없다.
             self.service.on_state({
@@ -214,8 +280,9 @@ class RosTaskManager:
         """상태가 끊기거나 다시 오면 화면을 갱신한다."""
         shown = None
         while True:
-            now = [self._fresh(name) for name in ('task', 'robot', 'ai')]
+            now = [self._fresh(name) for name in ('task', 'robot', 'ai', 'voice')]
             if now != shown:
                 shown = now
                 self.service.notify()
+            self.sensors.rest()
             await asyncio.sleep(self.lost / 6)

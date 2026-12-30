@@ -19,6 +19,11 @@ def test_every_problem_uses_known_concepts():
     assert used <= set(units) and {units[key] for key in used} == set(units.values())
 
 
+def test_demo_pages_do_not_meet_the_mock_page():
+    """모의 작업 관리자가 읽는 쪽과 겹치면 다른 문제가 하나로 합쳐지므로 쪽수가 달라야 한다."""
+    assert load_yaml('mock.yaml')['page'] not in {str(page['page']) for page in load_yaml('demo.yaml')['pages']}
+
+
 def test_adding_twice_and_removing_keeps_real_records(store, pre):
     """두 번 넣어도 늘지 않고, 지우면 데모만 사라진다."""
     begin(store, pre, 't1')

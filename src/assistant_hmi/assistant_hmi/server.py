@@ -12,7 +12,7 @@ import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -26,6 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import accounts, operator_token
 from .analysis import analyze
 from .concept_graph import load_course
+from .devices import DeviceError, Devices
 from .gazebo import Gazebo
 from .grading import AnswerError, is_correct
 from .manual import ManualControl, ManualError, NoManualControl
@@ -38,8 +39,9 @@ from .replies import REASONS, checked, stream
 from .ros_manager import RosTaskManager
 from .ros_node import read_config
 from .schemas import (Answer, Attempt, IdCheck, Login, NameChange, PasswordChange, Scenario,
-                      Signup, TaskRequest, Voice)
-from .service import LearningService, student_message
+                      Signup, Switch, TaskRequest, Voice)
+from .messages import student_message
+from .service import LearningService
 from .sim_robot import SimRobot
 from .student_topic import StudentTopic
 
@@ -64,6 +66,22 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     tokens = {}   # 로그인 쿠키마다 {student_id, name, login_id}. 백엔드를 끄면 모두 로그아웃된다.
     limits = load_yaml('analysis.yaml')
 
+    async def robot_busy():
+        """로봇이나 카메라를 지금 끄면 안 되는 이유를 반환한다. 꺼도 되면 빈 문자열이다."""
+        manager = app.state.service.manager
+        if manager.active:
+            return '작업이 진행 중이에요. 작업이 끝난 뒤 꺼 주세요'
+        if app.state.motion.is_running():
+            return '모드 2가 로봇을 쓰고 있어요. 끝난 뒤 꺼 주세요'
+        before = manager.sensors.pose()
+        for _ in range(8):
+            await asyncio.sleep(0.1)
+            now = manager.sensors.pose()
+            if before and now and max(abs(a - b) for a, b in zip(before, now)) > 0.05:
+                return '로봇이 움직이고 있어요. 멈춘 뒤 꺼 주세요'
+            before = before or now
+        return ''
+
     async def start_service(service):
         """서비스에 작업 관리자와 로봇 조작을 연결하고 시작한다. Gazebo를 그리면 그 창구를 반환한다."""
         settings = load_yaml('manual.yaml')
@@ -75,6 +93,8 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
             service.manual = NoManualControl(settings, ros_manager)
             service.start()
             await ros_manager.start(service)
+            service.devices = Devices(ros_manager.sensors, robot_busy, service.notify)
+            service.devices.start()
             return None
         robot = SimRobot(settings, sim) if sim else MockRobot(settings)
         viewer = Gazebo(robot.drawing) if sim else None
@@ -93,6 +113,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
         viewer = await start_service(service)
         app.state.service = service
         yield
+        await service.devices.close()
         await service.close()
         if viewer:
             await asyncio.to_thread(viewer.close)
@@ -138,9 +159,10 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
         if not app.state.service.owns(student_id, task_id):
             raise HTTPException(404, '현재 작업을 찾을 수 없어요')
 
+    @app.exception_handler(DeviceError)
     @app.exception_handler(ManualError)
     async def manual_error(request, error):
-        """지금 할 수 없는 수동 조작이면 이유와 409 오류를 반환한다."""
+        """지금 할 수 없는 조작이면 이유와 409 오류를 반환한다."""
         return JSONResponse({'detail': str(error)}, 409)
 
     @app.exception_handler(DriverError)
@@ -226,7 +248,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     @app.post('/api/mock/scenario', summary='3. 재현할 상황 고르기 (시험용)')
     async def choose_scenario(body: Scenario, student: Student):
         """NORMAL 정상, ASK 번호 재질문, PAGE_UNREADABLE 촬영 실패, CHECK_FAILED 검산 실패,
-        ROBOT_STOP 로봇 정지."""
+        ROBOT_STOP 로봇 정지, RECOVER_FAIL 로봇 정지 뒤 복구도 실패."""
         if not app.state.service.manager.can_choose_scenario:
             raise HTTPException(409, '가짜 작업 관리자에서만 고를 수 있어요')
         app.state.service.manager.scenario = body.name
@@ -234,9 +256,8 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
 
     @app.post('/api/mock/voice', status_code=202, summary='음성 요청 흉내 (시험용)')
     async def speak(body: Voice, student: Student):
-        """음성 모듈처럼 학습 서비스를 거치지 않고 작업 관리자에게 바로 요청한다."""
-        reply = checked(await app.state.service.manager.submit(
-            f'voice-{secrets.token_hex(8)}', 'VOICE', body.text, student))
+        """음성 모듈처럼 듣는 과정을 보여 준 뒤 작업 관리자에게 바로 요청한다."""
+        reply = checked(await app.state.service.speak(student, body.text))
         return {'task_id': reply['task_id']}
 
     @app.post('/api/tasks', status_code=202, summary='4. 작업 요청')
@@ -254,7 +275,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     async def answer(task_id: str, body: Answer, student: Student):
         """현재 질문의 선택지로 답한다."""
         require_owner(student, task_id)
-        checked(await app.state.service.manager.answer(task_id, body.prompt_id, body.choice_id))
+        checked(await app.state.service.answer(task_id, body.prompt_id, body.choice_id))
         return {'accepted': True}
 
     @app.post('/api/tasks/{task_id}/cancel', status_code=202, summary='7. 작업 취소')
@@ -329,6 +350,12 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
         """본인의 단원별 오답률과 개념별 판정·근거를 반환한다. 정답과 해설은 넣지 않는다."""
         mode = app.state.service.manager.mode
         return analyze(graph, store.get_problem_results(student, mode), limits)
+
+    @app.post('/api/devices/{name}', status_code=202, summary='15. 로봇이나 카메라 켜고 끄기')
+    async def switch_device(name: Literal['robot', 'camera'], body: Switch, student: Student):
+        """연결을 켜거나 끈다. 로봇을 움직이지는 않는다. 다 켜졌는지는 상태로 확인한다."""
+        await app.state.service.devices.switch(name, body.on)
+        return {'accepted': True}
 
     @app.websocket('/ws')
     async def live(socket: WebSocket):

@@ -5,13 +5,14 @@ import { SYMBOLS } from './symbols.js';
 
 // 판정의 이름, 기준 보기에 적을 뜻과 응원. 뜻의 숫자는 config/analysis.yaml에서 온다.
 const LEVELS = {
-  WEAK: ['취약', limits => `${percent(limits.weak_rate)} 이상 틀린 경우예요.`, '연습하면 더 좋아질 수 있어요. 하나씩 같이 봐요!'],
-  PRACTICE: ['연습 필요', limits => `${percent(limits.practice_rate)} 이상 틀렸거나, 바로 이어진 개념에서 ${percent(limits.weak_rate)} 이상 틀린 경우예요.`, '조금만 더 하면 금방 올라가요!'],
-  SUSPECT: ['의심', limits => `푼 문제가 ${limits.min_problems}개보다 적은데, 이어진 개념에서 ${percent(limits.practice_rate)} 이상 틀렸거나 푼 문제를 절반 이상 틀린 경우예요.`, '몇 문제만 풀어 보면 확실히 알 수 있어요!'],
-  MORE: ['더 풀어 보기', limits => `푼 문제가 ${limits.min_problems}개보다 적어서 아직 알 수 없어요.`, '몇 문제만 더 풀면 내 실력이 보여요!'],
-  GOOD: ['양호', limits => `${percent(limits.practice_rate)}보다 적게 틀린 경우예요. 대체로 잘 풀어요.`, '잘하고 있어요. 숙달까지 얼마 안 남았어요!'],
-  MASTERED: ['숙달', limits => `${limits.mastered_problems}문제 이상을 ${limits.mastered_days}일 이상에 걸쳐 풀고 ${percent(limits.mastered_rate)} 이하로 틀렸어요. 이어진 개념도 잘 풀어요.`, '정말 잘했어요. 이제 자신 있게 써먹어요!'],
+  WEAK: ['취약', limits => `0~${full(limits.weak_rate)}점. ${percent(limits.weak_rate)} 이상 틀린 경우예요.`, '연습하면 더 좋아질 수 있어요. 하나씩 같이 봐요!'],
+  PRACTICE: ['연습 필요', limits => `${full(limits.weak_rate) + 1}~${full(limits.practice_rate)}점. ${percent(limits.practice_rate)} 이상 틀렸거나, 바로 이어진 개념에서 ${percent(limits.weak_rate)} 이상 틀린 경우예요.`, '조금만 더 하면 금방 올라가요!'],
+  SUSPECT: ['의심', limits => `점수는 측정 중. 푼 문제가 ${limits.min_problems}개보다 적은데, 이어진 개념에서 ${percent(limits.practice_rate)} 이상 틀렸거나 푼 문제를 절반 이상 틀린 경우예요.`, '몇 문제만 풀어 보면 확실히 알 수 있어요!'],
+  MORE: ['더 풀어 보기', limits => `점수는 측정 중. 푼 문제가 ${limits.min_problems}개보다 적어서 아직 알 수 없어요.`, '몇 문제만 더 풀면 내 실력이 보여요!'],
+  GOOD: ['양호', limits => `${full(limits.practice_rate) + 1}~${full(limits.mastered_rate) - 1}점. ${percent(limits.practice_rate)}보다 적게 틀린 경우예요. 대체로 잘 풀어요.`, '잘하고 있어요. 숙달까지 얼마 안 남았어요!'],
+  MASTERED: ['숙달', limits => `${full(limits.mastered_rate)}~100점. ${limits.mastered_problems}문제 이상을 ${limits.mastered_days}일 이상에 걸쳐 풀고 ${percent(limits.mastered_rate)} 이하로 틀렸어요. 이어진 개념도 잘 풀어요.`, '정말 잘했어요. 이제 자신 있게 써먹어요!'],
 };
+const full = rate => Math.round(100 * (1 - rate));    // 틀린 비율을 점수로 바꾼다.
 const ORDER = ['MORE', 'SUSPECT', 'WEAK', 'PRACTICE', 'GOOD', 'MASTERED'];
 const ACCURACY = ['아직 몰라요', '낮음', '보통', '높음'];
 const RADIUS = 43;
@@ -86,8 +87,7 @@ function renderChoices() {
     cards.push(...shown.slice(0, every ? undefined : FIRST).map(item => {
       const words = make('span', '', 'words');
       words.append(make('b', item.name), make('span', item.unit, 'muted small'),
-        make('span', levelRate(item), stageClass(item)),
-        make('span', `${item.tried ? `${item.tried}문제 ${item.wrong ? `중 ${item.wrong}개 틀림` : '맞힘'}` : '아직 안 풀었어요'} · 정확도 ${ACCURACY[item.accuracy]}`, 'muted small'));
+        make('span', `${item.tried ? `${item.tried}문제 ${item.wrong ? `중 ${item.wrong}개 틀림` : '맞힘'}` : '아직 안 풀었어요'}`, 'muted small'), grade(item, true));
       return card([disc(item), words], () => show({ id: item.id }), look(item));
     }));
     if (!every && shown.length > FIRST) cards.push(card([make('b', `${shown.length - FIRST}개 더 보기`)], () => { every = true; renderChoices(); }, 'more'));
@@ -101,10 +101,11 @@ function renderChoices() {
     }));
   } else {
     cards.push(...shelves.map(shelf => {
-      const items = shelf.concepts.map(concept), done = items.filter(learned).length, again = items.filter(weak).length;
+      const items = shelf.concepts.map(concept), done = items.filter(learned).length, scored = items.filter(item => item.score !== null), again = items.filter(weak).length;
       const words = make('span', '', 'words'), bar = make('i');
       bar.style.setProperty('--done', `${100 * done / items.length}%`);
-      words.append(make('b', shelf.name), make('span', `${items.length}개 중 ${done}개 양호·숙달${again ? ` · ${again}개 다시 보기` : ''}`, 'muted small'), bar);
+      const mean = scored.length ? `평균 ${Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length)}점 · ` : '';
+      words.append(make('b', shelf.name), make('span', `${mean}${items.length}개 중 ${done}개 양호·숙달${again ? ` · ${again}개 다시 보기` : ''}`, 'muted small'), bar);
       return card([words], () => show({ name: shelf.name, ids: shelf.concepts }));
     }));
   }
@@ -121,20 +122,30 @@ function show({ id, name, ids }) {
   $('views').scrollIntoView({ block: 'nearest' });
 }
 
-/** 원 안에 기호를, 둘레에 맞힌 비율을 그려 반환한다. */
+/** 원 안에 기호를, 둘레에 점수만큼 선을 그려 반환한다. */
 function disc(item) {
   const box = make('span', '', 'disc'), ring = draw('svg', { viewBox: '0 0 92 92', 'aria-hidden': 'true' });
-  const symbol = SYMBOLS[item.id]?.[0] ?? item.name[0], done = seen(item) && 1 - item.wrong / item.tried;
+  const symbol = SYMBOLS[item.id]?.[0] ?? item.name[0], done = item.score / 100;
   ring.append(draw('circle', { cx: 46, cy: 46, r: RADIUS, class: 'track' }));
   if (done) ring.append(draw('circle', { cx: 46, cy: 46, r: RADIUS, class: 'done', pathLength: 100, 'stroke-dasharray': `${done * 100} 100` }));
   box.append(ring, make('span', symbol, symbol.length > 4 ? 'long' : ''));
   return box;
 }
 
-const levelText = item => LEVELS[item.level][0];
-/** 판정과 오답률을 함께 적는다. 문제가 부족하면 오답률을 계산하지 않으므로 판정만 적는다. */
-const levelRate = item => (item.rate === null ? levelText(item) : `${levelText(item)} · 오답률 ${percent(item.rate)}`);
-const stageClass = item => (weak(item) ? 'stage weak' : 'stage');
+/** 점수를 크게, 판정을 그 옆에 작게 적어 반환한다. 문제가 부족하면 점수 대신 측정 중이라고 적는다. */
+function grade(item, left = false) {
+  const box = make('span', '', 'grade'), need = state.review.limits.min_problems - item.tried;
+  if (item.score === null) {
+    box.append(make('span', '측정 중', 'measuring'));
+    if (item.level === 'SUSPECT') box.append(make('span', LEVELS.SUSPECT[0], 'level SUSPECT'));
+    if (left && need > 0) box.append(make('span', `${need}문제 더`, 'muted small'));
+    return box;
+  }
+  const score = make('b', item.score, 'score');
+  score.append(make('small', '점'));
+  box.append(score, make('span', LEVELS[item.level][0], `level ${item.level}`));
+  return box;
+}
 /** 동그라미 모양을 정하는 이름을 반환한다. 풀어 보지 않은 개념은 점선으로 그린다. */
 const look = item => `${item.level}${seen(item) ? '' : ' NONE'}`;
 
@@ -185,7 +196,7 @@ function renderTree() {
       const item = concept(id), node = make('button', '', `skill ${look(item)}${weak(item) ? ' weak' : ''}`);
       node.dataset.id = id;
       node.setAttribute('aria-pressed', id === chosen);
-      node.append(disc(item), make('b', item.name), make('small', levelRate(item)));
+      node.append(disc(item), make('b', item.name), grade(item));
       node.onclick = () => choose(id);
       return node;
     }));
@@ -338,7 +349,7 @@ function meaning(item) {
 function renderDetail() {
   const item = concept(chosen);
   const head = make('div', '', 'skill-head'), names = make('div');
-  names.append(make('p', item.unit, 'muted small'), make('h2', item.name), make('p', levelRate(item), stageClass(item)));
+  names.append(make('p', item.unit, 'muted small'), make('h2', item.name), grade(item, true));
   head.append(disc(item), names);
   const verdict = make('div');
   verdict.append(make('p', why(item), 'strong'), make('p', LEVELS[item.level][2], 'cheer'));

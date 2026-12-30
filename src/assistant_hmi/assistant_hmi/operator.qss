@@ -29,6 +29,7 @@ QWidget#top QLabel[tone="bad"] { background: #d8392f; color: #ffffff; padding: 4
 QLabel#chip { border: 1px solid #74839f; border-radius: 3px; padding: 3px 10px; }
 QLabel#notice { font-size: 17px; font-weight: 700; }
 QLabel#step { background: #e9eef6; color: #4a5a78; padding: 9px 12px; border-radius: 2px; }
+QLabel#step[small="true"] { padding: 4px 10px; }
 QLabel#step[state="DONE"] { background: #cfd8e6; color: #10203f; }
 QLabel#step[state="ACTIVE"] { background: #10203f; color: #ffffff; font-weight: 700; }
 QLabel#step[state="STOPPED"], QLabel#step[state="UNRESOLVED"] { background: #ffffff; color: #b3261e; font-weight: 700; border: 2px solid #b3261e; }
@@ -44,7 +45,19 @@ QPushButton#menu { background: transparent; border: 0; border-bottom: 4px solid 
 QPushButton#menu:checked { color: #10203f; border-bottom-color: #c2923a; }
 QPushButton#menu:focus { background: #e9eef6; }
 QPushButton#cancel { font-size: 17px; padding: 12px 26px; border: 2px solid #10203f; }
+QPushButton#recover { font-size: 18px; padding: 14px 28px; background: #10203f; color: #ffffff; border: 2px solid #10203f; }
+QPushButton#recover:hover { background: #1c3462; }
+QPushButton#recover:disabled { background: #eef1f6; color: #4a5a78; border-color: #cfd8e6; }
 QLineEdit { background: #ffffff; border: 1px solid #8c9ab3; border-radius: 4px; padding: 8px 12px; }
+QComboBox, QDateTimeEdit { background: #ffffff; border: 1px solid #8c9ab3; border-radius: 4px; padding: 8px 12px; }
+QComboBox:focus, QDateTimeEdit:focus { border: 2px solid #10203f; }
+QComboBox QAbstractItemView { background: #ffffff; selection-background-color: #dbe6fa; selection-color: #10203f; }
+QPushButton:checked { background: #10203f; color: #ffffff; border-color: #10203f; }
+QSlider::groove:horizontal { height: 6px; background: #cfd8e6; border-radius: 3px; }
+QSlider::sub-page:horizontal { background: #10203f; border-radius: 3px; }
+QSlider::handle:horizontal { width: 18px; height: 18px; margin: -6px 0; border-radius: 9px; background: #10203f; }
+QLabel#camera { background: #0b1738; color: #f4f7fd; border-radius: 4px; font-size: 18px; }
+QTextBrowser#chat { background: #ffffff; border: 0; }
 QTableWidget { background: #ffffff; border: 0; selection-background-color: #dbe6fa; selection-color: #10203f; }
 QTableWidget::item { padding: 8px; border-bottom: 1px solid #dfe5ef; }
 QHeaderView::section { background: #ffffff; color: #4a5a78; border: 0; border-bottom: 1px solid #8c9ab3; padding: 8px; text-align: left; }

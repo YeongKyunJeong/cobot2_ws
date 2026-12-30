@@ -1,6 +1,6 @@
 # 학습 비서 로봇 · Cyclone DDS 팀 통합 가이드
 
-**v1.1 · 2026-12-29 · [통신 설계 v0.9](ros2_communication.md) · [인터페이스 정의 v0.9](ros2_interfaces.md)**
+**v1.1 · 2026-12-29 · [통신 설계 v0.10](ros2_communication.md) · [인터페이스 정의 v0.10](ros2_interfaces.md)**
 
 팀 통합에 참여하는 ROS 2 노드는 **ROS 2 Jazzy + Eclipse Cyclone DDS**를 사용한다. 이 결정은 노드의 실행 환경에 적용한다. 기존 `/assistant` 이름, QoS, 메시지·서비스·액션 21개와 두산 드라이버의 기존 이름은 유지한다.
 

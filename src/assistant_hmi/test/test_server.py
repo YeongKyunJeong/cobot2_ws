@@ -95,20 +95,30 @@ def test_check_failure_hides_answer(env):
     assert not any('쓰고' in event['message'] for event in detail['events'])
 
 
-def test_robot_stop_then_cancel(env):
-    """로봇이 멈추면 새 작업을 막고, 취소 중을 거쳐 취소 완료가 된다."""
+def test_robot_stop_is_not_canceled(env):
+    """로봇이 멈추면 새 작업을 막고, 취소로는 풀리지 않는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
     client.post('/api/mock/scenario', json={'name': 'ROBOT_STOP'})
     task = solve(client)
     wait(client, 'BLOCKED')
     assert ask(client).json()['detail']['code'] == 'BUSY'
+    assert client.post(f'/api/tasks/{task}/cancel').json()['detail']['code'] == 'NEEDS_CHECK'
+    assert not wait(client, 'BLOCKED', storage='SAVED')['can_cancel']
+
+
+def test_cancel(env):
+    """진행 중인 작업은 취소 중을 거쳐 취소 완료가 된다."""
+    client, _, prefix = env
+    login(client, prefix + 'a')
+    task = ask(client, '이 문제 풀어 줘').json()['task_id']
+    wait(client, 'WAITING_USER')
     for _ in range(2):
         assert client.post(f'/api/tasks/{task}/cancel').status_code == 202
     wait(client, 'CANCELED', storage='SAVED')
     assert client.post(f'/api/tasks/{task}/cancel').json()['detail']['code'] == 'NOT_ACTIVE'
     events = client.get(f'/api/tasks/{task}').json()['events']
-    assert [event['phase'] for event in events][-3:] == ['BLOCKED', 'CANCELING', 'CANCELED']
+    assert [event['phase'] for event in events][-3:] == ['WAITING_USER', 'CANCELING', 'CANCELED']
 
 
 def test_other_student_sees_nothing(env):
@@ -189,11 +199,13 @@ def test_item_progress_and_page(env):
     assert view['request_text'] == '수학 공부 준비해 줘' and view['session_started_at']
     client.post('/api/mock/scenario', json={'name': 'ROBOT_STOP'})
     ask(client, '정리해 줘')
-    assert [i['status'] for i in wait(client, 'BLOCKED')['items']] == ['STOPPED'] * 3
+    view = wait(client, 'BLOCKED')
+    assert [item['status'] for item in view['items']] == ['UNRESOLVED'] * 3
+    assert '가까이 가지 말고' in view['message']
 
 
 def test_operator_sees_equipment_without_student(env):
-    """관리자는 장비·단계·이력을 보고 취소할 수 있지만 학생 정보와 해설은 받지 않는다."""
+    """관리자는 장비·단계·이력을 보고 복구할 수 있지만 학생 정보와 해설은 받지 않는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
     client.post('/api/mock/scenario', json={'name': 'ROBOT_STOP'})
@@ -211,12 +223,15 @@ def test_operator_sees_equipment_without_student(env):
             'DONE', 'DONE', 'DONE', 'STOPPED', 'WAITING']
         assert view['task']['guide'] and view['task']['waiting']
         url = f'/api/operator/tasks/{task}'
-        assert client.post(url + '/cancel', headers=OPERATOR).status_code == 202
-        while (view := socket.receive_json())['task']['phase'] != 'CANCELED':
+        assert client.post(url + '/cancel', headers=OPERATOR).status_code == 409
+        client.post('/api/operator/robot/unlock', headers=OPERATOR)
+        assert client.post(url + '/recover', headers=OPERATOR).status_code == 202
+        while (view := socket.receive_json())['task']['phase'] != 'FAILED':
             pass
-    wait(client, 'CANCELED', storage='SAVED')
+    wait(client, 'FAILED', storage='SAVED')
     detail = client.get(url, headers=OPERATOR).json()
-    assert [e['phase'] for e in detail['events']] == [e['phase'] for e in view['events']]
+    assert [e['phase'] for e in detail['events']] == [
+        line['phase'] for line in view['log'] if line['who'] == 'STEP']
     assert 'answer' not in detail and prefix not in str(detail)
     listed = client.get('/api/operator/tasks', headers=OPERATOR).json()
     assert task in [row['task_id'] for row in listed]

@@ -323,7 +323,7 @@ class RecordStore:
             raise ValueError('등록되지 않은 문제입니다')
 
     def get_attempts(self, student_id):
-        """학생이 낸 답과 채점 결과를 최신순으로 조회한다. 같은 페이지는 문항 순서로 둔다."""
+        """학생이 낸 답과 채점 결과를 최신순으로 조회한다. 같은 때 낸 답은 쪽과 문항 순서로 둔다."""
         return self._read('''
             MATCH (:Student {student_id: $id})-[:SUBMITTED]->(a)-[:ON]->(p)
             OPTIONAL MATCH (a)-[:HAS_HINT]->(h)
@@ -338,7 +338,8 @@ class RecordStore:
                        AS grade_state,
                    a.feedback AS feedback, hint, a.submitted_at AS submitted_at,
                    coalesce(a.mode, 'MOCK') AS mode
-            ORDER BY a.submitted_at DESC, toIntegerOrNull(p.number), p.number
+            ORDER BY a.submitted_at DESC, toIntegerOrNull(p.page), toIntegerOrNull(p.number),
+                     p.number
             ''', id=student_id)
 
     def get_problem_results(self, student_id, mode):

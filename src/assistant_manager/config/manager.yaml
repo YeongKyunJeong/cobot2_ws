@@ -23,6 +23,13 @@
       execute_action: test/robot/execute
       robot_state_topic: test/robot/state
 
+    # voice_robot.launch.py에서만 켜는 로봇 연동. 비어 있으면 쓰지 않는다. launch가 off, sim, real로 바꾼다.
+    robot_mode: ""
+    robot:                      # 접속 이름. assistant_robot의 robot_server.yaml과 같아야 한다
+      sim: {execute_action: test/robot/execute, state_topic: test/robot/state}
+      real: {execute_action: robot/execute, state_topic: robot/state}
+    return_items: ["pen", "eraser"]   # 로봇이 돌려놓을 수 있는 품목. 없는 품목은 NOT_IMPLEMENTED로 남긴다
+
     # 물품 준비·가져오기·정리. 구역 이름은 로봇·비전 담당과 합의한 뒤 바꾼다.
     default_subject: math       # 해석 결과에 과목이 없을 때 쓰는 과목
     subjects:                   # 과목별 준비 목록. 적힌 순서대로 옮긴다

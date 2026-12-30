@@ -4,18 +4,25 @@
 """
 import asyncio
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import Depends, Header, HTTPException, WebSocket
+from fastapi import Depends, Header, HTTPException, Response, WebSocket
+from pydantic import AwareDatetime
 
 from . import accounts
-from .operator_view import GUIDES
+from .motion import Motion, live_cloud
+from .motion_log import KINDS
+from .operator_view import guide
 from .replies import checked, stream
 from .schemas import Hold, Method, Release, Switch
+
+MotionData = Literal[tuple(KINDS)]
 
 
 def add_operator_routes(app, store, operator_key, forget_student):
     """관리자용 창구를 app에 추가한다. forget_student는 학생의 로그인을 모두 끊는 함수다."""
+    app.state.motion = Motion()
+
     def service():
         """서버가 켜질 때 만든 학습 서비스를 반환한다."""
         return app.state.service
@@ -46,13 +53,95 @@ def add_operator_routes(app, store, operator_key, forget_student):
         for private in ('explanation', 'answer'):
             del task[private]
         for event in task['events']:
-            event['guide'] = GUIDES.get(event['code'], '')
+            event['guide'] = guide({**event, 'intent': task['intent']})
         return task
+
+    @app.get('/api/operator/camera', **operator_only)
+    async def operator_camera():
+        """카메라의 최신 컬러 영상을 JPEG로 반환한다. 계속 요청하는 동안에만 카메라를 구독한다."""
+        manager = service().manager
+        if manager.can_choose_scenario:
+            raise HTTPException(409, '모의 환경에는 카메라가 없습니다. 백엔드를 --manager로 켜면 보입니다.')
+        frame = manager.sensors.camera()
+        if frame is None:
+            raise HTTPException(503, '카메라 영상이 오지 않습니다. 카메라 노드가 켜져 있는지 확인하세요.')
+        return Response(frame, media_type='image/jpeg')
+
+    def connected_robot(cloud=False):
+        """연결된 로봇과 카메라의 지금 모습을 Motion.view가 쓰는 dict로 반환한다. 둘 다 없으면 None이다.
+
+        cloud면 깊이도 받는다. 깊이는 양이 많아 카메라 화면에서만 받는다.
+        """
+        desk = service()
+        if desk.manager.can_choose_scenario:
+            robot = desk.manual.robot
+            opened = 96.0 if robot.gripper_state == 'OPEN' else 0.0
+            return {'source': 'MOCK', 'joints': robot.position[:6], 'title': '움직이는 중' if robot.moving else '멈춰 있음',
+                    'width': robot.width * 1000 if robot.simulated else opened}
+        sensors = desk.manager.sensors
+        joints, shot = sensors.pose(), sensors.shot() if cloud else None
+        if joints is None and shot is None:
+            return None
+        return {'source': 'ROS' if joints else 'CAMERA', 'joints': joints, 'width': None, 'shot': shot,
+                'title': '로봇이 보내는 자세' if joints else '로봇은 연결되지 않음',
+                'cloud': f"live/{shot['number']}" if shot else ''}
+
+    @app.get('/api/operator/motion/runs', **operator_only)
+    def motion_runs():
+        """모드 2로 로봇을 움직인 지난 실행의 목록을 최신순으로 반환한다."""
+        return app.state.motion.list()
+
+    @app.get('/api/operator/motion/view', **operator_only)
+    async def motion_view(data: MotionData, run: str = '', at: float | None = None, cloud: bool = False):
+        """로봇의 한 순간을 반환한다. run이 비면 지금, 아니면 그 실행이 시작하고 at초 뒤다."""
+        found = await asyncio.to_thread(app.state.motion.view, run, at, data, None if run else connected_robot(cloud), cloud)
+        if found is None:
+            raise HTTPException(404, '기록을 찾을 수 없습니다')
+        return found
+
+    @app.get('/api/operator/motion/cloud', **operator_only)
+    async def motion_cloud(run: str = '', at: float = 0):
+        """포인트클라우드를 점마다 (x, y, z, 빨강, 초록, 파랑) 9바이트로 반환한다. run이 비면 카메라의 지금 깊이다."""
+        if run:
+            points = await asyncio.to_thread(app.state.motion.cloud, run, at)
+        else:
+            shot = None if service().manager.can_choose_scenario else service().manager.sensors.shot()
+            points = shot and await asyncio.to_thread(live_cloud, shot)
+        if points is None:
+            raise HTTPException(404, '깊이가 오지 않습니다')
+        return Response(points, media_type='application/octet-stream')
+
+    @app.get('/api/operator/motion/photo', **operator_only)
+    def motion_photo(run: str, at: float):
+        """지난 실행에서 그때까지 찍은 마지막 사진을 반환한다."""
+        photo = app.state.motion.photo(run, at)
+        if photo is None:
+            raise HTTPException(404, '찍은 사진이 없습니다')
+        return Response(photo, media_type='image/png')
+
+    @app.get('/api/operator/motion/calc/{number}', **operator_only)
+    def motion_calc(number: int):
+        """지금 하는 계산(잡을 곳 후보나 길 찾기) 하나를 반환한다."""
+        found = app.state.motion.calculation(number)
+        if found is None:
+            raise HTTPException(404, '이미 끝난 계산입니다')
+        return found
+
+    @app.get('/api/operator/motion/log', **operator_only)
+    def motion_log(data: MotionData | Literal['events'], begin: AwareDatetime, end: AwareDatetime):
+        """기간 안의 값을 표, 그래프, 가장 큰 값으로 반환한다."""
+        return app.state.motion.search(data, begin.timestamp(), end.timestamp())
 
     @app.post('/api/operator/tasks/{task_id}/cancel', status_code=202, **operator_only)
     async def operator_cancel(task_id: str):
         """현장 관리자의 취소를 접수한다. 비상정지가 아니며 완료는 상태로 확인한다."""
         checked(await service().manager.cancel(task_id))
+        return {'accepted': True}
+
+    @app.post('/api/operator/tasks/{task_id}/recover', status_code=202, **operator_only)
+    async def operator_recover(task_id: str):
+        """현장을 확인한 관리자의 복구 요청을 접수한다. 완료는 상태로 확인한다."""
+        checked(await service().manager.recover(task_id))
         return {'accepted': True}
 
     @app.post('/api/operator/robot/stop', **operator_only)

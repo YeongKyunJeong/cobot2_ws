@@ -179,6 +179,8 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
     """
     _, grip, width = hand.read()
     grabbed = (grip, width) if width <= 90 else None
+    if 'close' in [step[0] for step in steps]:
+        common.report('grasping')
     radius = [blend(points, steps, i, cfg.get('blend_mm', 0.), bool((seen or watch) and i and steps[i-1][0] == 'close')) for i in range(len(steps))]
     waiting = False                            # 찍어 둔 사진의 판단을 아직 안 봤다.
     for i, (action, a, b, held, text) in enumerate(steps[first:], first):
@@ -187,6 +189,7 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
             waiting = False
             if watch.left():
                 raise EmptyHand('카메라로 보니 물건이 그대로 있음', a)
+            common.report('held', checked=watch.sure)
         if not going:
             last = i
             while radius[last]:
@@ -199,7 +202,10 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
             hand.verify_idle()
             hand.command(False)
             grabbed = None
+            if held:
+                common.report('released', width=cfg.get('open_mm'))
         elif action == 'close':
+            common.report('closing')
             hand.command(True, close_only=True)
             _, grip, width = hand.read()
             print(f'닫은 결과: 신호 {grip}, 폭 {width} mm')
@@ -212,7 +218,13 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
                     raise RuntimeError('잡음 신호가 없음. --auto 없이 실행해 눈으로 확인하세요')
                 common.ask('잡음 신호가 없습니다. 물건이 꽉 잡혔을 때만 이어 가세요')
             grabbed = grip, width
+            if not (seen or watch):
+                common.report('held', checked=bool(grip) or least is not None)
         else:
+            if held and steps[i+1][0] == 'open':
+                common.report('placing')
+            elif not held and i and steps[i-1][0] == 'open' and steps[i-1][3]:
+                common.report('leaving')
             look = check_grip or not held  # 빈손으로 갈 때 집게가 열려 있는지는 항상 본다.
             if look and not going:
                 check_hand(hand, grabbed if held else None, least)
@@ -238,10 +250,14 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
                 continue
             if lifting:
                 waiting = watch.stop()
-                if not waiting and not watch.fallback():  # 올라오면서 못 찍었으면 멈춘 김에 찍는다.
-                    raise EmptyHand('카메라로 보니 물건이 그대로 있음', b)
+                if not waiting:                # 올라오면서 못 찍었으면 멈춘 김에 찍는다.
+                    if not watch.fallback():
+                        raise EmptyHand('카메라로 보니 물건이 그대로 있음', b)
+                    common.report('held', checked=False)
             if seen and steps[i-1][0] == 'close' and not seen():
                 raise EmptyHand('카메라로 보니 물건이 그대로 있음', b)
+            if seen and steps[i-1][0] == 'close':
+                common.report('held', checked=True)
             try:
                 if look:
                     check_hand(hand, grabbed if held else None, least)

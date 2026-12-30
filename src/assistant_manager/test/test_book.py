@@ -132,22 +132,23 @@ def test_round_trip(table, text, intent):
     """두 의도가 같은 순서로 책을 옮기고, 정리가 실제 원래 칸으로 되돌린 뒤 세션을 닫는지 확인한다."""
     desk = table()
     desk.world.objects['book_7']['zone'] = 'shelf_02'
+    desk.world.unknown.update({'desk_book', 'shelf_02'})
     first = desk.finish(text)
     assert (first.intent, list(first.completed_ids), list(first.unresolved_ids)) == (
         intent, ['math_book'], [])
     assert not first.current_object_id
     assert [goal.operation + ' ' + goal.zone_id for goal in desk.world.goals] == [
-        'VIEW bookshelf', 'VIEW desk', 'VIEW bookshelf', 'TRANSFER shelf_02', 'VIEW desk',
-        'RETREAT standby']
+        'VIEW bookshelf', 'TRANSFER shelf_02', 'VIEW desk', 'RETREAT standby']
     assert [(goal.purpose, goal.zone_id, goal.expected_object_id) for goal in desk.world.looks] == [
-        ('LOCATE', 'bookshelf', ''), ('INVENTORY', 'desk_book', ''),
-        ('LOCATE', 'bookshelf', 'book_7'), ('VERIFY', 'desk_book', 'book_7')]
+        ('LOCATE', 'bookshelf', ''), ('VERIFY', 'desk_book', 'book_7')]
     assert desk.records == {'book_7': 'shelf_02'}
     shown = [state for state in desk.client.states if state.task_id == first.task_id]
     assert ('EXECUTING', 'RETREATING') in {(state.phase, state.stage) for state in shown}
     assert {state.current_object_id for state in shown} == {'', 'math_book'}
 
     last = desk.finish(TIDY)
+    assert [(goal.purpose, goal.zone_id) for goal in desk.world.looks[2:]] == [
+        ('INVENTORY', 'desk'), ('VERIFY', 'shelf_02'), ('INVENTORY', 'desk')]
     assert desk.moves() == [('book_7', 'shelf_02', 'desk_book'),
                             ('book_7', 'desk_book', 'shelf_02')]
     assert last.session_id == first.session_id and last.task_id != first.task_id
@@ -373,9 +374,9 @@ def test_fetch_again(table):
     ({'valid': False}, 'INVALID_DEPTH'),
     ({'zone': 'bookshelf'}, 'ZONE_UNKNOWN'),
     ({'class_id': 'pen'}, 'NOT_FOUND'),
-    ('occupied', 'ZONE_OCCUPIED'), ('unknown', 'ZONE_UNKNOWN'), ('old', 'STALE_OBSERVATION')])
+    ('old', 'STALE_OBSERVATION')])
 def test_no_transfer(table, change, code):
-    """좌표, 칸, 목적지, 관측 시각이 잘못되면 이송을 한 번도 요청하지 않는지 확인한다."""
+    """좌표, 출발 칸, 관측 시각이 잘못되면 이송을 한 번도 요청하지 않는지 확인한다."""
     desk = table()
     if change == 'old':
         make = desk.world.make_scene
@@ -386,8 +387,6 @@ def test_no_transfer(table, change, code):
             scene.header.stamp.sec -= 1
             return scene
         desk.world.make_scene = old_scene
-    elif isinstance(change, str):
-        getattr(desk.world, change).add('desk_book')
     else:
         desk.world.objects['book_7'].update(change)
         if 'zone' in change:
@@ -428,14 +427,24 @@ def test_faults(table, fault, phase, code, record):
         assert desk.zones['book_7'] == 'shelf_03' and not desk.world.problems
 
 
+def test_robot_rejects_transfer(table):
+    """작업 관리자는 목적지를 미리 촬영하지 않고 이송을 요청하며 모의 로봇의 거절을 반영한다."""
+    desk = table()
+    desk.world.occupied.add('desk_book')
+    state = desk.finish(BOOK, 'FAILED', 'INVALID_GOAL')
+    assert desk.moves() == [('book_7', 'shelf_03', 'desk_book')]
+    assert [goal.purpose for goal in desk.world.looks] == ['LOCATE']
+    assert desk.zones['book_7'] == 'shelf_03' and not state.completed_ids
+
+
 def test_partial_failure(table):
     """두 번째 품목이 실패하면 첫 품목만 완료로 두고, 다시 요청할 때 첫 품목을 또 옮기지 않는지 본다."""
     desk = table()
-    desk.world.occupied.add('desk_eraser')
-    state = desk.finish('펜과 지우개 주세요', 'FAILED', 'ZONE_OCCUPIED')
+    desk.world.objects['eraser_1']['valid'] = False
+    state = desk.finish('펜과 지우개 주세요', 'FAILED', 'INVALID_DEPTH')
     assert (list(state.completed_ids), list(state.unresolved_ids)) == (['pen'], ['eraser'])
     assert desk.records == {'pen_1': 'pencil_cup'}  # 옮기지 않은 품목은 정리 대상이 아니다
-    desk.world.occupied.clear()
+    desk.world.objects['eraser_1']['valid'] = True
     desk.finish('펜과 지우개 주세요')
     assert [move[0] for move in desk.moves()] == ['pen_1', 'eraser_1']
 

@@ -1,6 +1,6 @@
 """로봇·AI 없이 작업 관리자의 응답과 상태 변화를 흉내 낸다.
 
-입력은 요청·선택·취소, 출력은 팀 문서 v0.6의 TaskState와 같은 이름의 dict다.
+입력은 요청·선택·취소, 출력은 팀 문서 v0.9의 TaskState와 같은 이름의 dict다.
 실제 로봇, ROS, DB에는 접근하지 않는다. 팀의 작업 관리자와 연결하는 코드는 ros_manager.py다.
 """
 import asyncio
@@ -9,9 +9,12 @@ import re
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from .messages import ITEM_INTENTS
 from .records import FINAL_PHASES
+from .recovery import HOMING, OPENING, RECOVERED, conditions
 
-SCENARIOS = ('NORMAL', 'ASK', 'PAGE_UNREADABLE', 'CHECK_FAILED', 'ROBOT_STOP')
+SCENARIOS = ('NORMAL', 'ASK', 'PAGE_UNREADABLE', 'CHECK_FAILED', 'ROBOT_STOP',
+             'RECOVER_FAIL')
 
 # TaskState의 항목. stamp는 발행할 때 넣는다.
 STATE_FIELDS = {
@@ -23,13 +26,25 @@ STATE_FIELDS = {
 # 요청의 뜻을 구분하는 단어. 위에서부터 먼저 맞는 것을 쓴다.
 KEYWORDS = (('GRADE', ('다 풀었', '채점')), ('HINT', ('힌트',)), ('CLEANUP', ('정리', '끝났')),
             ('PREPARE', ('준비',)), ('SOLVE', ('풀이', '풀어', '번')))
+ITEM_WORDS = {'math_book': '책', 'pen': '펜', 'eraser': '지우개'}    # 요청에서 물건을 찾는 단어
 
 
 def read_intent(text):
-    """요청 문장에서 의도와 문항 번호를 찾아 반환한다. 없으면 빈 문자열이다."""
+    """요청 문장에서 의도와 문항 번호를 찾아 반환한다. 없으면 빈 문자열이다.
+
+    물건 이름이 있으면 가져오기(FETCH)나 그 물건만 정리하기(RETURN)로 본다.
+    """
     intent = next((name for name, words in KEYWORDS if any(word in text for word in words)), '')
+    if read_items(text):
+        intent = {'': 'FETCH', 'CLEANUP': 'RETURN'}.get(intent, intent)
     number = re.search(r'(\d+)\s*번', text)
     return intent, number.group(1) if number else ''
+
+
+def read_items(text):
+    """요청 문장에 나온 물건의 번호를 말한 순서대로 반환한다."""
+    return sorted((item for item, word in ITEM_WORDS.items() if word in text),
+                  key=lambda item: text.index(ITEM_WORDS[item]))
 
 
 def _reply(accepted, code='OK', **values):
@@ -42,6 +57,7 @@ class MockTaskManager:
 
     mode = 'MOCK'
     can_choose_scenario = True
+    connected = recovery_ready = True    # 실제 연결에서는 작업 관리자와 복구 서비스가 켜져 있는지를 뜻한다.
 
     def __init__(self, config, publish, robot):
         """예시 값, 상태를 받을 함수, 가짜 로봇을 보관한다."""
@@ -56,6 +72,10 @@ class MockTaskManager:
         self.session_id = None
         self.runner = None
         self.choice = None
+        self.voice = None         # 음성 입력 흉내의 {state, code}. 쓰지 않으면 None이다.
+        self.wanted = []          # 이번 작업에서 옮길 물건
+        self.cause = {}           # 처음 멈춘 원인. 복구가 실패했다가 끝나도 남긴다.
+        self.recovering = False   # 관리자가 요청한 복구를 하는 중인지
         self._forget_page()
 
     def _forget_page(self):
@@ -64,6 +84,7 @@ class MockTaskManager:
         self.observation_id = ''  # 최근 채점에 쓴 촬영 번호
         self.grade_count = 0
         self.hinted = set()
+        self.brought = []         # 이 세션에서 책상으로 가져온 물건
 
     @property
     def active(self):
@@ -72,8 +93,13 @@ class MockTaskManager:
 
     @property
     def can_cancel(self):
-        """지금 취소를 요청할 수 있는지 반환한다."""
-        return self.active and self.state['phase'] != 'CANCELING'
+        """지금 취소를 요청할 수 있는지 반환한다. 보류는 취소가 아니라 관리자의 복구로만 풀린다."""
+        return self.active and self.state['phase'] not in ('CANCELING', 'BLOCKED')
+
+    @property
+    def robot_at(self):
+        """로봇 상태를 마지막으로 받은 시각. 가짜 로봇은 언제나 지금이다."""
+        return datetime.now(timezone.utc)
 
     @property
     def equipment(self):
@@ -84,14 +110,14 @@ class MockTaskManager:
         if self.active and self.robot.simulated:
             if phase == 'CANCELING' and not self.robot.inhibited:
                 robot['state'] = 'STOPPED'
-        elif self.active and not self.robot.inhibited:
+        elif self.active and phase != 'BLOCKED':    # 보류 중에는 로봇이 알리는 값을 그대로 보인다.
             moving = phase == 'EXECUTING'
             held = ('board_marker' if writing else state['current_object_id']) if moving else ''
             name = ('WRITING' if writing else 'MOVING') if moving else \
                 'STOPPED' if phase == 'CANCELING' else 'READY'
             robot.update(state=name, held_object_id=held, can_execute=name == 'READY',
                          gripper_state='HOLDING' if held else 'OPEN')
-        reading = 'DETECTING' if state['intent'] in ('PREPARE', 'CLEANUP') else 'READING'
+        reading = 'DETECTING' if state['intent'] in ITEM_INTENTS else 'READING'
         return {
             'robot': robot,
             'ai': {
@@ -117,9 +143,11 @@ class MockTaskManager:
         task_id = f't-{uuid4().hex}'
         self.state = {**STATE_FIELDS, 'task_id': task_id, 'request_text': text,
                       'session_id': self.session_id, 'phase': 'INTERPRETING'}
+        self.wanted = []
         reply = _reply(True, task_id=task_id, session_id=self.session_id)
         self.requests[request_id] = (content, reply)
-        self.runner = asyncio.create_task(self._run(text, self.scenario))
+        self.runner = asyncio.create_task(self._run(
+            text, 'ROBOT_STOP' if self.scenario == 'RECOVER_FAIL' else self.scenario))
         return {**reply, 'repeated': False}
 
     async def answer(self, task_id, prompt_id, choice_id):
@@ -136,14 +164,58 @@ class MockTaskManager:
         """취소를 접수한다. 완료 여부는 이후 CANCELED 상태로 알린다."""
         if not self.active or task_id != self.state['task_id']:
             return _reply(False, 'NOT_ACTIVE')
+        if self.state['phase'] == 'BLOCKED':
+            return _reply(False, 'NEEDS_CHECK')
         if self.state['phase'] != 'CANCELING':
             self.runner.cancel()
             self._publish('CANCELING')
             self.runner = asyncio.create_task(self._finish_cancel())
         return _reply(True)
 
+    async def recover(self, task_id):
+        """보류한 작업의 복구를 접수한다. 끝났는지는 이후 상태로 알리며, 실패해도 다시 하지 않는다."""
+        if not self.active or task_id != self.state['task_id'] or self.state['phase'] != 'BLOCKED':
+            return _reply(False, 'NOT_BLOCKED')
+        if self.recovering:
+            return _reply(False, 'RECOVERING')
+        if failed := [row for row in conditions(self) if not row['ok']]:
+            return _reply(False, 'NOT_READY', detail=f"{failed[0]['name']}: {failed[0]['value']}")
+        self.recovering = True
+        self.runner = asyncio.create_task(self._recover(self.scenario == 'RECOVER_FAIL'))
+        return _reply(True)
+
+    async def _recover(self, fail):
+        """그리퍼가 열린 것을 확인한 뒤에만 홈으로 보내고, 작업은 실패로 끝낸다. 세션은 이어진다."""
+        cause = self.cause
+        try:
+            self._publish('BLOCKED', stage=OPENING, **cause)
+            if not fail:
+                self.robot.grip(True)
+            await self.robot.perform({'name': 'OPEN'}, self.config['step_seconds'])
+            if self.robot.gripper_state != 'OPEN':
+                return self._fail_recovery('그리퍼가 열린 것을 확인하지 못해 홈으로 가지 않음')
+            self._publish('BLOCKED', stage=HOMING, **cause)
+            await self.robot.perform({'name': 'HOME'}, self.config['step_seconds'])
+        except Exception:
+            logging.exception('가짜 복구 중 오류')
+            return self._fail_recovery('복구 동작 오류')
+        self.recovering = False
+        self._publish('FAILED', stage=RECOVERED, **cause)
+
+    def _fail_recovery(self, reason):
+        """복구를 끝내지 못한 이유를 알리고 보류를 유지한다."""
+        self.recovering = False
+        self._publish('BLOCKED', code='RECOVERY_FAILED', detail=f'복구 중단: {reason}',
+                      current_object_id=self.state['current_object_id'])
+
     def halt(self):
         """관리자의 긴급 정지로 진행 중인 작업을 보류한다. 멈출 작업이 없으면 False를 반환한다."""
+        if self.recovering:
+            self.runner.cancel()
+            self.robot.lock()
+            self._fail_recovery('홈 복귀 중 관리자 긴급 정지' if self.state['stage'] == HOMING
+                                else '그리퍼를 여는 중 관리자 긴급 정지')
+            return True
         if not self.active or self.state['phase'] in ('BLOCKED', 'CANCELING'):
             return False
         self.runner.cancel()
@@ -162,6 +234,9 @@ class MockTaskManager:
                    'current_object_id': '', 'code': 'OK', 'detail': ''}
         self.state = {**self.state, **cleared, **changes, 'phase': phase,
                       'stamp': datetime.now(timezone.utc)}
+        if phase in (*FINAL_PHASES, 'BLOCKED'):
+            self.state['unresolved_ids'] = [item for item in self.wanted
+                                            if item not in self.state['completed_ids']]
         self.publish(self.state)
 
     async def _step(self, phase, action=None, **changes):
@@ -179,8 +254,8 @@ class MockTaskManager:
         try:
             await self._step('INTERPRETING')
             intent, number = read_intent(text)
-            if intent in ('PREPARE', 'CLEANUP'):
-                await self._move_items(intent, scenario)
+            if intent in ITEM_INTENTS:
+                await self._move_items(intent, read_items(text), scenario)
             elif intent == 'GRADE':
                 await self._grade(scenario)
             elif intent == 'HINT':
@@ -193,19 +268,30 @@ class MockTaskManager:
             logging.exception('가짜 작업 진행 중 오류')
             self._publish('FAILED', code='INTERNAL_ERROR', detail='가짜 작업 관리자 오류')
 
-    async def _move_items(self, intent, scenario):
-        """준비나 정리 대상 물건을 하나씩 옮기는 상태를 발행한다."""
-        stop = scenario == 'ROBOT_STOP'
-        for item in self.config['items']:
-            move = {'item': item, 'to': 'DESK' if intent == 'PREPARE' else 'STORAGE'}
-            await self._step('OBSERVING', {'name': 'LOOK', **move}, intent=intent,
+    async def _move_items(self, intent, named, scenario):
+        """요청한 물건을 하나씩 옮기는 상태를 발행한다. 정리는 이 세션에서 가져온 물건만 한다.
+
+        named는 요청에서 말한 물건이며 FETCH와 RETURN에서만 쓴다.
+        """
+        stop, bring = scenario == 'ROBOT_STOP', intent in ('PREPARE', 'FETCH')
+        self.state['intent'] = intent
+        items = {'PREPARE': self.config['items'], 'CLEANUP': self.brought}.get(intent, named)
+        if not bring and (not items or any(item not in self.brought for item in items)):
+            return self._publish('FAILED', code='NO_RECORD', detail='이 세션에서 가져온 물건이 아님')
+        self.wanted = list(items)
+        for item in self.wanted:
+            move = {'item': item, 'to': 'DESK' if bring else 'STORAGE'}
+            await self._step('OBSERVING', {'name': 'LOOK', **move}, stage='LOCATE',
                              current_object_id=item)
-            await self._step('EXECUTING', {'name': 'MOVE', **move, 'half': stop},
+            if not (bring and item in self.brought):    # 이미 책상에 있으면 확인만 한다.
+                await self._step('EXECUTING', {'name': 'MOVE', **move, 'half': stop},
+                                 stage='TRANSFER', current_object_id=item)
+                if stop:
+                    return self._stop_robot(item)
+            await self._step('VERIFYING', {'name': 'HOME', **move}, stage='VERIFY',
                              current_object_id=item)
-            if stop:
-                return self._stop_robot(item)
-            await self._step('VERIFYING', {'name': 'HOME', **move}, current_object_id=item)
             self.state['completed_ids'] = [*self.state['completed_ids'], item]
+            self.brought = [one for one in self.brought if one != item] + [item] * bring
         self._publish('SUCCEEDED')
         if intent == 'CLEANUP':
             self.session_id = None
@@ -325,4 +411,5 @@ class MockTaskManager:
         """로봇을 잠그고 관리자 확인이 필요한 상태를 발행한다. 자동으로 재개하지 않는다."""
         self.robot.lock('PROTECTIVE_STOP' if code == 'SAFETY_STOP' else 'NORMAL',
                         unsure_grip=self.state['phase'] == 'EXECUTING')
-        self._publish('BLOCKED', code=code, detail=detail, current_object_id=item)
+        self.cause = {'code': code, 'detail': detail, 'current_object_id': item}
+        self._publish('BLOCKED', **self.cause)

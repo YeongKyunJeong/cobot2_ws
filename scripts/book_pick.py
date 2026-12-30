@@ -105,6 +105,13 @@ def plan(arm, cfg, home, poses):
 AUTO = False  # --auto를 주면 True. 확인 입력만 건너뛰고 위치, 관절, 파지 검사는 그대로 한다.
 
 
+def report(kind, **values):
+    """진행 상황을 알리는 자리. 평소에는 아무 일도 하지 않고, 로봇 서버가 켠 action_bridge.py가 자기 함수로 바꾼다.
+
+    grasping 집으러 감, closing 닫기 시작, held 잡음 확인, placing 놓으러 내려감, released 열어서 놓음, leaving 빈손으로 빠짐
+    """
+
+
 def ask(text):
     if AUTO:
         print(text, flush=True)
@@ -132,6 +139,7 @@ def pick(arm, hand, cfg, points):
     from assistant_robot.pen_path import require
     arm.check_pose(points['home'][0])
     arm.check_joints(points['home'][1])
+    report('grasping')
     ask(f'그리퍼를 {OPEN_MM:.0f} mm로 엽니다')
     hand.command(False)
     ask('책 앞으로 갑니다. 가는 길에 물건과 사람이 없어야 합니다')
@@ -139,10 +147,12 @@ def pick(arm, hand, cfg, points):
     ask(f'책으로 {BACK_MM:.0f} mm 들어갑니다. 두 손가락 사이에 책이 있어야 합니다')
     go(arm, hand, cfg, points, 'front', 'grasp', False)
     ask(f'{CLOSE_MM:.0f} mm를 목표로 {FORCE_N:.0f} N으로 닫습니다')
+    report('closing')
     hand.command(True, close_only=True)
     _, grip, width = hand.read()
     require(grip == 1 and width >= MIN_BOOK_MM, f'책을 잡지 못함: 신호 {grip}, 폭 {width} mm')
     print(f'책 잡음. 폭 {width} mm')
+    report('held', checked=True)
 
 
 def carry_on(arm, hand, cfg, points, start='grasp'):
@@ -153,10 +163,13 @@ def carry_on(arm, hand, cfg, points, start='grasp'):
                        ('carry', 'place', 'MoveL로 책 놓을 위치까지 내려갑니다'))
     order = [a for a, _, _ in steps]+['place']
     for a, b, text in steps[order.index(start):]:
+        if b == 'place':
+            report('placing')
         ask(text)
         go(arm, hand, cfg, points, a, b, True)
     ask(f'그리퍼를 {OPEN_MM:.0f} mm로 열어 책을 놓습니다')
     hand.command(False)
+    report('released', width=cfg.get('open_mm'))
     print('한 사이클 끝. HOME으로 가려면 book_pick.py home')
 
 
@@ -179,6 +192,7 @@ def resume(arm, hand, cfg, points):
 
 
 def leave(arm, hand, cfg, points, route):
+    report('leaving')
     for a, b in zip(route, route[1:]):
         ask(f'{a} -> {b} 로 갑니다')
         go(arm, hand, cfg, points, a, b, False)

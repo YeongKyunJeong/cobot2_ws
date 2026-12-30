@@ -14,17 +14,14 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from .book_task import fetch
-from .book_tidy import lying_pose, next_move
+from .book_tidy import SOFT, lying_pose, next_move
 from .choose import load_scene
 from .stage import Luck, play
 
-# 12월 29일 실기에서 잰 (책 자세, 옆 책이 있는 y 범위와 기울기, 옆 책이 기댄 철판의 y, 책을 받치려면 있어야 하는 옆 책의 y)
+# 책장에 꽂혀 있던 책의 자세. 12월 29일 실기에서 잰 방향을 두 철판 사이 가운데로 옮긴 값이다.
 STARTS = {
-    '똑바로 선 책': ([[-.03287, -.99889, .03373, 803.0], [-.02632, -.03287, -.99911, -164.5], [.99911, -.03373, -.02521, 151.5], [0, 0, 0, 1]],
-                (-116, -73, 8), -71),
-    '16도 기댄 책': ([[-.02562, -.99775, -.062, 800.2], [.2814, .05231, -.95816, -125.2], [.95925, -.04199, .27943, 146.8], [0, 0, 0, 1]],
-                (-107, -72, 11), -82, -119),
-    '비틀린 책': ([[-.03, -.95, .31, 797.3], [-.02, -.31, -.95, -136.2], [.999, -.03, -.01, 151.4], [0, 0, 0, 1]], (-116, -73, 8), -71),
+    '똑바로 선 책': [[-.03287, -.99889, .03373, 803.0], [-.02632, -.03287, -.99911, -128], [.99911, -.03373, -.02521, 151.5], [0, 0, 0, 1]],
+    '비틀린 책': [[-.03, -.95, .31, 797.3], [-.02, -.31, -.95, -128], [.999, -.03, -.01, 151.4], [0, 0, 0, 1]],
 }
 # 책을 준비할 때 이미 학생 책상에 있는 지우개와 펜. 정리할 때는 책보다 먼저 치워져 있다.
 OTHERS = {'item_eraser': {'center': [655, -470, 6.8], 'size': [28, 76, 19], 'mass': .03}, 'item_pen': {'center': [590, -398, 2.8], 'size': [11, 133, 11], 'mass': .012}}
@@ -35,22 +32,17 @@ def case(seed):
     r = np.random.default_rng(1000 + seed)
     luck = Luck(np.zeros(2), 0.0, r.uniform(.15, .6), r.uniform(.8, 1.25), r.uniform(.85, 1.1), r.normal(0, 1.5), slide=r.uniform(.2, .5),
                 com=r.uniform(5, 45))
-    return list(STARTS)[(0, 1, 0, 2)[seed % 4]], luck, r
+    return list(STARTS)[seed % 2], luck, r
 
 
-def scenes(name, back=False):
-    """(계획에 쓰는 배치, 시뮬에 쓰는 배치)를 만든다. 계획은 사진에서 잰 상자로, 시뮬은 실제로 기운 옆 책으로 한다."""
-    (low, high, lean), plate, *stands = STARTS[name][1:]
+def scenes(back=False):
+    """(계획에 쓰는 배치, 시뮬에 쓰는 배치)를 만든다. 시뮬에서는 옮길 책을 상자 대신 진짜 책으로 놓는다."""
     plan, real = load_scene(), load_scene()
-    plan['boxes']['virgil'].update(center=[835, (low + high) / 2, 151], size=[180, high - low, 300])
     for scene in (plan, real):
         scene['boxes'].update({} if back else {label: dict(spec) for label, spec in OTHERS.items()})
-    plan['places']['shelf_book']['home'] = -160
-    real['boxes']['virgil']['center'][1] = stands[0] if stands else low + 13.5
-    real['boxes']['slot_left']['center'][1] = plate
-    real['boxes']['books']['center'][1] -= 3
     real['boxes'].pop('desk_book')
-    return plan, real, lean
+    plan['softer'] = -SOFT                                           # 시뮬의 책은 책장이 눌리지 않아 더 밀면 책상 끝을 넘는다.
+    return plan, real
 
 
 def lying_now(parts):
@@ -75,9 +67,8 @@ def shaken(pose, r):
 
 def stage(job):
     """동작 하나를 계획하고 실행해 (이름, 메모, 끝난 책 조각들, 결과)를 반환한다. 계획이 없으면 ValueError다."""
-    name, back, true, seen, luck, window = job
-    plan, real, lean = scenes(name, back)
-    luck.lean = lean
+    _, back, true, seen, luck, window = job
+    plan, real = scenes(back)
     mission = next_move(plan, seen) if back else fetch(plan, seen)
     mission.pick = true
     if window:
@@ -101,7 +92,7 @@ def cycle(seed, window=False):
     name, luck, r = case(seed)
     lines = [f'{seed}번 {name}, 마찰 {luck.friction:.2f}, 무게 쏠림 {luck.com:.0f}mm, 무게 {luck.mass:.2f}배']
     good = {'준비': False, '정리': False}
-    pick = np.array(STARTS[name][0], float)
+    pick = np.array(STARTS[name], float)
     try:
         _, note, parts, states, moved, _ = alone((name, 0, pick, pick, luck, window))
         flat, hung = lying_now(parts), states['빼기'][0][-1][:3, 1][2]

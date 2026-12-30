@@ -34,22 +34,24 @@ class ItemFlow:
         self.condition = None  # 로봇 상태를 기다리는 조건 함수
         self.wanted = []  # 이번 작업이 다루는 품목 이름
         self.viewing = None  # 로봇이 멈춰서 보고 있는 구역
+        self.notice = ''  # 성공으로 끝낼 때 기본 설명 대신 보일 문구
 
     # 작업 규칙과의 연결 --------------------------------------------------------
 
     def begin(self, intent, subject, class_ids):
         """의도가 정해지면 호출한다. 목록 전체를 검사한 뒤 첫 단계를 요청한다."""
-        self.viewing = None
+        self.viewing, self.notice = None, ''
         try:
             if intent == 'CLEANUP':
                 if not self.records:
                     raise Failure('NO_RECORD', '이 세션에서 가져온 물품 기록이 없어 옮기지 않습니다.')
-                self.wanted = list(dict.fromkeys(r.item for r in self.records.values()))
+                self.wanted = self.to_tidy()
                 self.script = self.tidy()
             elif intent == 'RETURN':
                 self.wanted = read_items(intent, subject, class_ids, self.config)
                 brought = {record.item for record in self.records.values()}
-                if missing := [name for name in self.wanted if name not in brought]:
+                if missing := [self.items[name]['label'] for name in self.wanted
+                               if name not in brought]:
                     raise Failure('NO_RECORD', f'이 세션에서 가져온 기록이 없습니다: {", ".join(missing)}')
                 self.script = self.tidy()
             else:
@@ -58,6 +60,13 @@ class ItemFlow:
         except Failure as error:
             return self.logic.fail(error.code, error.detail)
         self.resume()
+
+    def to_tidy(self):
+        """전체 정리에서 다룰 품목 이름을 반환한다."""
+        return list(dict.fromkeys(r.item for r in self.records.values()))
+
+    def ended(self, outcome):
+        """로봇 동작이 끝날 때마다 다음 판단 전에 호출한다. 여기서는 순서 안에서 기록하므로 할 일이 없다."""
 
     def resume(self, value=None):
         """기다리던 결과가 오면 호출한다. 다음 단계를 요청하거나 작업을 끝낸다."""
@@ -103,9 +112,10 @@ class ItemFlow:
             if object_id:
                 _, on_desk = yield from self.spot(item, self.desk, 'INVENTORY', object_id)
             if not on_desk or on_desk.zone_id != target:
-                object_id = object_id or (yield from self.choose(item))
-                yield from self.need_free(item, self.desk, target)
-                if on_desk:
+                if not object_id:
+                    scene, found = yield from self.choose(item)
+                    object_id = found.object_id
+                elif on_desk:
                     scene, found = yield from self.spot_closed(item, object_id)
                 else:
                     scene, found = yield from self.spot(
@@ -120,10 +130,8 @@ class ItemFlow:
         for record in [r for r in self.records.values() if r.item in self.wanted]:
             item, home = self.items[record.item], self.items[record.item]['search_zone']
             self.logic.state.current_object_id = record.item
-            _, found = yield from self.spot_closed(item, record.object_id)
+            scene, found = yield from self.spot_closed(item, record.object_id)
             if found:
-                yield from self.need_free(item, home, record.origin)
-                scene, found = yield from self.spot_closed(item, record.object_id)
                 yield from self.transfer(record.item, scene, found, record.object_id,
                                          record.origin)
             yield from self.verify(item, home, record.origin, record.object_id)
@@ -144,17 +152,22 @@ class ItemFlow:
             state.completed_ids = [*state.completed_ids, name]
 
     def choose(self, item):
-        """찾는 구역에서 옮길 물체 하나를 정해 개별 ID를 반환한다. 여러 개면 사용자에게 묻는다."""
+        """출발지 관측과 이송할 물체를 반환한다. 사용자 선택을 기다렸으면 그 물체를 다시 찾는다."""
         yield from self.view(item['search_zone'])
-        found = find_objects((yield from self.look('LOCATE', item['search_zone'], item)), item)
+        scene = yield from self.look('LOCATE', item['search_zone'], item)
+        found = find_objects(scene, item)
         if not found:
             raise Failure('NOT_FOUND', f'{item["label"]}을(를) 찾지 못했습니다.')
         if len(found) == 1:
-            return found[0].object_id
+            return scene, found[0]
         choices = [Choice(choice_id=candidate.object_id, label=label)
                    for candidate, label in zip(found, choice_labels(found, item))]
-        return (yield lambda: self.logic.ask(
-            'SELECT_ITEM', f'어떤 {item["label"]}을 가져올까요?', choices, self.resume))
+        selected = yield lambda: self.logic.ask(
+            'SELECT_ITEM', f'어떤 {item["label"]}을 가져올까요?', choices, self.resume)
+        scene, chosen = yield from self.spot(item, item['search_zone'], 'LOCATE', selected)
+        if not chosen:
+            raise Failure('NOT_FOUND', f'고른 {item["label"]}을(를) 다시 찾지 못했습니다.')
+        return scene, chosen
 
     def spot(self, item, zone, purpose, object_id):
         """구역을 새로 촬영해 (Scene, 지정한 물체의 후보)를 반환한다. 없으면 후보가 None이다."""
@@ -185,15 +198,6 @@ class ItemFlow:
         answered = self.robot.now()
         yield lambda: self.wait(lambda: not self.robot.not_ready(True, answered), 'WAITING_USER',
                                 'WAIT_ROBOT_READY', '현장 안전 확인과 로봇 차단 해제를 기다립니다.')
-
-    def need_free(self, item, view, zone):
-        """놓을 구역이 비어 있는지 새로 확인한다. 비었다고 확인되지 않으면 Failure를 낸다."""
-        yield from self.view(view)
-        scene = yield from self.look('INVENTORY', zone, item)
-        if scene.occupancy == 'OCCUPIED':
-            raise Failure('ZONE_OCCUPIED', f'{zone}에 다른 물건이 있습니다.')
-        if scene.occupancy != 'FREE':
-            raise Failure('ZONE_UNKNOWN', f'{zone}이(가) 비었는지 확인하지 못했습니다.')
 
     def verify(self, item, view, zone, object_id):
         """지정한 물체가 구역에 놓였는지 새 관측으로 확인한다. 일치하지 않으면 Failure를 낸다."""

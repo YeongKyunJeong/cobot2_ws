@@ -157,7 +157,7 @@ class ManualControl:
 
     def unlock(self):
         """현장을 확인한 관리자의 요청으로 정지를 해제한다. 로봇은 움직이지 않는다."""
-        if not self.on:
+        if not self.on and not self.manager.active:    # 보류 중에는 수동 모드를 켤 수 없어 바로 해제한다.
             raise ManualError('수동 모드를 먼저 켜세요.')
         if self.robot.safety_state == 'EMERGENCY_STOP':
             raise ManualError('현장의 비상정지 버튼이 눌려 있습니다. 버튼을 직접 풀어야 합니다.')
