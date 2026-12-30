@@ -69,7 +69,7 @@
           board_lines: ["5x-1=9", "x=3"]
           check_state: FAILED
       # 요청문과 그 해석 결과. 요청문이 정확히 같을 때만 사용한다.
-      # number·subject·class_ids·detail은 생략할 수 있다. class_ids는 FETCH에서 가져올 품목이다.
+      # number·subject·class_ids·detail은 생략할 수 있다. class_ids는 FETCH에서 가져올, RETURN에서 정리할 품목이다.
       # 품목이 없으면 빈 목록([])을 적지 말고 class_ids를 생략한다.
       requests:
         solve: {text: "3번 문제 풀이를 써 줘", intent: SOLVE, number: "3"}
@@ -80,5 +80,6 @@
         hint: {text: "3번 힌트 주세요", intent: HINT, number: "3"}
         cleanup: {text: "공부 끝났어. 정리해 줘", intent: CLEANUP}
         cleanup_short: {text: "정리해 주세요", intent: CLEANUP}
+        return_pen: {text: "펜 정리해 주세요", intent: RETURN, class_ids: ["pen"]}
         fetch_book: {text: "수학책 주세요", intent: FETCH, class_ids: ["math_book"]}
         fetch_two: {text: "펜과 지우개 주세요", intent: FETCH, class_ids: ["pen", "eraser"]}

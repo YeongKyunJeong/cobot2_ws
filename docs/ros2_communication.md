@@ -98,7 +98,7 @@ flowchart LR
 
 | 액션 | 타입 · 서버 | 목표 → 피드백 → 결과 |
 | --- | --- | --- |
-| `/assistant/ai/interpret` | InterpretRequest · AI | 최종 요청문 → 해석 중 → PREPARE / FETCH / GRADE / HINT / SOLVE / CLEANUP, 과목, 문항 번호, 가져올 물품의 `class_ids` 또는 확인용 선택지 |
+| `/assistant/ai/interpret` | InterpretRequest · AI | 최종 요청문 → 해석 중 → PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP, 과목, 문항 번호, 가져오거나 정리할 물품의 `class_ids` 또는 확인용 선택지 |
 | `/assistant/ai/observe` | Observe · AI | 구역·찾을 대상·관측 목적 → 촬영·검출·판독 → 시각이 있는 Scene과 후보 목록 |
 | `/assistant/ai/grade` · 신규 제안 | GradePage · AI | 푼 페이지의 관측 ID → 판독·채점·피드백·힌트 생성 → 문항별 채점 상태, 피드백, 힌트 |
 | `/assistant/ai/speak` · 신규 제안 | Speak · AI | 읽을 문장 → 재생 중 → 재생 완료 여부 |

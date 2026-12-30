@@ -76,14 +76,15 @@ def view_routes(aims, config, scene, width=100, held=None, start=HOME, need=2, m
 
 def read_shots(folder, config):
     """저장한 사진들을 scan.merge가 받는 모양으로 읽는다."""
-    guess, result = config['camera_guess'], []
-    camera = pose_of(np.r_[np.radians(guess['turn']), guess['position']])
-    for path in sorted(folder.glob('*.json')):
-        shot = json.loads(path.read_text(encoding='utf-8'))
-        hand = wrist(shot['joints_deg'])
-        result.append((cv2.imread(str(path.with_suffix('.png'))), np.load(path.with_suffix('.npz'))['depth_mm'],
-                       np.array(shot['camera']['k']).reshape(3, 3), hand, hand @ camera))
-    return result
+    return [read_shot(path, config) for path in sorted(folder.glob('*.json'))]
+
+
+def read_shot(path, config):
+    """저장한 사진 한 장을 (사진, 깊이들, 렌즈, 손목 자세, 카메라 자세)로 읽는다. path는 json 파일이다."""
+    guess, shot = config['camera_guess'], json.loads(path.read_text(encoding='utf-8'))
+    camera, hand = pose_of(np.r_[np.radians(guess['turn']), guess['position']]), wrist(shot['joints_deg'])
+    return (cv2.imread(str(path.with_suffix('.png'))), np.load(path.with_suffix('.npz'))['depth_mm'],
+            np.array(shot['camera']['k']).reshape(3, 3), hand, hand @ camera)
 
 
 def thin(path, close=1.0):
@@ -161,7 +162,7 @@ class Worker:
         return False
 
     def back(self):
-        """온 길을 거꾸로 돌아가 HOME으로 간다. 쥔 물건은 집었던 자리에 내려놓는다. 끝까지 왔으면 True다."""
+        """온 길을 거꾸로 돌아가 떠난 자세로 간다. 쥔 물건은 집었던 자리에 내려놓는다. 끝까지 왔으면 True다."""
         if self.ask('\n온 길로 천천히 되돌아갑니다. 길을 보고 Enter (다른 글자면 여기서 그대로 끝내기): ').strip():
             return False
         speed = self.config['real']['slow_deg_s']
@@ -171,7 +172,7 @@ class Worker:
                 self.holding = None
             self.arm.move(np.degrees(self.trail[-1]), np.degrees(self.trail[-2]), speed)
             self.trail.pop()
-        say('HOME으로 돌아왔습니다')
+        say('떠난 자세로 돌아왔습니다')
         return True
 
     def run(self, steps):
@@ -196,7 +197,7 @@ class Worker:
             if not self.confirm(f'[{step.name}] 비상정지에 손을 두세요.'):
                 return False
             path = step.path
-            if self.step and step.name in ('다가가기', '내려놓기', '책등에 다가가기', '꽂기'):    # 닿기 직전에 멈춰 눈으로 확인한다.
+            if self.step and (step.name in ('다가가기', '내려놓기', '책등에 다가가기', '윗변에 다가가기', '꽂기', '책등 앞까지') or step.name.endswith('에 내려가기')):    # 닿기 직전에 멈춰 눈으로 확인한다.
                 left = np.linalg.norm(hand_of(path)[:, :3, 3] - tip, axis=1)
                 stop = int(np.flatnonzero(left >= near)[-1]) if (left >= near).any() else 0
                 self.walk(thin(path[:stop + 1]), True)

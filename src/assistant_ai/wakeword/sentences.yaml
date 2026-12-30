@@ -15,12 +15,16 @@ commands:
     "선생님, 수학책이랑 펜 주세요": FETCH math_book pen
     "선생님, 펜하고 지우개 갖다주세요": FETCH pen eraser
     "선생님, 지우개랑 수학책이랑 펜 주세요": FETCH eraser math_book pen
+    "선생님, 공부 준비해 주세요": FETCH math_book pen eraser
     "수학책 주세요": FETCH math_book
     "펜 주세요": FETCH pen
     "지우개 주세요": FETCH eraser
     "선생님, 다 풀었어요": GRADE
     "다 풀었어요": GRADE
     "선생님, 정리해 주세요": CLEANUP
+    "선생님, 수학책 정리해 주세요": RETURN math_book
+    "선생님, 펜 정리해 주세요": RETURN pen
+    "선생님, 지우개 정리해 주세요": RETURN eraser
     "선생님, 1번 힌트 주세요": HINT 1
     "선생님, 2번 힌트 주세요": HINT 2
     "선생님, 3번 힌트 주세요": HINT 3
@@ -34,6 +38,7 @@ commands:
     "선생님, 칠판지우개 주세요": UNKNOWN
     "선생님, 펜 말고 다른 거 주세요": UNKNOWN
     "선생님, 수학책 어디 있어요?": UNKNOWN
+    "선생님, 공부 준비 다 했어요": UNKNOWN
     "선생님이 책을 주셨어": UNKNOWN
 
 # 로봇의 확인 질문에 대한 대답. "true"는 긍정, "false"는 부정이다.

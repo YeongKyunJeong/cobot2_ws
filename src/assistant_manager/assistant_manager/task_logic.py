@@ -40,7 +40,7 @@ class TaskLogic:
         self.subject, self.class_ids = '', []  # 해석 결과의 과목과 가져올 종류 ID
         self.on_answer = None  # 현재 질문의 답을 받을 함수
         self.selected = None  # 확인 중인 (관측 ID, ProblemCandidate 원본)
-        self.intents = {'PREPARE': self.start_items, 'FETCH': self.start_items,
+        self.intents = {'PREPARE': self.start_items, 'FETCH': self.start_items, 'RETURN': self.start_items,
                         'CLEANUP': self.start_items, 'GRADE': self.start_grade,
                         'HINT': self.start_hint, 'SOLVE': self.start_solve}
 
@@ -146,7 +146,7 @@ class TaskLogic:
                    if item.choice_id in self.intents]
         self.state.problem_number = outcome.data.get('problem_number', '')
         self.subject = outcome.data.get('subject', '')
-        if intent == 'FETCH':
+        if intent in ('FETCH', 'RETURN'):
             self.class_ids = list(outcome.data.get('class_ids', []))
         if intent in self.intents:
             self.start_intent(intent)

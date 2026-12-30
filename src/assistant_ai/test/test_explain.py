@@ -1,4 +1,6 @@
 """계산식의 답, 힌트, 풀이 문장을 검사한다. 기준 답은 78, 79쪽의 실제 문제에서 골랐다."""
+import re
+
 import pytest
 
 from assistant_ai.explain import clean, explain
@@ -17,7 +19,8 @@ def test_answer(latex, answer):
     result, hint, steps, board = explain(latex)
     assert result == answer
     assert 1 <= len(steps) <= 5 and steps[-1].endswith(f'답은 {answer}입니다.')
-    assert board[-1].lstrip('=') == answer and set(''.join(board)) <= set('0123456789+-=×/')
+    assert re.sub(r'\\frac\{(\d+)\}\{(\d+)\}', r'\1/\2', board[-1]).lstrip('=') == answer
+    assert len(board) <= 3 and not set('÷/^') & set(''.join(board))
     assert 1 <= hint.count('.') <= 2 and not any(letter.isdigit() for letter in hint)
 
 
@@ -39,9 +42,11 @@ def test_clean():
 
 
 @pytest.mark.parametrize('text, lines', [
-    ('(-9/20)÷(-6)×(-4/3)', ['-9/20×1/6×4/3', '=-1/10']),
-    ('(-3)^3-(-2)^4÷(-4)×5', ['-27+16×1/4×5', '=-27+20', '=-7']),
-    ('3+5-10', ['3+5-10', '=-2']), ('5×0+2', ['0+2', '=2'])])
+    ('(-9/20)÷(-6)×(-4/3)',
+     [r'\left(-\frac{9}{20}\right)×\left(-\frac{1}{6}\right)×\left(-\frac{4}{3}\right)', r'=-\frac{1}{10}']),
+    ('(-3)^3-(-2)^4÷(-4)×5', [r'-27-16×\left(-\frac{1}{4}\right)×5', '=-27-(-20)', '=-7']),
+    ('(-8)×3', ['(-8)×3', '=-24']), ('-(-2)×(-3)', ['-(-2)×(-3)', '=-6']),
+    ('3+5-10', ['3+5-10', '=-2']), ('5×0+2', ['5×0+2', '=0+2', '=2'])])
 def test_board(text, lines):
-    """판서할 줄은 부호를 모아 괄호 없이 쓰고, 같은 줄을 두 번 쓰지 않는다."""
+    """판서할 줄은 분수를 세로로, 음수를 괄호로 쓰고, 같은 줄을 두 번 쓰지 않는다."""
     assert explain(text)[3] == lines

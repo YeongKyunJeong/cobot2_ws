@@ -52,14 +52,15 @@ def join_terms(terms):
 
 
 def write_lines(flat, results, answer):
-    """판서할 수식 줄을 만든다. 부호를 항마다 하나로 모아 괄호와 나눗셈 기호 없이 짧게 쓴다."""
+    """판서할 수식 줄을 LaTeX로 만든다. 나눗셈은 역수의 곱셈으로, 분수는 세로로, 곱하거나 더하는 음수는 괄호로 쓴다."""
     def line(terms):
-        """[(음수인지, 글자)]를 빈칸 없는 식 하나로 만든다."""
-        text = ''.join(('-' if minus else '+') + part for minus, part in terms)
-        return text.lstrip('+')
-    lines = [line([(sign * value < 0, '×'.join(str(abs(number)) for number in numbers) if value else '0')
-                   for (sign, numbers), (_, value) in zip(flat, results)]),
-             line([(sign * value < 0, str(abs(value))) for sign, value in results]), str(answer)]
+        """[(부호, 수 목록)]을 식 하나로 만든다. 식 맨 앞에 혼자 있는 음수만 괄호를 뺀다."""
+        return join_terms([(sign, '×'.join(show(value, first=not index and sign > 0 and len(numbers) == 1)
+                                           for value in numbers))
+                           for index, (sign, numbers) in enumerate(terms)]).replace(' ', '')
+    lines = [line(flat), line([(sign, [value]) for sign, value in results]) if len(flat) > 1 else str(answer), str(answer)]
+    lines = [re.sub(r'(\d+)/(\d+)', r'\\frac{\1}{\2}', text) for text in lines]
+    lines = [re.sub(r'\((-\\frac[^)]*)\)', r'\\left(\1\\right)', text) for text in lines]  # 괄호를 분수 높이에 맞춘다
     kept = [text for index, text in enumerate(lines) if text not in lines[:index]]
     return kept[:1] + ['=' + text for text in kept[1:]]
 

@@ -1,6 +1,8 @@
 """실기에서 읽힌 그리퍼 값으로 잡힘 판정을 시험한다. 실제 그리퍼에는 접근하지 않는다."""
+import numpy as np
 import pytest
 
+from assistant_grasp.shelf import find_spine
 from assistant_grasp.gripper import closing_push
 from assistant_grasp.real import Worker, squeeze
 
@@ -36,3 +38,15 @@ def test_grip_decision(size, real, good):
 def test_empty_close_stays_above_floor(size):
     """헛잡아 끝까지 닫혀도 손끝이 바닥 여유(4mm)보다 적게 내려간다."""
     assert squeeze(size) >= 6 and closing_push(size, max(size - squeeze(size), 0)) < 4
+
+
+def test_spine_is_found_when_pages_fan_out():
+    """윗부분이 벌어져 종이 윗면이 책등보다 넓게 보여도 책등을 찾는다. 누운 책은 그대로 거절한다."""
+    random = np.random.default_rng(0)
+    spine = np.c_[random.normal(694, .5, 3000), random.uniform(-175, -165, 3000), random.uniform(5, 300, 3000)]
+    pages = np.c_[random.uniform(694, 890, 9000), random.uniform(-195, -130, 9000), random.normal(303, .5, 9000)]
+    points = np.r_[spine, pages]
+    found = find_spine(points, np.ones(len(points), bool))
+    assert np.abs(found.center - [694, -170, 152]).max() < 5 and found.lean < 3
+    with pytest.raises(ValueError, match='서 있지'):
+        find_spine(pages, np.ones(len(pages), bool))

@@ -15,6 +15,7 @@ import yaml
 
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE))
+from assistant_ai.clock import answer_time  # noqa: E402
 from assistant_ai.intent import KEYWORDS, ask_number, ask_page, choose, interpret  # noqa: E402
 from assistant_ai.speaker import Voice, play, read_sound  # noqa: E402
 from assistant_ai.speech import load_model, loudness, split_speech, transcribe  # noqa: E402
@@ -43,7 +44,8 @@ def main():
                     lambda text: ask_number(text, keywords) or guess(text),
                     lambda text: choose(text, [(True, '맞아요'), (False, '아니에요')],
                                         config['yes_words'], config['no_words']),
-                    config['phantoms'], lambda text: ask_page(text, keywords))
+                    config['phantoms'], lambda text: ask_page(text, keywords),
+                    lambda text: answer_time(text, config['time_sentences'], config['utc_offset_hours']))
     print('모델을 불러오는 중...')
     model = load_model(config['whisper_model'])
     empty = np.zeros(0, np.float32)

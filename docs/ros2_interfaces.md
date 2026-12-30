@@ -314,9 +314,9 @@ string detail
 string stage
 ```
 
-`intent`는 PREPARE / FETCH / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+`intent`는 PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH, “펜 정리해 주세요”처럼 지정한 물품만 정리하면 RETURN, 물품 없이 “정리해 주세요”면 CLEANUP이다. “공부 준비해 주세요”는 AI가 `["math_book", "pen", "eraser"]`을 담은 FETCH로 보낸다. RETURN은 CLEANUP과 달리 세션을 닫지 않는다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
 
-`class_ids`는 FETCH에서 가져올 물품의 종류 ID를 말한 순서대로 담는다. “펜과 지우개 주세요”는 `["pen", "eraser"]`다. 다른 의도는 빈 배열을 보내며 작업 관리자도 FETCH에서만 읽는다. 목록이 비었거나 공백·미등록 ID가 섞이면 동작 전에 전체를 `INVALID_ITEMS`로 거절한다. `detail`은 설명과 오류 사유에만 쓰고 품목을 넣지 않는다.
+`class_ids`는 FETCH에서 가져올, RETURN에서 정리할 물품의 종류 ID를 말한 순서대로 담는다. “펜과 지우개 주세요”는 `["pen", "eraser"]`다. 다른 의도는 빈 배열을 보내며 작업 관리자도 두 의도에서만 읽는다. 목록이 비었거나 공백·미등록 ID가 섞이면 동작 전에 전체를 `INVALID_ITEMS`로 거절한다. `detail`은 설명과 오류 사유에만 쓰고 품목을 넣지 않는다.
 
 ### action/Observe.action
 

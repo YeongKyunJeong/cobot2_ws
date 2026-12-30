@@ -7,7 +7,7 @@ import yaml
 from assistant_ai.intent import KEYWORDS as KEYS
 from assistant_ai.intent import ask_number, ask_page, choose, find_number, find_page, interpret
 from assistant_ai.llm import to_sentences
-from assistant_ai.solver import solve
+from assistant_ai.solver import introduce, solve
 
 CONFIG = yaml.safe_load((Path(__file__).parents[1] / 'config/ai.yaml').read_text())
 CONFIG = CONFIG['/**']['ros__parameters']
@@ -32,7 +32,8 @@ def test_interpret(text, expected):
 @pytest.mark.parametrize('text,items', [
     ('수학책 주세요', ['math_book']), ('펜 주세요.', ['pen']), ('지우개 좀 줄래요?', ['eraser']),
     ('펜과 지우개 주세요', ['pen', 'eraser']), ('지우개랑 펜 가져다줘', ['eraser', 'pen']),
-    ('수학책, 펜, 지우개 주세요', ['math_book', 'pen', 'eraser']), ('펜 펜 주세요', ['pen'])])
+    ('수학책, 펜, 지우개 주세요', ['math_book', 'pen', 'eraser']), ('펜 펜 주세요', ['pen']),
+    ('공부 준비해주세요.', ['math_book', 'pen', 'eraser']), ('공부 준비해 줘', ['math_book', 'pen', 'eraser'])])
 def test_fetch(text, items):
     """달라고 한 물건을 말한 순서대로 찾는지 확인한다."""
     assert interpret(text, KEYWORDS)[0::3] == ('FETCH', items)
@@ -41,14 +42,30 @@ def test_fetch(text, items):
 @pytest.mark.parametrize('text', [
     '펜', '주세요', '칠판지우개 주세요', '칠판 지우개 주세요', '펜 주지 마세요', '펜 말고 지우개 주세요',
     '책상 주세요', '펜 쓰는 법 알려줘', '지우개로 지워 주세요', '친구가 펜 줬어요', '물 주세요',
-    '랑 펜 주세요', '이랑 지우개 주세요', '하고 펜 주세요'])
+    '랑 펜 주세요', '이랑 지우개 주세요', '하고 펜 주세요', '공부 준비 다 했어요', '공부 준비하지 마세요', '준비해 주세요'])
 def test_not_fetch(text):
     """다른 말이 섞이면 로봇이 움직이는 명령으로 보지 않는지 확인한다."""
     assert interpret(text, KEYWORDS)[0] == 'UNKNOWN'
 
 
+@pytest.mark.parametrize('text,items', [
+    ('수학책 정리해 주세요', ['math_book']), ('펜 정리해주세요.', ['pen']), ('지우개 정리해 줘', ['eraser']),
+    ('지우개랑 펜 정리해 주세요', ['eraser', 'pen'])])
+def test_return(text, items):
+    """정리해 달라고 한 물건만 말한 순서대로 찾는지 확인한다."""
+    assert interpret(text, KEYWORDS)[0::3] == ('RETURN', items)
+
+
+@pytest.mark.parametrize('text', [
+    '책상 정리해 주세요', '칠판지우개 정리해 주세요', '펜 정리하지 마세요', '펜 정리하고 지우개 주세요',
+    '펜 주세요 정리해 주세요', '랑 펜 정리해 주세요', '펜 말고 지우개 정리해 주세요'])
+def test_not_return(text):
+    """다른 말이 섞이면 정리 명령으로 보지 않는지 확인한다."""
+    assert interpret(text, KEYWORDS)[0] == 'UNKNOWN'
+
+
 @pytest.mark.parametrize('intent,items,number', [
-    ('FETCH', ['pen', 'eraser'], ''), ('HINT', [], '3'), ('SOLVE', [], '3'),
+    ('FETCH', ['pen', 'eraser'], ''), ('RETURN', ['pen'], ''), ('RETURN', ['math_book', 'eraser'], ''), ('HINT', [], '3'), ('SOLVE', [], '3'),
     ('GRADE', [], ''), ('CLEANUP', [], '')])
 def test_llm_sentence(intent, items, number):
     """LLM의 답에서 만든 명령 문장을 규칙이 같은 뜻으로 읽는지 확인한다."""
@@ -59,17 +76,24 @@ def test_llm_sentence(intent, items, number):
 
 def test_llm_nothing():
     """명령이 아니거나 물건이 없는 답은 버리는지 확인한다."""
-    for intent in ('NONE', 'FETCH'):
+    for intent in ('NONE', 'FETCH', 'RETURN'):
         assert to_sentences(intent, [], '') is None
 
 
 def test_solve():
     """계산식과 예제는 해설과 판서 줄을 함께 주고 다른 문제는 거절하는지 확인한다."""
-    assert solve('2x + 3 = 11', EXAMPLE)['check_state'] == 'PASSED'
-    real = solve('(-2)^2 \\times 3', EXAMPLE)
-    assert real['answer'] == '12' and real['explanation'] and real['board_lines']
-    other = solve('x+1=2', EXAMPLE)
+    assert solve('2x + 3 = 11', EXAMPLE, '안내')['check_state'] == 'PASSED'
+    real = solve('(-2)^2 \\times 3', EXAMPLE, '안내')
+    assert real['answer'] == '12' and real['board_lines']
+    assert real['explanation'].split('\n')[0] == '안내' and real['explanation'].count('\n') >= 1
+    other = solve('x+1=2', EXAMPLE, '안내')
     assert other['code'] == 'NOT_IMPLEMENTED' and 'board_lines' not in other
+
+
+def test_introduce():
+    """안내에 문항 번호를 넣고, 번호를 모르면 빼는지 확인한다."""
+    assert introduce('9', CONFIG['solve_intro']) == '9번 문제를 풀어 볼게요. 먼저 식을 잘 봐 주세요.'
+    assert introduce('', CONFIG['solve_intro']) == '문제를 풀어 볼게요. 먼저 식을 잘 봐 주세요.'
 
 
 NUMBERS = [('q2', '2번'), ('q3', '3번')]

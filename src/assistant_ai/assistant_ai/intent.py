@@ -2,8 +2,10 @@
 import re
 
 INTENTS = ('GRADE', 'HINT', 'SOLVE', 'CLEANUP')  # 정해진 문장으로만 받는 명령
-ITEMS = ('math_book', 'pen', 'eraser')  # 학생에게 가져다줄 수 있는 물건
-KEYWORDS = (*INTENTS, 'math', *ITEMS, 'fetch', 'filler')  # 설정에서 읽는 단어 목록
+ITEMS = ('math_book', 'pen', 'eraser')  # 학생에게 가져다주고 정리할 수 있는 물건
+STUDY_ITEMS = ('math_book', 'pen', 'eraser')  # "공부 준비해 주세요"에 가져다줄 물건과 순서
+VERBS = {'FETCH': 'fetch', 'RETURN': 'tidy'}  # 물건 이름이 필요한 의도: 부탁하는 말의 단어 목록
+KEYWORDS = (*INTENTS, 'prepare', 'math', *ITEMS, *VERBS.values(), 'filler')  # 설정에서 읽는 단어 목록
 
 
 def either(words):
@@ -72,17 +74,17 @@ def find_page(text):
     return sides[0] if len(sides) == 1 and not re.search('말고|아니|아냐|아뇨', text) else ''
 
 
-def find_items(text, keywords):
-    """물건을 달라는 문장이면 말한 순서대로 물건 이름 목록을, 아니면 빈 목록을 반환한다.
+def find_items(text, keywords, verb):
+    """물건을 달라거나(verb가 fetch) 정리해 달라는(tidy) 문장이면 말한 순서대로 물건 이름 목록을, 아니면 빈 목록을 반환한다.
 
-    로봇이 움직이는 명령이라 물건 이름, 달라는 말, 조사 외에 다른 말이 섞이면 인정하지 않는다.
+    로봇이 움직이는 명령이라 물건 이름, 부탁하는 말, 조사 외에 다른 말이 섞이면 인정하지 않는다.
     "랑 펜 주세요"처럼 조사로 시작하면 앞 물건이 잘린 것이므로 인정하지 않는다.
     """
     if re.match(r'\s*(이랑|랑|하고|과|와)\s', text):
         return []
     names = {word: item for item in ITEMS for word in keywords[item]}
     found = re.findall(either(names), text)
-    rest, asked = re.subn(either(keywords['fetch']), ' ', re.sub(either(names), ' ', text))
+    rest, asked = re.subn(either(keywords[verb]), ' ', re.sub(either(names), ' ', text))
     rest = re.sub(either(keywords['filler']) + r'|[\s,.!?~]', '', rest)
     return list(dict.fromkeys(names[word] for word in found)) if asked and not rest else []
 
@@ -92,15 +94,20 @@ def interpret(text, keywords):
 
     keywords는 KEYWORDS를 키로 하는 단어 목록이다.
     아는 명령이 아니면 UNKNOWN이다. 과목과 번호가 없으면 빈 문자열이다.
-    물건 목록은 의도가 FETCH(말한 물건만 가져오기)일 때만 채운다.
+    물건 목록은 FETCH(말한 물건만 가져오기)와 RETURN(말한 물건만 정리)일 때만 채운다.
+    "공부 준비해 주세요"는 STUDY_ITEMS를 모두 달라는 FETCH다. 물건 이름 없는 "정리해 주세요"는 가져온 물건을 모두 정리하는 CLEANUP이다.
     """
     subject = 'math' if any(word in text for word in keywords['math']) else ''
     for intent in INTENTS:
         matched, number = match_sentence(text, keywords[intent])
         if matched:
             return intent, subject, number, []
-    items = find_items(text, keywords)
-    return 'FETCH' if items else 'UNKNOWN', subject, '', items
+    if match_sentence(text, keywords['prepare'])[0]:
+        return 'FETCH', subject, '', list(STUDY_ITEMS)
+    for intent, verb in VERBS.items():
+        if items := find_items(text, keywords, verb):
+            return intent, subject, '', items
+    return 'UNKNOWN', subject, '', []
 
 
 def choose(text, choices, yes_words, no_words):
