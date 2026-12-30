@@ -2,9 +2,13 @@
 """카메라 화면에 찾은 물건의 테두리, 이름, 확신도를 그려 보여 준다. 로봇에는 아무 명령도 보내지 않는다.
 
 사용법: .venv/bin/python scripts/camera_view.py     끝내기: 창에서 q 또는 Esc
+같은 화면을 /camera_view/image_raw로도 내보내므로 rqt에서도 테두리가 보인다. 이 파일이 켜져 있어야 한다.
+        ros2 run rqt_image_view rqt_image_view /camera_view/image_raw
+영상이 끊기면 창을 닫지 않고 다시 들어올 때까지 기다린다.
 이름: math_book 수학책, pen 펜, eraser 지우개, board_eraser 보드 지우개
 """
 import argparse
+from array import array
 import sys
 import time
 
@@ -14,6 +18,7 @@ import numpy as np
 from capture_photos import CAMERA, ROOT, to_array
 
 sys.path.insert(0, str(ROOT/'src/assistant_grasp'))
+OUTPUT = '/camera_view/image_raw'  # 테두리를 그린 영상
 
 
 def draw(image, found):
@@ -47,19 +52,28 @@ def main():
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Image
-    latest, started = {}, time.monotonic()
+    latest = dict(at=time.monotonic())
     rclpy.init(args=[])
     node = rclpy.create_node('camera_view')
-    node.create_subscription(Image, args.camera+'/color/image_raw',
-                             lambda m: latest.update(image=m, at=time.monotonic()), qos_profile_sensor_data)
+
+    def listen():
+        return node.create_subscription(Image, args.camera+'/color/image_raw',
+                                        lambda m: latest.update(image=m, at=time.monotonic()), qos_profile_sensor_data)
+    source, output = listen(), node.create_publisher(Image, OUTPUT, 1)
     try:
         while True:
             rclpy.spin_once(node, timeout_sec=.05)
-            if time.monotonic()-latest.get('at', started) > 10:
-                raise SystemExit('카메라 영상이 10초 동안 안 들어옴. 카메라 실행 터미널을 확인하세요')
+            if time.monotonic()-latest['at'] > 5:
+                print('카메라 영상이 5초 동안 안 들어옴. 다시 연결합니다. 계속되면 카메라 실행 터미널을 확인하세요', flush=True)
+                node.destroy_subscription(source)
+                source, latest['at'] = listen(), time.monotonic()
             if 'image' in latest:
-                image = to_array(latest.pop('image'))
-                cv2.imshow('camera_view', cv2.resize(draw(image, finder.find(image)), None, fx=.75, fy=.75))
+                message = latest.pop('image')
+                image = to_array(message)
+                view = draw(image, finder.find(image))
+                output.publish(Image(header=message.header, height=view.shape[0], width=view.shape[1], encoding='bgr8',
+                                     step=view.shape[1]*3, data=array('B', view.tobytes())))
+                cv2.imshow('camera_view', cv2.resize(view, None, fx=.75, fy=.75))
             if cv2.waitKey(1) & 0xff in (27, ord('q')):
                 return
     except KeyboardInterrupt:

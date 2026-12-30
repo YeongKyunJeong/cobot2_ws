@@ -90,6 +90,30 @@ def test_refuses_far_or_raised():
         ev.new_grasp(TAUGHT, ref, dict(ref, floor=12.))
 
 
+@pytest.mark.parametrize('move,yaw', [((0, 0), 0.), ((60, -40), 0.), ((-20, 30), 35.), ((0, 0), -70.)])
+def test_return_puts_eraser_back(move, yaw):
+    """위치 4 근처 어디에 놓여 있어도 집어서 위치 1에 놓으면 지우개가 기준 자리로 온다."""
+    ref = dict(xy=[448., -111.], yaw=173., floor=1.)
+    grasp, place = (np.array(POSES['eraser_'+k]['tcp_base_mm_deg'], float) for k in ('grasp', 'place'))
+    xy = place[:2]+move
+    at = ev.back_grasp(grasp, place, ref, dict(xy=xy, yaw=(173+yaw) % 180, floor=1.))
+    new = ev.moved_grasp.moved(POSES, 'eraser_place', 'eraser_carry', at)['eraser_place']['tcp_base_mm_deg']
+    assert new[2] == place[2]
+    held = np.linalg.inv(ev.matrix(np.array(new)))@np.r_[xy, 10., 1]        # 집게에서 본 지우개 가운데
+    back = ev.matrix(grasp)@held
+    assert np.linalg.norm(back[:2]-ref['xy']) < 1
+    axis = ev.matrix(grasp)[:3, :3]@ev.matrix(np.array(new))[:3, :3].T@[np.cos(np.radians(173+yaw)), np.sin(np.radians(173+yaw)), 0]
+    assert abs((np.degrees(np.arctan2(axis[1], axis[0]))-173+90) % 180-90) < .5
+
+
+def test_return_refuses_far_or_raised():
+    ref, place = dict(xy=[448., -111.], yaw=0., floor=1.), np.array(POSES['eraser_place']['tcp_base_mm_deg'], float)
+    with pytest.raises(ValueError, match='떨어져'):
+        ev.back_grasp(TAUGHT, place, ref, dict(ref))
+    with pytest.raises(ValueError, match='바닥에서'):
+        ev.back_grasp(TAUGHT, place, ref, dict(ref, xy=place[:2], floor=12.))
+
+
 def test_flip_keeps_placement():
     """네 자세를 모두 180도 돌리므로 잡은 지우개가 놓이는 방향은 그대로다."""
     new = ev.flipped(POSES)
@@ -127,7 +151,7 @@ def test_always_returns_home(monkeypatch, answers, error):
     monkeypatch.setattr(ev.common.common, 'AUTO', True)
     base = np.array(HOME['home_tcp_base_mm_deg'], float)
 
-    def go(arm, _, spot, __, start):
+    def go(arm, _, spot, __, start, near=None):
         arm.check_joints(start[1])
         target = np.r_[spot, 0, 0, 0], np.r_[spot, 1, 1, 1]
         arm.joint(target[1], target[0])
@@ -175,3 +199,17 @@ def test_missing_depth_at_edges():
     holes[:, mask > 0] = 0
     with pytest.raises(ValueError, match='깊이'):
         ev.measure(None, holes, LENS, eye, finder)
+
+
+def test_far_view_stops_where_arm_reaches(monkeypatch):
+    """먼 물건은 팔이 닿는 데까지만 다가가 본다. 첫 자리(near 없음)는 닿지 않으면 멈춘다."""
+    def target(arm, home, spot, camera, start):
+        if spot[0] > 500:
+            raise ValueError('팔이 닿지 않음')
+        return np.r_[spot, 0, 0, 0], np.zeros(6)
+    monkeypatch.setattr(ev, 'view_target', target)
+    arm = SimpleNamespace(check_joints=lambda q: None, joint=lambda q, pose: None)
+    got = ev.go_view(arm, None, [600, -200, 5], None, (0, 0), [350, -200, 5])
+    assert got[0][0] == pytest.approx(450)
+    with pytest.raises(ValueError, match='닿지'):
+        ev.go_view(arm, None, [600, -200, 5], None, (0, 0))
