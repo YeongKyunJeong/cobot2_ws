@@ -43,9 +43,7 @@ TURN_STEPS = (
     *pen_pick.STEPS[:5],
     ('J', 'lift', 'carry_half', True, '놓을 곳 위로 옮깁니다'),
     ('J', 'carry_half', 'carry', True, '놓을 곳 위에서 손목을 돌려 펜 방향을 맞춥니다'),
-    *pen_pick.STEPS[6:9],
-    ('J', 'carry', 'carry_half', False, '손목을 되돌립니다'),
-    ('J', 'carry_half', 'home', False, 'HOME으로 갑니다'),
+    *pen_pick.STEPS[6:],
 )
 # 돌려놓기에서 펜이 많이 돌아가 있으면 펜 위에서 손목을 나눠 돌린다. 연필꽂이에 넣는 동작은 pen_pick.BACK_STEPS와 같다.
 TURN_BACK_STEPS = (
@@ -57,14 +55,14 @@ TURN_BACK_STEPS = (
     ('J', 'desk_half', 'holder_above', True, '연필꽂이 위로 옮깁니다'),
     *pen_pick.BACK_STEPS[6:],
 )
-# 보드 지우개를 찾은 자리에서 집어 저장한 자리 위(back)로 오는 순서. half는 손목을 많이 돌릴 때만 거친다.
+# 보드 지우개를 찾은 자리에서 집어 보드 위(board)로 바로 가는 순서. half는 손목을 많이 돌릴 때만 거친다.
 BOARD_STEPS = (
     ('open', 'home', 'home', False, '그리퍼를 96 mm로 엽니다'),
     ('J', 'home', 'above', False, '지우개 5 cm 위로 갑니다. 가는 길에 물건과 사람이 없어야 합니다'),
     ('S', 'above', 'grasp', False, '지우개로 내려갑니다. 지우개가 두 손가락 사이에 있어야 합니다'),
     ('close', 'grasp', 'grasp', False, f'{board_erase.CLOSE_MM:g} mm를 목표로 {board_erase.FORCE_N:.0f} N으로 닫습니다'),
     ('S', 'grasp', 'above', True, '지우개를 들어 올립니다'),
-    ('J', 'above', 'back', True, '저장한 지우개 자리 위로 옮깁니다'),
+    ('J', 'above', 'board', True, '보드의 지우기 시작하는 곳 위로 옮깁니다'),
 )
 BOARD_TURN_STEPS = (
     BOARD_STEPS[0],
@@ -72,7 +70,7 @@ BOARD_TURN_STEPS = (
     ('J', 'half', 'above', False, '지우개 위에서 손목을 지우개 방향으로 돌립니다'),
     *BOARD_STEPS[2:5],
     ('J', 'above', 'half', True, '손목을 되돌립니다'),
-    ('J', 'half', 'back', True, BOARD_STEPS[5][4]),
+    ('J', 'half', 'board', True, BOARD_STEPS[5][4]),
 )
 # 보드 왼쪽은 오른쪽보다 세게 눌린다(왼쪽 24~27 N, 오른쪽 15 N). 처음 댈 때는 33~37 N이라 한계 35 N에 걸렸다(2026-12-30).
 # 5 N에 닿는 높이에서 2.7 mm 더 눌러 33~37 N이므로 1 mm에 11 N쯤이다. 왼쪽 두 모서리만 1 mm 덜 누른다.
@@ -176,7 +174,7 @@ class NearWrist:
         return result
 
 
-def cup_plan(arm, home, poses, ref, now):
+def cup_plan(arm, home, poses, ref, now, view=None):
     """기준에서 펜 윗부분이 옮겨지고 기댄 방향이 돌아간 만큼 저장한 잡는 자세를 옮겨 한 사이클을 검사한다.
 
     집게는 180도 돌아도 같으므로 덜 도는 쪽을 먼저 해 본다. 손목이 너무 돌면 최대 45도 덜 돌려 잡는다.
@@ -205,7 +203,7 @@ def cup_plan(arm, home, poses, ref, now):
                 first, last = (reach(arm, home, np.array(changed[k]['tcp_base_mm_deg'], float))[5] for k in ('pen_lift', 'pen_carry'))
                 changed['pen_carry_half'] = turned(changed['pen_carry'], (last-first)/2)
             with ev.log_only():
-                points = pen_pick.plan(arm, home, changed, names, steps)
+                points, steps = ev.plan_from(arm, home, changed, names, steps, view=view)
         except ValueError as error:
             reasons.append(str(error))
             continue
@@ -253,6 +251,7 @@ def carry_pen(arm, hand, cfg, points, steps, seen=None, least=HELD_MM, label='�
         pen_pick.run(arm, hand, cfg, points, 0, steps, least=least, seen=seen)
     except pen_pick.EmptyHand as error:
         print(f'{error}. 집게를 열고 HOME으로 돌아갑니다')
+        steps = [(s[0], *('home' if name == 'view' else name for name in s[1:3]), *s[3:]) for s in steps]  # 보던 자리 대신 HOME으로 간다.
         close = [s[0] for s in steps].index('close')
         back = [(s[0], s[2], s[1], False, 'HOME으로 갑니다' if s[1] == 'home' else '온 길로 되돌아갑니다') for s in steps[close-1:0:-1]]
         if error.at != steps[close][1]:           # 이미 들어 올린 뒤다.
@@ -337,6 +336,15 @@ def saved(pose):
 class Board(board_erase.Eraser):
     """놓쳤는지를 폭으로만 보는 지우개 동작. 조이는 중이면 끝날 때까지 기다린다. 지우는 동작은 board_erase와 같다."""
 
+    def start(self):
+        """지우기 시작하는 모서리 위(이동 높이)의 TCP 자세"""
+        return self.pose([*self.corners[0, :2], self.travel()])
+
+    def over(self, xyz):
+        """이미 그 자리에 있으면 움직이지 않는다."""
+        if np.linalg.norm(self.arm.pose()[:3]-[xyz[0], xyz[1], self.travel()]) > .5:
+            super().over(xyz)
+
     def check_held(self):
         pen_pick.check_hand(self.hand, self.held, BOARD_HELD_MM)
         _, _, width = self.hand.read()
@@ -344,8 +352,8 @@ class Board(board_erase.Eraser):
             raise RuntimeError(f'지우개를 놓친 것 같음: 폭 {self.held[1]} -> {width} mm')
 
 
-def board_plan(arm, home, poses, job, kind, ref, now, points):
-    """찾은 지우개를 집어 저장한 자리 위까지 오는 구간을 검사하고 (위치와 관절, 순서)를 반환한다.
+def board_plan(arm, home, poses, job, kind, ref, now, points, view=None):
+    """찾은 지우개를 집어 보드의 시작점 위까지 가는 구간을 검사하고 (위치와 관절, 순서)를 반환한다.
 
     지우개는 180도 돌려 집어도 같다. 그 뒤의 지우기는 board_erase의 plan이 검사한다.
     """
@@ -366,24 +374,26 @@ def board_plan(arm, home, poses, job, kind, ref, now, points):
             check_fingers(points, pose, now['floor'])
             above = saved(raised(pose, up))
             wrist = reach(arm, home, raised(pose, up))[5]
-            changed = dict(new_grasp=saved(pose), new_above=above, new_back=saved(job.above),
+            changed = dict(new_grasp=saved(pose), new_above=above, new_board=saved(job.start()),
                            new_half=turned(above, (wrist-home['home_joints_deg'][5])/2))
         except ValueError as error:
             reasons.append(str(error))
             continue
-        for names, steps in ((('above', 'grasp', 'back'), BOARD_STEPS), (('above', 'grasp', 'back', 'half'), BOARD_TURN_STEPS)):
+        for names, steps in ((('above', 'grasp', 'board'), BOARD_STEPS), (('above', 'grasp', 'board', 'half'), BOARD_TURN_STEPS)):
             try:
                 with ev.log_only():
-                    route = pen_pick.plan(arm, home, changed, names, steps, 'new_')
-                near = min(moved_grasp.gap([('J', route[a], route[b]) for action, a, b, _, _ in steps if action == 'J'], holder, fk))
+                    route, steps = ev.plan_from(arm, home, changed, names, steps, 'new_', view, holder=holder)
+                near = min(moved_grasp.gap([('J', route[a], route[b]) for action, a, b, _, _ in steps
+                                            if action == 'J' and a != 'view'], holder, fk))
                 old = moved_grasp.gap([('J', route['home'], (job.above, job.above_joints))], holder, fk)[0]
                 require(near >= min(moved_grasp.HOLDER_GAP_MM, old-5), f'연필꽂이와 가까움: {near:.0f} mm (저장한 경로 {old:.0f} mm)')
-                require(abs(route['back'][1]-job.above_joints).max() < 5, '저장한 자리 위로 돌아올 때 손목이 다른 쪽으로 감김')
+                # 지운 뒤 저장한 자리로는 MoveL로 간다. 손목이 반대로 감겨 있으면 도착한 관절이 달라져 멈춘다.
+                require(abs(route['board'][1]-job.above_joints).max() < 120, '보드 위에서 손목이 다른 쪽으로 감김')
             except ValueError as error:
                 reasons.append(str(error))
                 continue
             with ev.log_only():
-                print(f'집는 자리: X {x:.1f}, Y {y:.1f} mm, 회전 {angle:+.0f}도, 손목 {"나눠 돌림" if steps is BOARD_TURN_STEPS else "한 번에"}')
+                print(f'집는 자리: X {x:.1f}, Y {y:.1f} mm, 회전 {angle:+.0f}도, 손목 {"나눠 돌림" if "half" in names else "한 번에"}')
             return route, steps
     raise ValueError('이 자리의 보드 지우개는 집을 수 없음: '+' / '.join(dict.fromkeys(reasons)))
 
@@ -394,14 +404,14 @@ def wipe_heights(measured):
 
 
 def board_cycle(job, points, steps, heights):
-    """찾은 자리에서 집어 저장한 자리 위로 온 다음 board_erase의 cycle(지우고 제자리에 놓기)을 이어 한다."""
+    """찾은 자리에서 집어 보드 위로 바로 간 다음 board_erase의 cycle(지우고 제자리에 놓기)을 이어 한다."""
     carry_pen(job.arm, job.hand, job.cfg, points, steps, least=BOARD_HELD_MM, label='보드 지우개')
     _, grip, width = job.hand.read()
     job.held = grip, width
     job.cycle(heights)
 
 
-def pen_plan(arm, home, poses, kind, ref, now, points):
+def pen_plan(arm, home, poses, kind, ref, now, points, view=None):
     """책상에서 찾은 펜을 집어 연필꽂이에 넣는 모든 구간을 검사하고 (위치와 관절, 순서)를 반환한다.
 
     펜의 앞뒤는 가리지 않으므로 바로 집기와 180도 돌려 집기를 모두 해 보고, 손목이 많이 돌면 두 번에 나눠 돌린다.
@@ -435,7 +445,7 @@ def pen_plan(arm, home, poses, kind, ref, now, points):
         for names, steps in ((pen_pick.BACK_NAMES, pen_pick.BACK_STEPS), ((*pen_pick.BACK_NAMES, 'desk_half'), TURN_BACK_STEPS)):
             try:
                 with ev.log_only():
-                    route = pen_pick.plan(arm, home, changed, names, steps)
+                    route, steps = ev.plan_from(arm, home, changed, names, steps, view=view, holder=poses['pen_grasp']['tcp_base_mm_deg'])
                 for action, a, b, _, _ in steps:
                     if action == 'J' and 'desk_lift' in (a, b):
                         low = min(arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in q], ref=0).conv_posx[2]
@@ -445,7 +455,7 @@ def pen_plan(arm, home, poses, kind, ref, now, points):
                 reasons.append(str(error))
                 continue
             with ev.log_only():
-                print(f'집는 자리: X {x:.1f}, Y {y:.1f} mm, 회전 {angle:+.0f}도, 손목 {"나눠 돌림" if steps is TURN_BACK_STEPS else "한 번에"}')
+                print(f'집는 자리: X {x:.1f}, Y {y:.1f} mm, 회전 {angle:+.0f}도, 손목 {"나눠 돌림" if "desk_half" in names else "한 번에"}')
             return route, steps
     raise ValueError('이 자리의 펜은 집을 수 없음: '+' / '.join(dict.fromkeys(reasons)))
 
@@ -505,7 +515,7 @@ def main():
     from assistant_robot.pen_real import RG2, Arm
     close, force = (board_erase.CLOSE_MM, board_erase.FORCE_N) if board else (pen_pick.CLOSE_MM, pen_pick.FORCE_N)
     cfg = dict(yaml.safe_load((CONFIG/'pen_real.yaml').read_text()), open_mm=96., close_mm=close, force_n=force,
-               held_mm=None, joint_speed_deg_s=50., joint_acc_deg_s2=50.)
+               held_mm=None, **ev.FAST)
     home = yaml.safe_load((CONFIG/'m0609_home.yaml').read_text())
     poses = yaml.safe_load((CONFIG/'taught_poses.yaml').read_text())
     taught = np.array(poses[kind['grasp']]['tcp_base_mm_deg'], float)
@@ -538,9 +548,15 @@ def main():
                 time.sleep(3)
             eye = ev.Eye(node, args.camera, 0 if cup else ev.FRAMES)
             look = looker(kind)
-            now = ev.find_eraser(arm, home, eye, finder, camera,
-                                  [*(CUP['xy'] if cup else taught[:2]), kind['spot_z']], kind, look)
-            if args.stage == 'ref':
+            making = args.stage == 'ref'
+            if not making:                    # 보러 가기 전에 확인한다.
+                ref = yaml.safe_load(kind['ref'].read_text())
+                require(np.allclose(ref['grasp'], taught, atol=.01), f'기준을 만든 뒤 {kind["grasp"]}가 바뀜. ref를 다시 하세요')
+            # 연필꽂이의 펜은 두 번 잰 차이가 2~6 mm라 언제나 두 번 잰다.
+            found = ev.find_eraser(arm, home, eye, finder, camera, [*(CUP['xy'] if cup else taught[:2]), kind['spot_z']], kind, look,
+                                   stay=not making, once_mm=0. if cup or making else ev.ONCE_MM)
+            now, here = (found, None) if making else found
+            if making:
                 if cup:
                     check_cup_ref(taught, now)
                 else:
@@ -551,27 +567,26 @@ def main():
                                                         sort_keys=False, default_flow_style=None))
                 print('저장됨:', kind['ref'])
                 return
-            ref = yaml.safe_load(kind['ref'].read_text())
-            require(np.allclose(ref['grasp'], taught, atol=.01), f'기준을 만든 뒤 {kind["grasp"]}가 바뀜. ref를 다시 하세요')
             if cup:
-                points, steps = cup_plan(arm, home, poses, ref, now)
+                points, steps = ev.from_here(arm, home, here, lambda view: cup_plan(arm, home, poses, ref, now, view))
                 if args.stage == 'hover':
                     hover(arm, points, 'lift', points['lift'][0])
                 else:
                     carry_pen(arm, hand, cfg, points, steps, cup_checker(arm, eye, finder))
                 return
             if board:
-                points, steps = board_plan(arm, home, poses, job, kind, ref, now, look.points)
+                points, steps = ev.from_here(
+                    arm, home, here, lambda view: board_plan(arm, home, poses, job, kind, ref, now, look.points, view))
                 if args.stage == 'hover':
-                    hover(arm, points, 'above', points['above'][0], 'half' if steps is BOARD_TURN_STEPS else None)
+                    hover(arm, points, 'above', points['above'][0], 'half' if 'half' in points else None)
                     return
                 job.hand = hand
                 board_cycle(job, points, steps, heights)
                 return
-            points, steps = pen_plan(arm, home, poses, kind, ref, now, look.points)
+            points, steps = ev.from_here(arm, home, here, lambda view: pen_plan(arm, home, poses, kind, ref, now, look.points, view))
             if args.stage == 'hover':
                 points = dict(points, lift=points['desk_lift'], grasp=points['desk_grasp'])
-                hover(arm, points, 'lift', raised(points['grasp'][0], ev.HOVER_MM), 'desk_half' if steps is TURN_BACK_STEPS else None)
+                hover(arm, points, 'lift', raised(points['grasp'][0], ev.HOVER_MM), 'desk_half' if 'desk_half' in points else None)
                 return
             carry_pen(arm, hand, cfg, points, steps)
         except (KeyboardInterrupt, EOFError):

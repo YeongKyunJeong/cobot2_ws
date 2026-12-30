@@ -31,7 +31,7 @@ ROWS = 7                       # ㄹ자 가로 획 수. 왼쪽에서 시작해 �
 PRESS_N, LIMIT_N = 5., 35.     # 높이를 잴 때 누르는 힘, 지우다 멈추는 힘
 DEEPER_MM = 2.7                # 지울 때 잰 높이보다 더 누르는 깊이. 1 mm에서 최대 14 N, 1 mm 더 누를 때마다 자리에 따라 2~7 N 늘었다.
 TOUCH_N = 1.5                  # 보드에 댔을 때 이보다 약하면 지우개가 없다고 본다
-TRAVEL_MM_S, WIPE_MM_S, SLOW_MM_S = 100., 120., 15.  # 이동, 지우기, 보드에 대기
+TRAVEL_MM_S, WIPE_MM_S, SLOW_MM_S = 150., 150., 15.  # 이동, 지우기, 보드에 대기
 LIFT_MM_S = 50.                # 지우개로 내려가고 들어 올리는 속도
 CORNERS = ('first_start', 'first_end', 'last_start', 'last_end')
 

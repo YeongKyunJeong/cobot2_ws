@@ -213,3 +213,42 @@ def test_far_view_stops_where_arm_reaches(monkeypatch):
     assert got[0][0] == pytest.approx(450)
     with pytest.raises(ValueError, match='닿지'):
         ev.go_view(arm, None, [600, -200, 5], None, (0, 0))
+
+
+@pytest.mark.parametrize('off,views', [(20, 1), (80, 2)])
+def test_looks_once_when_already_in_the_middle(monkeypatch, off, views):
+    """가운데에 가까우면 한 번만 재고, 그 자리에 남는다."""
+    monkeypatch.setattr(ev.common.common, 'AUTO', True)
+    seen = []
+
+    def go(arm, home, spot, camera, start, near=None):
+        seen.append(spot)
+        return tuple(spot), len(seen)
+    monkeypatch.setattr(ev, 'go_view', go)
+    monkeypatch.setattr(ev, 'go_home', lambda *_: pytest.fail('HOME으로 감'))
+    result, here = ev.find_eraser(None, HOME, None, None, None, [300, 0, 5], look=lambda *_: dict(xy=[300+off, 0]), stay=True, once_mm=40)
+    assert len(seen) == views == here[1] and result['xy'] == [300+off, 0]
+
+
+def test_goes_home_first_when_direct_way_fails(monkeypatch):
+    log = []
+
+    def make(view):
+        log.append(view)
+        if view:
+            raise ValueError('가까움')
+        return 'plan'
+    monkeypatch.setattr(ev, 'go_home', lambda arm, home, here: log.append('home'))
+    assert ev.from_here(None, None, 'here', make) == 'plan' and log == ['here', 'home', None]
+
+
+def test_only_low_part_of_the_way_must_avoid_the_holder():
+    """연필꽂이 위를 높게 지나는 것은 막지 않고, 낮게 지나는 구간만 거리를 잰다."""
+    arm = SimpleNamespace(call=lambda name, kind, pos, ref: SimpleNamespace(conv_posx=np.r_[pos[:3], 0, 0, 0]))
+
+    def at(*xyz):
+        return None, np.array([*xyz, 0, 0, 0], float)
+    pytest.importorskip('dsr_msgs2')
+    assert ev.cup_gap(arm, [0, 0], at(-100, 0, 240), at(100, 0, 240)) == np.inf
+    assert ev.cup_gap(arm, [0, 0], at(-100, 0, 150), at(100, 0, 150)) < 1
+    assert ev.cup_gap(arm, [0, 0], at(0, 0, 290), at(200, 0, 90)) == pytest.approx(105, abs=3)

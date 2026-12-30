@@ -87,13 +87,13 @@ def test_reversed_pen_is_taken_without_turning_round():
     assert dv.shifted(taught('pen_return'), dv.KINDS['pen_return'], ref, dict(ref, yaw=170.))[1] == pytest.approx(-20)
 
 
-def test_board_wipes_after_coming_back_above_taught_place(monkeypatch):
-    """찾은 자리에서 집어 저장한 자리 위로 온 뒤, 읽은 폭을 넘기고 지우기를 시작한다."""
+def test_board_wipes_after_going_straight_over_the_board(monkeypatch):
+    """찾은 자리에서 집어 보드 위로 바로 간 뒤, 읽은 폭을 넘기고 지우기를 시작한다."""
     log = []
     monkeypatch.setattr(dv.pen_pick, 'run', lambda arm, hand, cfg, points, first, steps, **options: log.append((steps[-1][2], options['least'])))
     job = SimpleNamespace(arm=None, cfg={}, hand=SimpleNamespace(read=lambda: (0, 1, 43.1)), cycle=lambda h: log.append((job.held, h)))
     dv.board_cycle(job, {}, dv.BOARD_STEPS, 'h')
-    assert log == [('back', dv.BOARD_HELD_MM), ((1, 43.1), 'h')]
+    assert log == [('board', dv.BOARD_HELD_MM), ((1, 43.1), 'h')]
 
 
 @pytest.mark.parametrize('reads,ok', [([(1, 1, 43.0), (0, 0, 42.4)], True), ([(0, 1, 43.1)], True), ([(0, 0, 30.)], False), ([(0, 0, 47.)], False)])
@@ -145,7 +145,7 @@ def test_holder_grasp_follows_pen(monkeypatch, way):
     now = dict(xy=[340., -110.], way=way)
     from assistant_robot import pen_real
     monkeypatch.setattr(pen_real, 'reach', lambda *_: np.zeros(6))
-    monkeypatch.setattr(dv.pen_pick, 'plan', lambda arm, home, poses, names, steps: poses)
+    monkeypatch.setattr(dv.pen_pick, 'plan', lambda arm, home, poses, names, steps, prefix: poses)
     plan, steps = dv.cup_plan(None, None, POSES, ref, now)
     got = np.array(plan['pen_grasp']['tcp_base_mm_deg'])
     assert got[2] == low[2]
@@ -171,7 +171,7 @@ def taught_place():
 def test_turn_steps_are_connected(steps):
     for (_, _, end, _, _), (_, start, _, _, _) in zip(steps, steps[1:]):
         assert end == start
-    assert steps[0][1] == 'home' and steps[-1][2] in ('home', 'back')
+    assert steps[0][1] == 'home' and steps[-1][2] in ('home', 'board')
 
 
 def test_empty_desk_pen_goes_back_the_same_way(monkeypatch):
@@ -303,3 +303,85 @@ def test_left_side_of_board_is_pressed_less():
     left = path[:, 0] < 500
     assert np.allclose(path[left, 2], 54.6-eraser.DEEPER_MM+dv.LEFT_SOFTER_MM)
     assert np.allclose(path[~left, 2], 54.6-eraser.DEEPER_MM)
+
+
+def test_empty_hand_goes_home_not_back_to_view(monkeypatch):
+    """보던 자리에서 출발했어도 못 잡으면 검사해 둔 HOME 길로 돌아간다."""
+    ran = []
+
+    def run(arm, hand, cfg, points, first, steps, **options):
+        ran.append([s[:3] for s in steps])
+        if options:
+            raise dv.pen_pick.EmptyHand('남음', 'lift')
+    monkeypatch.setattr(dv.pen_pick, 'run', run)
+    monkeypatch.setattr(dv.pen_pick, 'plan', lambda arm, home, poses, names, steps, prefix: dict(checked=[s[:3] for s in steps]))
+    points, steps = ev.plan_from(None, None, {}, ('grasp',), dv.TURN_STEPS, view=(np.zeros(6), np.zeros(6)))
+    assert steps[0][1:3] == ('view', 'view') and steps[1][1:3] == ('view', 'lift') and steps[2:] == dv.TURN_STEPS[2:]
+    assert ('J', 'home', 'lift') in points['checked']
+    with pytest.raises(RuntimeError, match='못 잡았음'):
+        dv.carry_pen(None, None, {}, {}, steps, lambda: False)
+    assert ran[1] == [('open', 'lift', 'lift'), ('J', 'lift', 'home')]
+
+
+def test_board_does_not_move_when_already_over_the_start(monkeypatch):
+    job = dv.Board.__new__(dv.Board)
+    job.corners = np.array([POSES['board_wipe_'+k]['tcp_base_mm_deg'] for k in dv.board_erase.CORNERS])
+    job.heights, job.turn, moves = np.full(5, 54.), job.corners[0, 3:], []
+    job.arm = SimpleNamespace(pose=job.start)
+    monkeypatch.setattr(job, 'move', lambda target, speed: moves.append(target), raising=False)
+    job.over(job.corners[0])
+    assert not moves
+    job.over(job.corners[1])
+    assert len(moves) == 1
+
+
+def test_only_rising_moves_are_faster(monkeypatch):
+    monkeypatch.setattr(dv.pen_pick.common, 'AUTO', True)
+    height = dict(home=200., lift=280., grasp=137.)
+    points = {k: (np.r_[0, 0, z, 0, 0, 0], np.zeros(6)) for k, z in height.items()}
+    log, cfg = [], dict(tcp='t', rise_speed_mm_s=80.)
+    arm = SimpleNamespace(cfg=cfg, ready=lambda _: None, check_pose=lambda _: None, check_joints=lambda _: None,
+                          line=lambda *_: log.append(cfg['line_speed_mm_s']))
+    hand = SimpleNamespace(read=lambda: (0, 0, 96.))
+    dv.pen_pick.run(arm, hand, cfg, points, 0, (('S', 'lift', 'grasp', False, ''), ('S', 'grasp', 'lift', False, '')))
+    cfg.pop('rise_speed_mm_s')
+    dv.pen_pick.run(arm, hand, cfg, points, 0, (('S', 'grasp', 'lift', False, ''),))
+    assert log == [50., 80., 50.]
+
+
+def corner_points():
+    where = dict(home=(367, 0, 215), lift=(320, -90, 280), grasp=(320, -90, 137), carry=(90, -330, 280), place=(85, -325, 55))
+    return {k: (np.r_[v, 0, 180, 0].astype(float), np.zeros(6)) for k, v in where.items()}
+
+
+def test_blend_only_where_nothing_is_touched_or_checked():
+    points, steps = corner_points(), dv.pen_pick.STEPS
+    got = {(s[1], s[2]): dv.pen_pick.blend(points, steps, i, 30.) for i, s in enumerate(steps)}
+    # 들어 올린 뒤와 놓고 빠진 뒤에만 잇는다. 내려가기 전, 그리퍼 앞뒤, HOME에서는 멈춘다.
+    assert {k for k, r in got.items() if r} == {('grasp', 'lift'), ('place', 'carry')}
+    assert dv.pen_pick.blend(points, steps, 4, 30., stop=True) == 0     # 카메라로 확인할 때
+    assert dv.pen_pick.blend(points, steps, 4, 0.) == 0
+    points['lift'] = np.r_[320., -90, 187, 0, 180, 0], np.zeros(6)      # 5 cm만 들면 그 30%까지만 잇는다
+    assert np.isclose(dv.pen_pick.blend(points, steps, 4, 30.), 15)
+
+
+def test_blended_run_checks_ends_and_slows_down_near_things(monkeypatch):
+    monkeypatch.setattr(dv.pen_pick.common, 'AUTO', True)
+    log, cfg = [], dict(tcp='t', **dv.ev.FAST)
+    arm = SimpleNamespace(
+        cfg=cfg, ready=lambda _: log.append('ready'), check_pose=lambda _: None, check_joints=lambda _: None,
+        joint=lambda q, p, radius=0.: log.append(('J', radius)),
+        line=lambda p, slow, radius=0.: log.append((round(p[2]), cfg['line_speed_mm_s'], cfg['line_acc_mm_s2'], radius)))
+    hand = SimpleNamespace(w=96., read=lambda: (0, 0, hand.w), verify_idle=lambda: None,
+                           command=lambda close, close_only=False: setattr(hand, 'w', 40. if close else 96.))
+    dv.pen_pick.run(arm, hand, cfg, corner_points(), 0, dv.pen_pick.STEPS, least=4.2)
+    assert log == ['ready', 'ready', ('J', 0.), 'ready', (197, 120., 250., 15.), (137, 50., 100., 0.), 'ready',
+                   'ready', (280, 80., 250., 30.), ('J', 0.), 'ready', (115, 120., 250., 15.), (55, 50., 100., 0.),
+                   'ready', 'ready', (280, 150., 250., 30.), ('J', 0.)]
+
+
+def test_no_fast_descent_when_tilting_into_the_cup_or_short():
+    a = np.array([320., -90, 280, 0, 180, 0])
+    assert dv.pen_pick.slow_from(a, [320, -90, 137, 0, 165, 0]) is None
+    assert dv.pen_pick.slow_from(a, [320, -90, 200, 0, 180, 0]) is None
+    assert dv.pen_pick.slow_from(a, [320, -90, 137, 0, 180, 0])[2] == 197
