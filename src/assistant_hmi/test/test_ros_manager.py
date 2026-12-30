@@ -170,6 +170,12 @@ def test_items_with_team_manager(env, course):
         sender = voice.create_publisher(messages.InputState, '/assistant/input/state', latest_only())
         sender.publish(messages.InputState(state='LISTENING', code='OK'))
         until(lambda: client.get('/api/current').json()['voice'] == {'state': 'LISTENING', 'code': 'OK'})
+        from action_msgs.msg import GoalStatus, GoalStatusArray
+        speaker = voice.create_publisher(GoalStatusArray, '/assistant/ai/speak/_action/status', latest_only())
+        for status, state in ((2, 'SPEAKING'), (4, 'LISTENING')):            # 말하는 동안에는 마이크가 꺼진다.
+            speaker.publish(GoalStatusArray(status_list=[GoalStatus(status=status)]))
+            sender.publish(messages.InputState(state='LISTENING', code='OK'))
+            until(lambda: (client.get('/api/current').json()['voice'] or {}).get('state') == state)
         until(lambda: client.get('/api/current').json()['voice'] is None)    # 끊기면 듣는 척하지 않는다.
         # ROS는 통신 설정을 처음 부를 때 정하므로 open_node 다음에 불러온다.
         from rclpy.qos import qos_profile_sensor_data

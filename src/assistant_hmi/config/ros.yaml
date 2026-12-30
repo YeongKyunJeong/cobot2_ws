@@ -26,6 +26,7 @@ manager:
   joint_topic: /dsr01/joint_states
   driver_service: /dsr01/dsr_controller2/system/get_robot_state   # 부르지 않는다. 있으면 로봇이 연결된 것으로 본다.
   input_topic: /assistant/input/state   # AI 담당의 음성 노드가 보낸다. 듣는 동안 학생 웹에 뇌가 뜬다.
+  speak_topic: /assistant/ai/speak/_action/status   # 음성 노드가 말하는 중인지 알려 준다. 말하는 동안 마이크가 꺼진다.
   # --book-test를 붙였을 때만 robot_topic 대신 쓴다. 팀의 모의 로봇(book_test:=true)이 보내는 곳이다.
   test_robot_topic: /assistant/test/robot/state
   lost_seconds: 3.0     # 상태가 이만큼 안 오면 연결이 끊긴 것으로 본다. 작업 관리자는 1초마다 보낸다.
