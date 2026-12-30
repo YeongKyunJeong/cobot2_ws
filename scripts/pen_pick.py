@@ -28,6 +28,7 @@ OPEN_MM, CLOSE_MM, FORCE_N = 96., 5., 40.   # 작업자가 정한 폭과 힘
 NAMES = ('grasp', 'lift', 'carry', 'place')  # 갖다주기 위치 1, 2, 3, 4
 BACK_NAMES = ('desk_grasp', 'desk_lift', 'holder_above', 'holder_tilt')  # 돌려놓기 위치 1, 2, 3, 4
 DESK_MIN_Z_MM = 32.6                        # 책상의 펜을 집는 가장 낮은 TCP 높이. 더 내려가면 안전모드에 빠진다.
+SLOW_MM = 60.                              # 높은 곳에서 내려갈 때 마지막에 천천히 내려가는 거리
 EXIT_MM = 110.                             # 연필꽂이에 놓은 뒤 집게가 향한 방향의 반대로 빠지는 거리
 
 # (동작, 지금 위치, 갈 위치, 펜을 잡고 있는지, 안내). J는 MoveJ, L은 MoveL, S는 느린 MoveL이다.
@@ -90,13 +91,14 @@ def plan(arm, home, poses, names=NAMES, steps=STEPS, prefix='pen_'):
     if 'holder_tilt' in points:
         pose = common.front_pose(points['holder_tilt'][0], EXIT_MM)
         points['exit'] = pose, reach(arm, home, pose)
-    for action, a, b, _, _ in steps:
+    for action, a, b, held, _ in steps:
         if a == b:
             continue
         (start, qa), (end, qb) = points[a], points[b]
         if action == 'J':
             path = [fk(q) for q in np.linspace(qa, qb, 21)]
-            require(abs(qb-qa).max() <= 100, f'{a} -> {b} 관절이 너무 많이 돎')
+            # 빈손으로 HOME에 갈 때는 감긴 손목을 푸는 것이라 더 돌아도 된다.
+            require(abs(qb-qa).max() <= (180 if b == 'home' and not held else 100), f'{a} -> {b} 관절이 너무 많이 돎')
         else:
             turn = Slerp([0, 1], Rotation.from_euler('ZYZ', [start[3:], end[3:]], degrees=True))
             path, last = [], None
@@ -142,19 +144,51 @@ def check_hand(hand, held, least=None):
         raise RuntimeError(f'그리퍼 상태가 예상과 다름: 신호 {grip}, 폭 {width} mm')
 
 
+def blend(points, steps, i, limit, stop=False):
+    """i번 구간이 끝나는 모서리를 몇 mm 앞에서부터 다음 구간과 이을지 구한다. 0이면 멈춘다.
+
+    그리퍼를 움직이기 전과 물건이나 바닥으로 내려가기 전에는 항상 멈춰서 위치를 확인한다.
+    두 구간 가운데 짧은 쪽의 30%까지만 이어서, 다 들어 올리기 전에 옆으로 많이 움직이지 않게 한다.
+    """
+    if not limit or stop or i+1 >= len(steps) or steps[i][0] not in 'JSL' or steps[i+1][0] not in 'JSL':
+        return 0.
+    a, b, c = (points[name][0] for name in (*steps[i][1:3], steps[i+1][2]))
+    if steps[i+1][0] == 'S' and c[2] <= b[2]:
+        return 0.
+    radius = min(limit, .3*np.linalg.norm(b[:3]-a[:3]), .3*np.linalg.norm(c[:3]-b[:3]))
+    return radius if radius >= 5 else 0.
+
+
+def slow_from(start, end):
+    """곧게 내려가는 길에서 천천히 내려가기 시작할 자세. 짧거나, 내려가면서 기울이면(연필꽂이에 넣기) None이다."""
+    from assistant_robot.pen_path import angle
+    start, end = np.asarray(start, float), np.asarray(end, float)
+    down = start[2]-end[2]
+    if down < SLOW_MM+40 or np.linalg.norm(start[:2]-end[:2]) > 20 or angle(start, end) > 5:
+        return None
+    return np.r_[end[:3]+(start[:3]-end[:3])*SLOW_MM/down, start[3:]]
+
+
 def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=None, seen=None):
     """steps를 first부터 차례로 실행한다. check_grip이 False면 물건을 잡았는지, 놓쳤는지 보지 않는다.
 
     least(mm)를 주면 잡음 신호 대신 폭이 그보다 큰지로 잡았는지 판단하고, 닫았을 때 빈손이면 EmptyHand를 낸다.
     seen을 주면 들어 올린 직후 불러, False를 반환하면 EmptyHand를 낸다. 카메라로 확인할 때 쓴다.
+    cfg에 blend_mm이 있으면 이어도 되는 구간(blend)은 멈추지 않고 지나간다. 확인은 이어진 움직임의 처음과 끝에서 한다.
     """
     _, grip, width = hand.read()
     grabbed = (grip, width) if width <= 90 else None
+    radius = [blend(points, steps, i, cfg.get('blend_mm', 0.), bool(seen and i and steps[i-1][0] == 'close')) for i in range(len(steps))]
     for i, (action, a, b, held, text) in enumerate(steps[first:], first):
-        common.ask(text)
-        arm.ready(cfg['tcp'])
-        arm.check_pose(points[a][0])
-        arm.check_joints(points[a][1])
+        going = i > first and radius[i-1] > 0  # 앞 구간에서 멈추지 않고 넘어온 것이다. 늦으면 멈추므로 바로 명령한다.
+        if not going:
+            last = i
+            while radius[last]:
+                last += 1
+            common.ask(' -> '.join(step[4] for step in steps[i:last+1]))
+            arm.ready(cfg['tcp'])
+            arm.check_pose(points[a][0])
+            arm.check_joints(points[a][1])
         if action == 'open':
             hand.verify_idle()
             hand.command(False)
@@ -174,14 +208,25 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
             grabbed = grip, width
         else:
             look = check_grip or not held  # 빈손으로 갈 때 집게가 열려 있는지는 항상 본다.
-            if look:
+            if look and not going:
                 check_hand(hand, grabbed if held else None, least)
+            extra = {'radius': radius[i]} if radius[i] else {}
             if action == 'J':
-                arm.joint(points[b][1], points[b][0])
+                arm.joint(points[b][1], points[b][0], **extra)
             else:
-                arm.cfg['line_speed_mm_s'] = 50. if action == 'S' else 100.
-                arm.line(points[b][0], False)
-                arm.check_joints(points[b][1])
+                rising = points[b][0][2] > points[a][0][2]  # 올라갈 때는 부딪힐 것이 없어 cfg에 적은 값으로 더 빨리 갈 수 있다.
+                near = slow_from(points[a][0], points[b][0]) if action == 'S' and 'down_speed_mm_s' in cfg else None
+                if near is not None:  # 물건에서 먼 위쪽만 빨리 내려가고, 멈추지 않고 느린 속도로 바꾼다.
+                    arm.cfg.update(line_speed_mm_s=cfg['down_speed_mm_s'], line_acc_mm_s2=cfg['free_acc_mm_s2'])
+                    arm.line(near, False, radius=15.)
+                arm.cfg['line_speed_mm_s'] = cfg.get('free_speed_mm_s', 100.) if action == 'L' else cfg.get('rise_speed_mm_s', 50.) if rising else 50.
+                if 'free_acc_mm_s2' in cfg:  # 내려갈 때는 전과 같은 100 mm/s²로 천천히 멈춘다.
+                    arm.cfg['line_acc_mm_s2'] = cfg['free_acc_mm_s2'] if action == 'L' or rising else 100.
+                arm.line(points[b][0], False, **extra)
+                if not extra:
+                    arm.check_joints(points[b][1])
+            if extra:
+                continue
             if seen and steps[i-1][0] == 'close' and not seen():
                 raise EmptyHand('카메라로 보니 펜이 그대로 있음', b)
             try:

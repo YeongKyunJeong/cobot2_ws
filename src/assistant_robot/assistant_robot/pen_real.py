@@ -71,14 +71,17 @@ class Arm:
         q = self.call('aux_control/get_current_posj', srv.GetCurrentPosj).pos
         require(np.max(abs(vector(q, 6)-target)) < .5, 'unexpected joint configuration')
 
-    def joint(self, joints, target):
+    def joint(self, joints, target, radius=0.):
+        # radius(mm)를 주면 목표에서 그만큼 남았을 때 돌아온다. 바로 다음 명령을 주면 멈추지 않고 이어진다.
         self.motion('motion/move_joint', srv.MoveJoint, pos=joints.tolist(),
                     vel=float(self.cfg['joint_speed_deg_s']),
-                    acc=float(self.cfg['joint_acc_deg_s2']), mode=0, sync_type=0)
+                    acc=float(self.cfg['joint_acc_deg_s2']), radius=float(radius), mode=0, sync_type=0)
+        if radius:
+            return
         self.check_joints(joints)
         self.check_pose(target)
 
-    def line(self, target, slow):
+    def line(self, target, slow, radius=0.):
         # slow는 펜촉이 보드로 내려가는 구간에만 쓴다. 단위는 mm/s, 회전은 deg/s다.
         # hop과 travel 값이 설정에 없으면 전처럼 write와 line 값을 쓴다.
         base = {'hop': 'write', 'travel': 'line'}.get(self.zone, self.zone)
@@ -89,8 +92,9 @@ class Arm:
         self.motion('motion/move_line', srv.MoveLine, pos=target.tolist(),
                     vel=[speed, 5. if slow else 30.],
                     acc=[float(self.cfg.get('touch_acc_mm_s2', 20.)), 10.] if slow else [acc, 60.],
-                    ref=0, mode=0, sync_type=0)
-        self.check_pose(target)
+                    radius=float(radius), ref=0, mode=0, sync_type=0)
+        if not radius:
+            self.check_pose(target)
 
     def curve(self, targets):
         """현재 위치에서 targets(N x 6, mm와 도)를 멈추지 않고 지나 마지막 점에 선다."""
