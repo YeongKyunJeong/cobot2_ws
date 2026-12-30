@@ -28,13 +28,43 @@ import moved_grasp
 import pen_pick as common
 from board_erase import Tee
 from capture_photos import CAMERA, to_array
-from eraser_give import CLOSE_MM, FORCE_N, NAMES, OPEN_MM, STEPS
-from eraser_return import STEPS as BACK_STEPS
 
 ROOT, CONFIG = common.ROOT, common.CONFIG
 sys.path.insert(0, str(ROOT/'src/assistant_grasp'))
 REF = CONFIG/'eraser_ref.yaml'
 PHOTOS = ROOT/'datasets/eraser_vision'
+OPEN_MM, CLOSE_MM, FORCE_N = 96., 25., 40.   # 작업자가 정한 폭과 힘
+NAMES = ('grasp', 'lift', 'carry', 'place')  # 위치 1, 2, 3, 4
+GRIP = f'{CLOSE_MM:g} mm를 목표로 {FORCE_N:.0f} N으로 닫습니다'
+
+# 형식은 pen_pick.STEPS와 같다. HOME과 위치 3 사이를 바로 가면 연필꽂이 43 mm 옆을 지나므로 위치 2를 거친다.
+STEPS = (
+    ('open', 'home', 'home', False, '그리퍼를 96 mm로 엽니다'),
+    ('J', 'home', 'lift', False, '지우개 위(위치 2)로 갑니다. 가는 길에 물건과 사람이 없어야 합니다'),
+    ('S', 'lift', 'grasp', False, '지우개(위치 1)로 내려갑니다'),
+    ('close', 'grasp', 'grasp', False, GRIP),
+    ('S', 'grasp', 'lift', True, '지우개를 들어 올립니다(위치 2)'),
+    ('L', 'lift', 'carry', True, '높이를 유지하며 놓을 곳 위(위치 3)로 옮깁니다'),
+    ('S', 'carry', 'place', True, '놓을 곳(위치 4)으로 내려갑니다'),
+    ('open', 'place', 'place', True, '그리퍼를 96 mm로 열어 지우개를 놓습니다'),
+    ('L', 'place', 'carry', False, '위로 빠집니다(위치 3)'),
+    ('L', 'carry', 'lift', False, '연필꽂이를 피해 위치 2로 돌아갑니다'),
+    ('J', 'lift', 'home', False, 'HOME으로 갑니다'),
+)
+# 돌려놓는 순서. STEPS의 반대다. 갈 때도 연필꽂이를 피해 위치 2를 거친다.
+BACK_STEPS = (
+    ('open', 'home', 'home', False, '그리퍼를 96 mm로 엽니다'),
+    ('J', 'home', 'lift', False, '위치 2로 갑니다. 가는 길에 물건과 사람이 없어야 합니다'),
+    ('L', 'lift', 'carry', False, '지우개 위(위치 3)로 갑니다'),
+    ('S', 'carry', 'place', False, '지우개(위치 4)로 내려갑니다'),
+    ('close', 'place', 'place', False, GRIP),
+    ('S', 'place', 'carry', True, '지우개를 들어 올립니다(위치 3)'),
+    ('L', 'carry', 'lift', True, '높이를 유지하며 제자리 위(위치 2)로 옮깁니다'),
+    ('S', 'lift', 'grasp', True, '제자리(위치 1)로 내려갑니다'),
+    ('open', 'grasp', 'grasp', True, '그리퍼를 96 mm로 열어 지우개를 놓습니다'),
+    ('L', 'grasp', 'lift', False, '위로 빠집니다(위치 2)'),
+    ('J', 'lift', 'home', False, 'HOME으로 갑니다'),
+)
 DISTANCE_MM = 400.     # 카메라와 지우개 사이. D435는 28 cm보다 가까우면 깊이가 빈다.
 FRAMES = 10            # 한 번 잴 때 모으는 깊이 사진 수
 SIZE_MM = (76., 28.)   # 지우개의 긴 변, 짧은 변 (팀 scene.yaml)

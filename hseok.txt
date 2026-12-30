@@ -273,7 +273,7 @@ ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o
 - 11:00 board cycle 완료: 12 mm 옮긴 지우개를 집어(43.0 mm, 신호 1) 7줄 지우고 제자리에 놓았다. 처음 댄 힘 33.5 N.
 - 11:03, 11:05 board cycle: 찾기와 집기는 됐고(2도, 15도 돌아감) 보드에 처음 댈 때 37.0 N, 35.5 N으로 한계 35 N을 넘어 들어 올리고 멈췄다. 왼쪽이 원래 세게 눌려 여유가 1.5 N뿐이었다. 한계는 그대로 두고 왼쪽 두 모서리를 1 mm 덜 누르게 했다(처음 댈 때 23~26 N 예상). `board_erase.py`를 직접 돌릴 때는 전과 같다. 왼쪽이 잘 지워지는지는 실물로 봐야 한다. MoveJ는 50도/s로 올렸다.
 - 11:08, 11:10 board cycle 두 번 완료: 왼쪽을 1 mm 덜 누르게 한 뒤 처음 댄 힘 24.5 N, 21.0 N(전 33~37 N). 7줄 모두 8~24 N.
-- 고정좌표로만 움직이는 코드를 `backup_fixed_pose/`에 백업했다(커밋 3d9c2b9의 스크립트 7개와 좌표 파일 4개). 쓰는 법은 그 폴더의 README.md에 있다.
+- 고정좌표로만 움직이는 코드는 작업 폴더 밖 `~/cobot2_fixed_pose`에 보관하고 깃에서는 뺐다(작업자 요청). `eraser_give.py`, `eraser_return.py`를 지우고 그 순서표와 폭, 힘은 `eraser_vision.py`로 옮겼다. `pen_pick.py`, `board_erase.py`, `book_pick.py`, `moved_grasp.py`는 비전 코드가 집고 놓는 동작을 불러다 쓰므로 남겼다.
 - 10:10 pen cycle: 깊이 영상이 0장이라 찾기 전에 중단, HOME 복귀. 같은 때 카메라 화면 시험을 함께 돌리고 있었다. 연필꽂이의 펜은 컬러만 받고, 나머지는 모자라면 세 번까지 다시 받게 고쳤다.
 - `camera_view.py`가 테두리를 그린 영상을 `/camera_view/image_raw`로도 내보낸다. rqt에서 볼 수 있다. 영상이 끊겨도 꺼지지 않고 다시 연결한다.
 - 재는 코드를 두 물건에도 쓰려고 `eraser_vision.py`의 measure, outline, find_eraser가 물건 종류를 받게 했다. 지우개 값은 그대로다.

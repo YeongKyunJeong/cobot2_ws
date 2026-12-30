@@ -8,8 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT/'scripts'))
-import eraser_give as give  # noqa: E402
-import eraser_return as back  # noqa: E402
+import eraser_vision as give  # noqa: E402
 
 POSES = yaml.safe_load((ROOT/'src/assistant_robot/config/taught_poses.yaml').read_text())
 POINTS = {k: (np.array(POSES['eraser_'+k]['tcp_base_mm_deg']), np.array(POSES['eraser_'+k]['joints_deg'])) for k in give.NAMES}
@@ -46,7 +45,7 @@ class Fake:
 
 @pytest.mark.parametrize('steps,order', [
     (give.STEPS, 'open lift grasp close lift carry place open carry lift home'),
-    (back.STEPS, 'open lift carry place close carry lift grasp open lift home')])
+    (give.BACK_STEPS, 'open lift carry place close carry lift grasp open lift home')])
 def test_order(monkeypatch, steps, order):
     monkeypatch.setattr(give.common.common, 'AUTO', True)
     for (_, _, end, _, _), (_, start, _, _, _) in zip(steps, steps[1:]):
@@ -56,7 +55,7 @@ def test_order(monkeypatch, steps, order):
     assert ' '.join(fake.log) == order
 
 
-@pytest.mark.parametrize('steps', [give.STEPS, back.STEPS])
+@pytest.mark.parametrize('steps', [give.STEPS, give.BACK_STEPS])
 def test_auto_finishes_without_grip_signal(monkeypatch, steps):
     """잡음 신호가 없어도 멈추지 않고 HOME까지 간다."""
     monkeypatch.setattr(give.common.common, 'AUTO', True)
