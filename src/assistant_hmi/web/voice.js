@@ -73,9 +73,18 @@ function start() {
   frame = requestAnimationFrame(draw);
 }
 
+/** 지금 부르면 알아듣는지를 화면 위에 알린다. 듣는 중인지는 뇌가 보여 주므로 여기서는 나누지 않는다. */
+function showReady(voice) {
+  const why = !voice ? '꺼져 있어요' : voice.state === 'SPEAKING' ? '말이 끝난 뒤 불러 주세요'
+    : voice.state === 'ERROR' && ERRORS[voice.code] ? ERRORS[voice.code] : '';
+  $('voice-ready').dataset.state = why ? 'OFF' : 'ON';
+  $('voice-ready').textContent = why ? `음성 인식 불가 · ${why}` : '음성 인식 가능 · “선생님”하고 불러 주세요';
+}
+
 /** 백엔드가 보낸 음성 상태를 표시한다. voice는 {state, code}이며 음성을 쓰지 않으면 null이다. */
 export function showVoice(voice) {
   const next = voice?.state ?? 'IDLE';
+  showReady(voice);
   // 부르지 않았는데 들린 소리도 받아쓰므로, 듣기를 시작한 뒤의 받아쓰기만 보여 준다.
   talking = next === 'LISTENING' || next === 'SUBMITTING' || (next === 'TRANSCRIBING' && talking);
   const shown = talking || next === 'ERROR' ? next : '';
