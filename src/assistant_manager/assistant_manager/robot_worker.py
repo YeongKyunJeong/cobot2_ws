@@ -18,6 +18,9 @@ STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SAFETY_STOPS = ('PROTECTIVE_STOP', 'EMERGENCY_STOP')
 UNSAFE_CODES = ('GRIP_UNCERTAIN', 'SAFETY_STOP', 'DRIVER_LOST')  # 받으면 현장 확인이 필요한 코드
+ITEM_MOTIONS = ('FETCH_ITEM', 'RETURN_ITEM')  # 로봇이 찾기부터 물러나기까지 맡는 동작
+CARRY_MOTIONS = ('TRANSFER', *ITEM_MOTIONS)  # 물체를 들어 옮기는 동작
+HELD_STAGES = ('MOVING', 'PLACING')  # ITEM_MOTIONS에서 물체를 든 뒤에만 오는 피드백 단계
 EMPTY_GRIPS = ('OPEN', 'CLOSED')  # 물체를 들고 있지 않다고 볼 수 있는 그리퍼 상태
 
 
@@ -28,7 +31,7 @@ def judge_motion(operation, outcome, grasped):
     """
     data, code = outcome.data, outcome.code
     done = outcome.status == 'SUCCEEDED' and code == 'OK'
-    need_open = operation == 'TRANSFER' and (done or grasped)
+    need_open = operation in CARRY_MOTIONS and (done or grasped)
     grips = ('OPEN',) if need_open else EMPTY_GRIPS
     if code in UNSAFE_CODES:
         return replace(outcome, status='ABORTED', stopped=False)
@@ -46,8 +49,10 @@ def judge_motion(operation, outcome, grasped):
 class RobotMonitor:
     """로봇 상태 토픽의 최신 값과 연결 여부를 알려 주는 객체. 액션 결과를 대신하지 않는다."""
 
+    received_at = None  # 마지막 상태를 받은 시각(ns). 다른 PC의 시계와 섞지 않으려고 따로 잰다
+
     def __init__(self, node, topic, lost_seconds):
-        """topic을 구독한다. lost_seconds는 발행자가 안 보일 때의 유예 시간(초)이다."""
+        """topic을 구독한다. lost_seconds는 발행자가 안 보이거나 새 상태가 안 올 때의 유예 시간(초)이다."""
         self.node, self.lost_seconds = node, lost_seconds
         self.topic = node.resolve_topic_name(topic)
         self.latest = None
@@ -58,7 +63,7 @@ class RobotMonitor:
 
     def on_state(self, message):
         """로봇 상태 콜백. 최신 값을 바꾸고 기다리는 쪽에 알린다."""
-        self.latest = message
+        self.latest, self.received_at = message, self.now()
         for listener in self.listeners:
             listener()
 
@@ -79,8 +84,9 @@ class RobotMonitor:
         return self.latest if fresh else None
 
     def lost_reason(self):
-        """상태 발행자가 유예 시간 넘게 안 보이면 (코드, 설명)을, 아니면 None을 반환한다."""
-        if self.lost_since is None or self.now() - self.lost_since < self.lost_seconds * 1e9:
+        """발행자나 새 상태가 유예 시간 넘게 없으면 (코드, 설명)을, 아니면 None을 반환한다."""
+        since = [time for time in (self.lost_since, self.received_at) if time is not None]
+        if not since or self.now() - min(since) < self.lost_seconds * 1e9:
             return None
         return 'ROBOT_LOST', '로봇 상태를 받지 못합니다. 현장을 확인해 주세요.'
 
@@ -97,6 +103,24 @@ class RobotMonitor:
                 'GRIP_UNCERTAIN', f'로봇이 {self.latest.held_object_id}을(를) 들고 있습니다.')
         return self.stop_reason()
 
+    def disagreement(self, goal, gripper_state, succeeded, moved):
+        """최신 상태가 goal의 결과와 다르면 (코드, 설명)을, 같으면 None을 반환한다.
+
+        성공이면 다음 동작을 받을 수 있는 READY여야 한다. 실패는 움직인 뒤(moved) 끊긴 것만 더 본다.
+        """
+        state, reason = self.newer(0), ''
+        if (state and (state.task_id, state.step_id) == (goal.task_id, goal.step_id)
+                and state.gripper_state == gripper_state
+                and state.state not in ('MOVING', 'HOLDING')):
+            if succeeded:
+                reason = self.not_ready(True)
+                if state.state == 'READY' and not reason:
+                    return None
+            elif state.driver_connected or not moved:
+                return None
+        return 'STOP_UNCONFIRMED', ' '.join(filter(None, (
+            '동작 결과와 로봇 상태가 맞지 않습니다. 현장을 확인해 주세요.', reason)))
+
     def is_inhibited(self, since):
         """since(ns) 이후의 상태에서 재시작이 차단됐는지 반환한다."""
         state = self.newer(since)
@@ -108,7 +132,7 @@ class RobotMonitor:
         gripper가 True면 그리퍼 연결도 확인한다. since(ns)보다 먼저 발행된 상태는 인정하지 않는다.
         """
         state = self.newer(since)
-        if not state or self.lost_since is not None:
+        if not state or self.lost_since is not None or self.lost_reason():
             return '로봇의 새 상태를 받지 못했습니다.'
         checks = ((state.driver_connected, '로봇 연결이 끊겼습니다.'),
                   (state.gripper_connected or not gripper, '그리퍼 연결이 끊겼습니다.'),
@@ -116,7 +140,8 @@ class RobotMonitor:
                   (not state.motion_inhibited, '재시작이 차단돼 있습니다.'),
                   (not state.held_object_id, '이미 물체를 들고 있습니다.'),
                   (state.can_execute, '새 동작을 받을 수 없는 상태입니다.'))
-        return next((reason for passed, reason in checks if not passed), '')
+        reason = next((reason for passed, reason in checks if not passed), '')
+        return f'{reason} {state.detail}'.strip() if reason else ''
 
 
 class MotionCall:
@@ -129,7 +154,7 @@ class MotionCall:
         self.deadline = port.now() + port.wait_seconds
         self.call = None  # 보낸 목표. None이면 아직 보내지 않았다
         self.result = None  # 로봇 상태와 대조 중인 최종 결과
-        self.grasped = self.ended = False
+        self.grasped = self.moved = self.ended = False  # moved는 동작 단계를 하나라도 받았는지다
 
     def tick(self):
         """시작할 때, 주기적으로, 새 로봇 상태를 받을 때 호출한다. 다음에 할 일을 정한다."""
@@ -148,14 +173,21 @@ class MotionCall:
 
     def send(self):
         """로봇과 서버가 준비됐으면 목표를 한 번 보낸다. 기다려도 안 되면 실패로 끝낸다."""
-        reason = self.robot.not_ready(self.goal.operation == 'TRANSFER')
+        reason = self.robot.not_ready(self.goal.operation in CARRY_MOTIONS)
         online = self.port.client.server_is_ready()
         if online and not reason:
             self.robot.sent_at = self.robot.now()
-            self.call = ActionCall(self.port, self.goal, self.on_result, self.on_feedback)
+            self.call = ActionCall(self.port, self.goal, self.on_result, self.on_stage)
         elif self.port.now() >= self.deadline:
             self.end(Outcome('ABORTED', 'ROBOT_NOT_READY', reason) if online else Outcome(
                 'ABORTED', 'SERVER_UNAVAILABLE', f'{self.port.name} 서버가 실행 중이 아닙니다.'))
+
+    def on_stage(self, feedback):
+        """피드백을 받으면 호출한다. 물체를 든 뒤의 단계면 기억하고 진행 상황을 알린다."""
+        self.moved = True
+        if self.goal.operation in ITEM_MOTIONS and feedback.stage in HELD_STAGES:
+            self.grasped = True
+        self.on_feedback(feedback)
 
     def watch(self):
         """이 목표에서 물체를 든 상태가 보고됐으면 기억한다."""
@@ -180,6 +212,10 @@ class MotionCall:
     def settle(self):
         """결과와 로봇 상태가 어긋나지 않으면 끝낸다. 계속 어긋나면 BLOCKED로 끝낸다."""
         hazard = self.robot.hazard()
+        if self.goal.operation in ITEM_MOTIONS and self.result.stopped:
+            hazard = hazard or self.robot.disagreement(
+                self.goal, self.result.data['gripper_state'],
+                self.result.status == 'SUCCEEDED', self.moved)
         if not hazard or not self.result.stopped:
             self.end(self.result)
         elif self.port.now() >= self.deadline:
@@ -199,14 +235,17 @@ class MotionCall:
         self.ended = True
         if self.call:
             self.call.ended = True
-        self.done(outcome)
+        self.done(replace(outcome, data={**outcome.data, 'grasped': self.grasped}))
 
 
 class ItemWorker:
     """물품 관측(look)과 로봇 동작(move) 단계를 액션으로 처리하는 실행기."""
 
     def __init__(self, observe, execute, robot, label, on_progress):
-        """observe와 execute는 ActionPort, label은 상태 설명, on_progress(step_id, 문구)는 진행 알림이다."""
+        """observe와 execute는 ActionPort, label은 상태 설명, on_progress는 진행 알림이다.
+
+        로봇이 스스로 찾는 구성에서는 observe가 None이다.
+        """
         self.observe, self.execute, self.robot = observe, execute, robot
         self.label, self.on_progress = label, on_progress
         self.calls = {}  # step_id: 진행 중인 요청
@@ -228,8 +267,9 @@ class ItemWorker:
             finish(step_id, outcome)
 
         def progress(feedback):
-            """서버가 알린 진행 단계를 상태 설명에 덧붙인다."""
-            self.on_progress(step_id, f'{self.label} · {feedback.stage}')
+            """서버가 알린 진행 단계를 상태 설명에 덧붙인다. 품목 동작이면 stage로도 알린다."""
+            stage = feedback.stage if request.get('operation') in ITEM_MOTIONS else ''
+            self.on_progress(step_id, f'{self.label} · {feedback.stage}', stage)
         if kind == 'look':
             seconds, nanoseconds = divmod(request['not_before'], 10**9)
             goal = Observe.Goal(**ids, session_id=state.session_id, **{

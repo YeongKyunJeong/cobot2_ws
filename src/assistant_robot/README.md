@@ -80,3 +80,62 @@ RG2 목표 폭은 15 mm, 설정 힘은 40 N이다. 실제 파지 성공 여부�
 ros2 run assistant_robot board_preview 'x^2 +3x + 4 = 42' -o quadratic.svg
 ros2 topic pub --once /assistant/test/write std_msgs/msg/String "{data: 'x^2 +3x + 4 = 42'}"
 ```
+
+# 물건 옮기기 액션 서버
+
+`robot_server`는 작업 관리자의 `FETCH_ITEM`, `RETURN_ITEM` 요청을 받아 품목 하나를 옮기고 `RobotState`를 발행한다. 음성까지 포함한 전체 실행은 [작업 관리자 README](../assistant_manager/README.md)를 본다.
+
+## 모의 로봇으로 실행
+
+```bash
+export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+ros2 launch assistant_robot robot_server.launch.py robot_mode:=sim control_mode:=vision
+ros2 topic echo /assistant/test/robot/state   # 다른 터미널. 같은 도메인 설정이 필요하다
+```
+
+- `sim`은 `/assistant/test/robot/...`, `real`은 `/assistant/robot/...` 이름을 쓴다. `sim`은 도메인 50이거나 `LOCALHOST`가 아니면 시작하지 않는다.
+- 실패 재현, 품목별 구역, 모의 지원 품목은 [robot_server.yaml](config/robot_server.yaml)에서 바꾼다.
+
+## 실제 로봇으로 실행
+
+**요청이 오면 실제 로봇이 움직인다. 아직 실물로 확인하지 않았다.** 로봇 PC에서 드라이버와 카메라를 먼저 켜고, 화면 앞에 사람이 앉은 터미널에서 실행한다.
+
+```bash
+bash scripts/robot_server.bash vision     # 모드 1. 모드 2는 grasp
+ros2 topic echo /assistant/robot/state    # 다른 터미널. can_execute가 true면 준비된 것이다
+```
+
+이 스크립트는 자기 위치로 작업공간을 찾으므로 어느 폴더에서 실행해도 된다. 준비되지 않았으면 `RobotState.detail`에 빠진 것이 나온다. 로봇 프로그램을 실행할 Python(`.venv/bin/python`), 카메라 이름, RG2 주소는 [robot_server.yaml](config/robot_server.yaml)의 `real`에서 바꾸거나 `-p real.camera:=/camera`처럼 뒤에 붙인다.
+
+- **확인** — 원래 프로그램과 같이 움직이기 전마다 이 터미널에서 Enter를 누른다. 요청 전에 눌러 둔 Enter는 버린다. 무엇을 기다리는지는 `RobotState.detail`에도 나온다. `ros2 launch`로 띄우면 Enter를 받을 수 없어 준비되지 않은 상태로 남는다.
+- **거절** — 확인을 거절하려면 Ctrl+D를 누른다. `OPERATOR_STOPPED`로 끝난다. 모드 2의 질문에는 화면에 나온 s, q도 쓸 수 있다.
+- **취소** — `/assistant/task/cancel`이 로봇 프로그램까지 전달된다. 물건을 들기 전이면 그 자리에서 멈춘다. **든 뒤에는 멈추지 않고 정해진 자리에 놓고 HOME까지 간 다음** `CANCELED`로 끝난다. 이때도 Enter 확인은 계속 필요하다.
+- **급할 때는 물리 비상정지를 누른다.** 작업 취소와 Ctrl+C는 비상정지가 아니다. Ctrl+C, 서버 종료, 터미널 닫기는 물건을 들었어도 그 자리에 멈추게 한다.
+- **멈춘 뒤** — 들기 전에 취소하면 HOME이 아닌 곳에 서 있을 수 있다. 그러면 다음 요청이 `ROBOT_NOT_READY`로 끝나므로 HOME으로 보낸 뒤 다시 요청한다. 정지나 보유 상태를 확인하지 못했으면 현장을 정리하고 서버와 작업 관리자를 다시 시작한다. 다시 켜도 이전 동작을 이어서 하지 않는다.
+- **제어 방식** — 시작할 때 한 번 정하고 실패해도 바꾸지 않는다. 정리는 가져온 방식으로만 한다. 다르거나 `log/robot_mode.json`에 기록이 없으면 `RETURN_MODE_MISMATCH`로 끝난다.
+- 서버를 켠 동안 `scripts/`의 로봇 프로그램이나 `real_test.sh`를 따로 실행하지 않는다.
+
+## 실기 실행부의 구조
+
+| 파일 | 역할 |
+| --- | --- |
+| [robot_server.py](assistant_robot/robot_server.py) | 목표 검사, 상태 발행, 결과와 장비 상태 대조 |
+| [robot_runner.py](assistant_robot/robot_runner.py) | 실행부가 지킬 형식과 모의 실행부 |
+| [real_runner.py](assistant_robot/real_runner.py) | 로봇 프로그램을 자식 프로세스로 실행하고 결과 판정 |
+| [device_watch.py](assistant_robot/device_watch.py) | 드라이버와 RG2의 상태 읽기. 명령은 보내지 않는다 |
+| [action_bridge.py](../../scripts/action_bridge.py) | 자식 안에서 진행 상황을 파이프로 보내고 취소를 Ctrl+C로 바꾼다 |
+
+실행할 프로그램은 [robot_mode.py](../../scripts/robot_mode.py)의 `TASKS`와 `command()`가 정한다. 진행 상황은 [book_pick.py](../../scripts/book_pick.py)와 [pen_pick.py](../../scripts/pen_pick.py)의 `report()` 호출, 모드 2의 `Session`·`Worker` 함수에서 나온다. 화면의 글은 읽지 않는다. **이 함수들의 이름이나 순서를 바꾸면 `test_real_runner.py`를 함께 돌려 본다.**
+
+- `OK`의 근거는 목표 자세 도달, 집게 열림, 이탈과 HOME 도착, 끝난 뒤 새로 읽은 정지·안전·집게 상태다. 종료 코드만으로 성공하지 않는다.
+- 모드 1의 지우개는 잡아도 RG2 신호가 없다. 들었는지 확인하지 못했다고 `detail`에 적고 보유 ID는 비워 둔다. 그래서 **헛집어도 끝까지 가면 `OK`가 나올 수 있다.** 놓인 지우개를 눈으로 확인한다.
+- 로봇 프로그램이 도는 동안 서버는 RG2에 접속하지 않는다. 로봇 드라이버가 이동 중에 상태를 답하지 않으면 안전 상태를 `UNKNOWN`으로 발행하고, 끝난 뒤 다시 읽어 판정한다.
+
+## 제어 방식별 실기 지원표
+
+대체 장비로 연결을 확인한 것과 실물로 확인한 것은 다르다. 로봇 담당자와 확인한 뒤 실물 결과를 채운다.
+
+| 제어 방식 | 수학책 가져오기 | 펜 가져오기 / 반납 | 필기용 지우개 가져오기 / 반납 | 수학책 반납 |
+| --- | --- | --- | --- | --- |
+| `vision` | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 후속 개발 |
+| `grasp` | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 후속 개발 |

@@ -1,7 +1,7 @@
 """작업 관리자 ROS 2 노드. 로봇, 카메라, 외부 API에 직접 접근하지 않는다.
 
-입력: task/submit·task/answer·task/cancel 서비스, 교재 시험의 로봇 상태.
-출력: task/state 토픽, 혼합 모드의 AI 액션과 교재 시험의 관측·동작 액션 요청.
+입력: task/submit·task/answer·task/cancel 서비스, 로봇 상태.
+출력: task/state 토픽, 혼합 모드의 AI 액션, 교재 시험의 관측·동작 액션, 로봇 연동의 동작 액션 요청.
 콜백은 한 스레드에서 차례로 처리하며 사용자 대답이나 하위 작업을 기다리지 않는다.
 """
 import rclpy
@@ -13,6 +13,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 from .action_worker import ActionPort, ActionWorker, Speaker
+from .delivery_flow import DeliveryFlow
 from .item_flow import ItemFlow
 from .items import check_items
 from .robot_worker import STATE_QOS, ItemWorker, RobotMonitor
@@ -34,7 +35,7 @@ class TaskManager(Node):
         self.publisher = self.create_publisher(TaskState, self.value('state_topic'), STATE_QOS)
         self.watched = []  # 주기적으로 서버 상태를 확인할 액션 실행기
         self.speaker = None
-        self.items = None  # 교재 시험에서만 만드는 ItemFlow
+        self.items = None  # 교재 시험과 로봇 연동에서만 만드는 ItemFlow
         worker = self.make_worker()
         self.logic = TaskLogic(worker, self.publish, self.items)
         self.create_service(SubmitTask, self.value('submit_service'), self.on_submit)
@@ -59,6 +60,10 @@ class TaskManager(Node):
         """실행 인자에 맞는 하위 단계 실행기를 만들어 반환하고 단계별 실행 방식을 로그에 남긴다."""
         mock, hybrid, speak, book_test = (
             self.value('use_' + key) for key in ('mock', 'hybrid', 'speak', 'book_test'))
+        if robot_mode := self.value('robot_mode'):
+            if mock or hybrid or book_test:
+                raise ValueError('robot_mode는 mock, hybrid, book_test와 함께 켤 수 없습니다.')
+            return self.robot_workers(robot_mode, speak)
         if mock and hybrid:
             raise ValueError('mock과 hybrid는 함께 켤 수 없습니다. 하나만 true로 지정하세요.')
         if speak and not hybrid:
@@ -86,14 +91,53 @@ class TaskManager(Node):
         return SplitWorker({'interpret': ai, 'observe': fake, 'solve': ai, 'write': fake,
                             **(self.item_workers() if book_test else {})})
 
-    def item_workers(self):
-        """교재 시험의 물품 순서와 액션 연결을 만들어 단계별 실행기로 반환한다. 시험용 이름에만 연결한다."""
+    def robot_workers(self, mode, speak):
+        """음성·로봇 연동의 단계별 실행기를 만든다. mode가 off면 로봇에 연결하지 않는다.
+
+        해석은 AI에 맡기고, 물건 찾기와 옮기기는 로봇 서버에 맡긴다. 풀이와 판서는 모의로 대신하지 않는다.
+        """
+        if mode not in ('off', 'sim', 'real'):
+            raise ValueError(f'robot_mode는 off, sim, real 중 하나여야 합니다. 받은 값: "{mode}"')
+        ai = ActionWorker(self.port(InterpretRequest, 'interpret_action'), None)
+        self.watched.append(ai)
+        if speak:
+            self.speaker = Speaker(self.port(Speak, 'speak_action'), tell_failure=True)
+            self.watched.append(self.speaker)
+        missing = UnavailableWorker('이 실행 구성에는 연결되지 않은 기능입니다.')
+        workers = {'interpret': ai, **dict.fromkeys(('observe', 'solve', 'write'), missing)}
+        if mode == 'off':
+            self.get_logger().warning('robot_mode=off · 해석만 합니다. 로봇에 요청하지 않습니다.')
+            return SplitWorker(workers)
+        execute = self.port(ExecuteMotion, f'robot.{mode}.execute_action')
+        topic = self.resolve_topic_name(self.value(f'robot.{mode}.state_topic'))
+        if any(('/test/' in name) != (mode == 'sim') for name in (execute.name, topic)):
+            raise ValueError('robot.sim의 이름에만 test/가 있어야 합니다. 모의와 실제 로봇을 구분합니다.')
+        config = {**self.item_config(), 'return_items': self.value('return_items')}
+        if unknown := set(config['return_items']) - config['items'].keys():
+            raise ValueError(f'return_items에 등록되지 않은 품목이 있습니다: {sorted(unknown)}')
+        robot = RobotMonitor(self, topic, execute.lost_seconds)
+        self.items = DeliveryFlow(config, robot)
+        workers['move'] = ItemWorker(
+            None, execute, robot, '모의 로봇' if mode == 'sim' else '로봇',
+            lambda *progress: self.logic.progress(*progress))
+        self.watched.append(workers['move'])
+        self.get_logger().info(f'robot_mode={mode} 해석={ai.interpret.name} 동작={execute.name} '
+                               f'로봇 상태={robot.topic}')
+        return SplitWorker(workers)
+
+    def item_config(self):
+        """물품·과목·구역 설정을 검사해 ItemFlow에 넘길 dict로 반환한다."""
         config = {key: self.value(key) for key in (
             'default_subject', 'desk_zone', 'retreat_zone', 'area_zones')}
         config['items'] = self.table('items')
         config['subjects'] = {key: item.value for key, item in
                               self.get_parameters_by_prefix('subjects').items()}
         check_items(config['items'], config['subjects'], config['default_subject'])
+        return config
+
+    def item_workers(self):
+        """교재 시험의 물품 순서와 액션 연결을 만들어 단계별 실행기로 반환한다. 시험용 이름에만 연결한다."""
+        config = self.item_config()
         observe = self.port(Observe, 'book_test.observe_action')
         execute = self.port(ExecuteMotion, 'book_test.execute_action')
         topic = self.resolve_topic_name(self.value('book_test.robot_state_topic'))
@@ -150,7 +194,8 @@ class TaskManager(Node):
         if current != self.shown:
             self.shown = current
             self.get_logger().info(
-                f'{state.phase} {state.stage} task={state.task_id} code={state.code} '
+                f'{state.phase} {state.stage} task={state.task_id} step={state.step_id} '
+                f'code={state.code} '
                 f'{state.detail}')
         if self.speaker:
             self.speaker.follow(state)

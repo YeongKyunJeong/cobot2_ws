@@ -117,16 +117,19 @@ class TaskLogic:
                     detail=self.worker.describe(kind))
         self.worker.start(self.running, kind, self.state, self.finish, request)
 
-    def progress(self, step_id, detail):
-        """실행기가 진행 상황을 알릴 때 호출한다. 현재 단계의 설명만 바꾼다."""
-        if step_id == self.running and detail != self.state.detail:
-            self.change(detail=detail)
+    def progress(self, step_id, detail, stage=''):
+        """실행기가 진행 상황을 알릴 때 호출한다. 현재 단계의 설명과, 있으면 stage를 바꾼다."""
+        stage = stage or self.state.stage
+        if step_id == self.running and (detail, stage) != (self.state.detail, self.state.stage):
+            self.change(detail=detail, stage=stage)
 
     def finish(self, step_id, outcome):
         """실행기가 단계를 끝냈을 때 호출한다. 지난 단계의 결과는 무시한다."""
         if step_id != self.running:
             return
         self.running = None
+        if self.kind == 'move':
+            self.items.ended(outcome)
         failed = self.kind in ITEM_STEPS and outcome.status == 'ABORTED'
         if not outcome.stopped:
             self.block(outcome.code, outcome.detail or '정지 여부를 확인하지 못했습니다.')
@@ -268,7 +271,8 @@ class TaskLogic:
     def succeed(self):
         """물품 작업의 모든 확인이 끝나면 호출한다. 정리까지 마쳤으면 학습 세션을 닫는다."""
         self.state.current_object_id = ''
-        self.change(phase='SUCCEEDED', code='OK', detail=self.worker.describe(self.kind))
+        self.change(phase='SUCCEEDED', code='OK',
+                    detail=self.items.notice or self.worker.describe(self.kind))
         if self.state.intent == 'CLEANUP':
             self.session_id = ''
             self.items.forget()

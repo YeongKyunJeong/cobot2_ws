@@ -77,6 +77,17 @@ def command(task, mode, *, hover=False, auto=False, step=False, page='both', wor
     return [sys.executable, str(ROOT/'scripts'/name), *rest, *(['--page', page] if task == 'scan' else []), *(['--auto'] if auto else [])]
 
 
+def remember(task, mode):
+    """물건을 놓은 뒤 부른다. 갖다줬으면 그때 쓴 모드를 적고, 정리했으면 지운다."""
+    thing, _, way = task.partition('_')
+    modes = last_modes()
+    modes.pop(thing, None)
+    if way == 'fetch':
+        modes[thing] = mode
+    LAST.parent.mkdir(exist_ok=True)
+    LAST.write_text(json.dumps(modes))
+
+
 def run(line):
     """명령이 끝날 때까지 기다려 종료 코드를 반환한다. Ctrl+C는 그 프로그램이 받아 로봇을 멈추므로, 끝날 때까지 기다리기만 한다."""
     work = subprocess.Popen(line, cwd=ROOT)
@@ -111,14 +122,8 @@ def main():
     if args.show:
         return 0
     code = run(line)
-    thing, _, way = args.task.partition('_')
-    if code == 0 and way and not args.hover:
-        modes = last_modes()
-        modes.pop(thing, None)
-        if way == 'fetch':
-            modes[thing] = mode
-        LAST.parent.mkdir(exist_ok=True)
-        LAST.write_text(json.dumps(modes))
+    if code == 0 and '_' in args.task and not args.hover:
+        remember(args.task, mode)
     return code
 
 

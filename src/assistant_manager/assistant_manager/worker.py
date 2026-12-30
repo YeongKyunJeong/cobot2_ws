@@ -74,15 +74,18 @@ class Outcome:
 class UnavailableWorker:
     """외부 기능이 연결되지 않았을 때 쓰는 실행기. 모든 단계를 NOT_IMPLEMENTED로 끝낸다."""
 
+    def __init__(self, detail='아직 연결되지 않은 기능입니다. '
+                 '모의 시험은 mock:=true로, AI 연동은 hybrid:=true로 실행하세요.'):
+        """detail은 작업 상태에 남길 사유다."""
+        self.detail = detail
+
     def describe(self, kind):
         """상태에 표시할 설명이 없으므로 빈 문자열을 반환한다."""
         return ''
 
     def start(self, step_id, kind, state, finish, request=None):
         """작업 규칙이 단계를 시작할 때 호출한다. 바로 실패 결과를 돌려준다."""
-        finish(step_id, Outcome('ABORTED', 'NOT_IMPLEMENTED',
-                                '아직 연결되지 않은 기능입니다. '
-                                '모의 시험은 mock:=true로, AI 연동은 hybrid:=true로 실행하세요.'))
+        finish(step_id, Outcome('ABORTED', 'NOT_IMPLEMENTED', self.detail))
 
     def cancel(self, step_id):
         """진행 중인 단계가 남지 않으므로 할 일이 없다."""

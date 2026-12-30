@@ -1,0 +1,39 @@
+# 로봇 액션 서버(robot_server) 설정. 이름은 /assistant 네임스페이스 기준 상대 이름이다.
+# robot_mode(sim·real)는 launch 인자로만 정한다. 접속 이름은 작업 관리자의 manager.yaml과 같아야 한다.
+/**:
+  ros__parameters:
+    control_mode: ""        # vision 또는 grasp. launch 인자를 생략하면 이 값을 쓴다. 둘 다 비면 시작하지 않는다
+    team_domain: 50         # 실제 로봇이 있는 팀 도메인. sim은 이 도메인에서 시작하지 않는다
+    publish_seconds: 0.5    # 같은 로봇 상태를 다시 발행하는 주기(초). 바뀔 때는 바로 발행한다
+    names:
+      sim: {execute_action: test/robot/execute, state_topic: test/robot/state}
+      real: {execute_action: robot/execute, state_topic: robot/state}
+
+    # 품목별 보관 구역과 책상 구역. 목표의 출발지·목적지가 이 값과 다르면 움직이지 않는다.
+    items:
+      math_book: {home: bookshelf, desk: desk_book}
+      pen: {home: pencil_cup, desk: desk_pen}
+      eraser: {home: eraser_tray, desk: desk_eraser}
+
+    # robot_mode:=real에서 로봇 프로그램을 실행하고 장비 상태를 읽는 설정
+    real:
+      workspace: ~/cobot2_ws        # scripts/와 src/가 있는 폴더. 교시값·보정·모델도 이 폴더에서 읽는다
+      python: .venv/bin/python      # 로봇 프로그램을 실행할 Python. 상대 경로는 workspace 기준
+      camera: /camera/camera        # 카메라 이름. 팀 bringup의 camera:=true는 /camera
+      driver: /dsr01/dsr_controller2/
+      joint_topic: /dsr01/joint_states
+      gripper_host: 192.168.1.1
+      gripper_port: 502
+      read_seconds: 1.0             # 로봇 프로그램이 돌지 않을 때 장비 상태를 읽는 주기(초)
+
+    # robot_mode:=sim에서 제어 방식별로 흉내 낼 동작. 실기 지원 여부를 뜻하지 않는다.
+    sim:
+      step_seconds: 0.5     # 모의 단계 하나에 걸리는 시간(초)
+      vision: {fetch: ["math_book", "pen", "eraser"], return: ["pen", "eraser"]}
+      grasp: {fetch: ["math_book", "pen", "eraser"], return: ["pen", "eraser"]}
+      # 재현할 문제. 없으면 none
+      # not_found: 물건을 못 찾음, dropped: 든 뒤 실패해 목적지에 내려놓음, verify: 배치 확인 실패
+      # grip_unknown: 보유 여부 불명, stop_unknown: 정지 불명, protective_stop: 든 채 보호 정지
+      # disconnect: 동작 중 연결 단절, refuse_cancel: 취소 거절
+      fault: none
+      fault_class: ""       # 문제를 일으킬 품목. 비우면 모든 품목
