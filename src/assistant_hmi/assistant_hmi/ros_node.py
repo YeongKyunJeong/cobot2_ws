@@ -1,4 +1,4 @@
-"""ROS 2 노드를 연다. 기본은 이 PC 안에서만 통신하고, --network를 붙였을 때만 다른 PC와도 통신한다.
+"""실행 옵션에 맞는 통신 설정을 정하고 ROS 2 노드를 연다.
 
 student_topic.py와 ros_manager.py가 함께 쓰고, run_manager.sh는 이 파일을 직접 실행해 같은 설정을 받는다.
 """
@@ -16,12 +16,32 @@ UNSET_SETTINGS = ('ROS_DISCOVERY_SERVER', 'ROS_SUPER_CLIENT', 'ROS_LOCALHOST_ONL
                   'FASTRTPS_DEFAULT_PROFILES_FILE')
 
 
+def choose_options(options):
+    """run_server.sh의 옵션을 (작업 관리자와 연결할지, read_config에 줄 옵션)으로 바꾼다.
+
+    옵션이 없으면 실제 로봇의 팀 통신에 연결한다. --mock과 --sim은 가짜 작업 관리자를, --test와 --book-test는
+    이 PC에서 모의로 켠 팀의 작업 관리자를 쓴다.
+    """
+    options = set(options)
+    fake, test = options & {'--mock', '--sim'}, options & {'--test', '--book-test'}
+    if fake and test:
+        raise SystemExit('--mock이나 --sim은 --test, --book-test와 함께 쓸 수 없습니다.')
+    if '--manager' in options and '--team' not in options and not test:
+        raise SystemExit('이제 옵션 없이 켜면 실제 로봇에 연결합니다. 전의 --manager처럼 시험하려면 --test를 쓰세요.')
+    if fake or test:
+        if '--team' in options:
+            raise SystemExit('--team은 실제 로봇의 통신이라 모의 실행과 함께 쓸 수 없습니다.')
+        return not fake, options
+    return True, options | {'--team', '--network'}
+
+
 def read_config(options):
-    """--team은 도메인, --network는 탐색 범위, --book-test는 로봇 상태를 받을 곳만 바꾼다."""
+    """--team은 도메인과 기록의 실행 방식, --network는 탐색 범위, --book-test는 로봇 상태를 받을 곳을 바꾼다."""
     config = yaml.safe_load((CONFIG_DIR / 'ros.yaml').read_text(encoding='utf-8'))
     if '--team' in options:
         config['domain_id'] = config['team_domain_id']
     config['network'] = '--network' in options
+    config['manager']['record_mode'] = 'REAL' if '--team' in options else 'MOCK'
     if '--book-test' in options:
         if '--team' in options:
             raise SystemExit('--book-test는 모의 로봇을 보는 시험이라 --team과 함께 쓸 수 없습니다.')

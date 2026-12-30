@@ -1,9 +1,8 @@
 """학생 웹이 사용할 HTTP·WebSocket 창구를 제공한다.
 
 입력은 브라우저의 요청, 출력은 JSON이다. 8000번 포트를 열고 Neo4j에 기록한다.
-기본은 가짜 작업 관리자이고, --manager를 붙이면 팀의 작업 관리자와 연결한다.
-ROS 2는 시험용 도메인을 쓴다. --team은 팀 도메인을, --network는 다른 PC와의 통신을 쓴다.
---sim을 붙이면 Gazebo에 움직임을 그리고, --ros를 붙이면 지금 로그인한 학생이 바뀔 때 ROS 2로 알린다.
+기본은 실제 로봇을 쓰는 팀의 작업 관리자와 연결한다. --mock은 가짜 작업 관리자를, --test는 이 PC에서 모의로
+켠 팀의 작업 관리자를 쓴다(ros_node.py의 choose_options). --sim을 붙이면 Gazebo에 움직임을 그리고, --ros를 붙이면 지금 로그인한 학생이 바뀔 때 ROS 2로 알린다.
 """
 import asyncio
 import ipaddress
@@ -37,7 +36,7 @@ from .operator_view import operator_view
 from .records import connect
 from .replies import REASONS, checked, stream
 from .ros_manager import RosTaskManager
-from .ros_node import read_config
+from .ros_node import choose_options, read_config
 from .schemas import (Answer, Attempt, IdCheck, Login, NameChange, PasswordChange, Scenario,
                       Signup, Switch, TaskRequest, Voice)
 from .messages import student_message
@@ -118,7 +117,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
         if viewer:
             await asyncio.to_thread(viewer.close)
 
-    app = FastAPI(title='Doorain 백엔드 (모의)', lifespan=lifespan)
+    app = FastAPI(title='Doorain 백엔드', lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=config['allowed_hosts'])
 
     def current_student(study_token: Annotated[str | None, Cookie(include_in_schema=False)] = None):
@@ -288,7 +287,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     @app.get('/api/history', summary='8. 내 기록')
     def history(student: Student):
         """본인의 풀이 기록을 최신순으로 반환한다."""
-        return store.get_history(student)
+        return store.get_history(student, app.state.service.manager.mode)
 
     @app.get('/api/tasks/{task_id}', summary='9. 작업의 진행 과정')
     def task_detail(task_id: str, student: Student):
@@ -343,7 +342,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     @app.get('/api/attempts', summary='13. 내가 푼 문제와 채점 결과')
     def attempts(student: Student):
         """본인이 제출한 답과 채점 결과를 최신순으로 반환한다."""
-        return store.get_attempts(student)
+        return store.get_attempts(student, app.state.service.manager.mode)
 
     @app.get('/api/weakness', summary='14. 취약한 개념')
     def weakness(student: Student):
@@ -383,16 +382,15 @@ def main():
     config = load_yaml('server.yaml')
     if not ipaddress.ip_address(config['host']).is_loopback:
         raise SystemExit('config/server.yaml의 host는 127.0.0.1이어야 합니다.')
-    if {'--sim', '--manager'} <= set(sys.argv):
-        raise SystemExit('Gazebo는 가짜 작업 관리자의 움직임만 그립니다. --sim과 --manager 중 하나만 쓰세요.')
-    ros = read_config(sys.argv)
+    use_team, options = choose_options(sys.argv[1:])
+    ros = read_config(options)
     store, topic = connect(CONFIG_DIR / 'database.yaml'), None
     try:
         store.ensure_schema()
         graph, problems = load_course(store)
         if '--ros' in sys.argv:
             topic = StudentTopic(ros['active_student_topic'], ros)
-        manager = RosTaskManager(ros) if '--manager' in sys.argv else None
+        manager = RosTaskManager(ros) if use_team else None
         uvicorn.run(create_app(store, config, load_yaml('mock.yaml'),
                                operator_token.load_or_create(), graph, problems,
                                load_yaml('sim.yaml') if '--sim' in sys.argv else None, topic, manager),

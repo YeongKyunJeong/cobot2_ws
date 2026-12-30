@@ -13,6 +13,8 @@ from neo4j.exceptions import ServiceUnavailable, TransientError
 from .textbook import STILL_HELPED, find_owner, find_problem
 
 # 통신 문서에서 정한 종료 상태. BLOCKED는 현장 확인 뒤 이어질 수 있어 제외한다.
+# 실제 실행의 화면에 보일 기록. 모의 기록은 빼고, 시연하려고 넣은 데모 기록(demo_data.py)은 남긴다.
+SHOWN = "($mode <> 'REAL' OR {0}.mode = 'REAL' OR {1} STARTS WITH 'demo-')"
 FINAL_PHASES = {'SUCCEEDED', 'PREVIEWED', 'CANCELED', 'FAILED'}
 
 # 두 상태가 같은 소식인지 비교할 항목. 발행 시각은 반복할 때마다 바뀌므로 제외한다.
@@ -322,10 +324,11 @@ class RecordStore:
                 problem=problem_id, student=student_id, at=viewed_at).single()):
             raise ValueError('등록되지 않은 문제입니다')
 
-    def get_attempts(self, student_id):
-        """학생이 낸 답과 채점 결과를 최신순으로 조회한다. 같은 때 낸 답은 쪽과 문항 순서로 둔다."""
+    def get_attempts(self, student_id, mode='MOCK'):
+        """학생이 낸 답과 채점 결과를 최신순으로 조회한다. mode가 REAL이면 모의로 낸 답은 뺀다. 같은 때 낸 답은 쪽과 문항 순서로 둔다."""
         return self._read('''
             MATCH (:Student {student_id: $id})-[:SUBMITTED]->(a)-[:ON]->(p)
+            WHERE ''' + SHOWN.format('a', 'a.attempt_id') + '''
             OPTIONAL MATCH (a)-[:HAS_HINT]->(h)
             WITH a, p, h ORDER BY h.at
             WITH a, p, head(collect(h.text)) AS hint
@@ -340,10 +343,11 @@ class RecordStore:
                    coalesce(a.mode, 'MOCK') AS mode
             ORDER BY a.submitted_at DESC, toIntegerOrNull(p.page), toIntegerOrNull(p.number),
                      p.number
-            ''', id=student_id)
+            ''', id=student_id, mode=mode)
 
     def get_problem_results(self, student_id, mode):
         """도움 없이 푼 문제마다 마지막 결과와 개념을 조회한다. mode가 다른 기록은 섞지 않는다.
+        다만 데모 기록은 언제나 센다.
 
         빈칸과 확인 필요는 세지 않는다. days는 맞힌 날짜들, causes는 틀린 원인으로 본 개념, solved_at은
         마지막으로 푼 한국 시각이다.
@@ -351,7 +355,7 @@ class RecordStore:
         return self._read('''
             MATCH (:Student {student_id: $id})-[:SUBMITTED]->(a:Attempt {help_used: false})
                   -[:ON]->(p:Problem)
-            WHERE a.correct IS NOT NULL AND coalesce(a.mode, 'MOCK') = $mode
+            WHERE a.correct IS NOT NULL AND (coalesce(a.mode, 'MOCK') = $mode OR a.attempt_id STARTS WITH 'demo-')
             WITH p, a ORDER BY a.submitted_at DESC
             WITH p, head(collect(a)) AS a, collect(DISTINCT CASE WHEN a.correct THEN toString(
                  date(datetime({datetime: a.submitted_at, timezone: 'Asia/Seoul'}))) END) AS days
@@ -404,22 +408,22 @@ class RecordStore:
             ''', id=task_id)
         return rows[0] if rows else None
 
-    def list_tasks(self):
-        """관리자의 이벤트 화면에서 모든 작업을 최신순으로 조회한다. 학생 정보는 넣지 않는다."""
+    def list_tasks(self, mode='MOCK'):
+        """관리자의 이벤트 화면에서 모든 작업을 최신순으로 조회한다. mode가 REAL이면 실제 작업만 준다. 학생 정보는 넣지 않는다."""
         return self._read('''
-            MATCH (t:Task)
+            MATCH (t:Task) WHERE $mode <> 'REAL' OR t.mode = 'REAL'
             OPTIONAL MATCH (last:TaskEvent {event_id: t.task_id + '#' + toString(t.event_count)})
             RETURN t.task_id AS task_id, t.requested_at AS requested_at, t.intent AS intent,
                    t.request_text AS request_text, t.problem_number AS problem_number,
                    t.phase AS phase, t.mode AS mode, last.code AS code
             ORDER BY coalesce(t.requested_at, t.state_at) DESC
-            ''')
+            ''', mode=mode)
 
-    def get_history(self, student_id):
-        """학생 웹의 '내 기록'에서 해당 학생의 풀이만 최신순으로 조회한다."""
+    def get_history(self, student_id, mode='MOCK'):
+        """학생 웹의 '내 기록'에서 해당 학생의 풀이만 최신순으로 조회한다. mode가 REAL이면 모의 풀이는 뺀다."""
         return self._read('''
             MATCH (:Student {student_id: $id})-[:STARTED]->(s)-[:HAS_TASK]->(t:Task)
-            WHERE t.intent = 'SOLVE'
+            WHERE t.intent = 'SOLVE' AND ''' + SHOWN.format('t', 't.task_id') + '''
             OPTIONAL MATCH (t)-[:HAS_RESULT]->(r) OPTIONAL MATCH (t)-[:ABOUT]->(p)
             RETURN t.task_id AS task_id, s.session_id AS session_id, s.subject AS subject,
                    p.problem_id AS problem_id, p.page AS page,
@@ -428,4 +432,4 @@ class RecordStore:
                    t.phase AS phase, t.mode AS mode, r.check_state AS check_state,
                    r.explanation AS explanation, r.answer AS answer
             ORDER BY coalesce(t.requested_at, t.state_at) DESC
-            ''', id=student_id)
+            ''', id=student_id, mode=mode)

@@ -19,7 +19,7 @@ SLOW = 40.0                                           # 이만큼(초) 지나도
 WAITS = ((signal.SIGINT, 12), (signal.SIGTERM, 5), (signal.SIGKILL, 3))      # 끄는 신호와 기다리는 시간
 HINTS = {'robot': '오래 걸리고 있어요. 펜던트에 제어권 요청 창이 떴으면 승인해 주세요.',
          'camera': '오래 걸리고 있어요. 카메라의 USB 선을 다시 꽂아 보세요.'}
-MOCK = '모의 실행에서는 실제 로봇과 카메라를 켜지 않아요. 백엔드를 --manager로 켜면 쓸 수 있어요.'
+MOCK = '모의 실행에서는 실제 로봇과 카메라를 켜지 않아요. 백엔드를 --mock 없이 켜면 쓸 수 있어요.'
 
 
 class DeviceError(ValueError):
