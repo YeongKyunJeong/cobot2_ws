@@ -161,7 +161,9 @@ class SceneView(QWidget):
         return right, np.cross(toward, right), toward
 
     def flat(self, points):
-        """입체의 점들을 화면의 점으로 바꾼다."""
+        """입체의 점들을 화면의 점으로 바꾼다. 점이 없으면 빈 배열을 반환한다."""
+        if not len(points):
+            return np.zeros((0, 2))
         right, up, _ = self._axes()
         zoom = min(self.width() / 1350, self.height() / 980) * self.view[2]
         points = np.asarray(points, float)[..., :3] - CENTER

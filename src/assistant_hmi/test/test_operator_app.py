@@ -28,7 +28,7 @@ from assistant_hmi.plan_trace import PlanTrace  # noqa: E402
 from assistant_hmi.records import connect  # noqa: E402
 from assistant_hmi.server import create_app, load_yaml  # noqa: E402
 from helpers import CONFIG, KEY, BreakableStore, add_student, login  # noqa: E402
-from test_motion import BEGIN, add_photo, make_run, note_grasps  # noqa: E402
+from test_motion import BEGIN, add_photo, make_run, note_grasps, note_route  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -312,6 +312,9 @@ def test_camera_page(desk, tmp_path):
     note_grasps(tmp_path / 'trace')                          # 계산이 시작되면 보이고, 끝나 버려지면 사라진다.
     until(app, lambda: page.scene.calc.playing())
     shoot(window, 'camera_calc')
+    note_route(tmp_path / 'trace')
+    until(app, lambda: (page.scene.calc.playing() or [{}])[0].get('trees'))      # 이어서 가지를 뻗어 길을 찾는다.
+    shoot(window, 'camera_route')
     trace.drop_before(time.time())
     until(app, lambda: not page.scene.calc.order)
     assert page.scene.calc.playing() is None

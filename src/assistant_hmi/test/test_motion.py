@@ -84,6 +84,12 @@ def note_grasps(folder):
                 best=(hands(THERE)[0], 30.0, .8, 'reach'))
 
 
+def note_route(folder):
+    """양쪽에서 뻗은 가지, 부딪혀 버린 가지, 찾은 길을 남긴다."""
+    ends = np.radians([HOME, THERE])
+    return note(folder, 'route', trees=[(ends, [-1, 0]), (ends[::-1], [-1, 0])], path=ends, found=True, missed=[ends], checked=900)
+
+
 @pytest.fixture
 def motion(tmp_path):
     """실행 하나가 들어 있는 기록 폴더를 읽는 Motion을 제공한다."""

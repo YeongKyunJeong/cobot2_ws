@@ -73,6 +73,10 @@ class RosTaskManager:
             self.node.create_subscription(
                 kind, settings[topic], lambda message, receive=receive: self._pass(receive, message),
                 latest_only(HISTORY))
+        from action_msgs.msg import GoalStatusArray
+        self.node.create_subscription(GoalStatusArray, settings['speak_topic'],
+                                      lambda message: self._pass(self._on_speak, message, convert=False), latest_only())
+        self.speaking = False       # 음성 노드가 말하는 중인지. 이때는 마이크가 꺼져 있다.
         self.state = None           # 마지막으로 받은 작업 상태
         self.heard = {}             # 'task', 'robot', 'ai', 'voice'를 마지막으로 받은 시각
         self.latest = {}            # 'robot', 'ai', 'voice'의 마지막 상태
@@ -145,8 +149,11 @@ class RosTaskManager:
 
     @property
     def voice(self):
-        """음성 입력의 {state, code}를 반환한다. 최근에 받지 못했으면 None이다."""
-        return self.latest['voice'] if self._fresh('voice') else None
+        """음성 입력의 {state, code}를 반환한다. 최근에 받지 못했으면 None이다. 말하는 중이면 SPEAKING이다."""
+        if not self._fresh('voice'):
+            return None
+        now = self.latest['voice']
+        return {'state': 'SPEAKING', 'code': 'OK'} if self.speaking and now['state'] in ('IDLE', 'LISTENING') else now
 
     # 요청 ------------------------------------------------------------------
 
@@ -230,9 +237,18 @@ class RosTaskManager:
 
     def _on_voice(self, state):
         """음성 입력의 상태를 기억하고 바뀌었을 때만 화면을 갱신한다. 같은 상태는 1초마다 다시 온다."""
-        now, before = {key: state[key] for key in ('state', 'code')}, self.voice
-        self.heard['voice'], self.latest['voice'] = time.monotonic(), now
-        if now != before:
+        before = self.voice
+        if before is None and 'voice' in self.heard:
+            self.speaking = False    # 음성 노드가 꺼졌다 켜졌으면 말하던 것도 끝난 것이다.
+        self.heard['voice'], self.latest['voice'] = time.monotonic(), {key: state[key] for key in ('state', 'code')}
+        if self.voice != before:
+            self.service.notify()
+
+    def _on_speak(self, message):
+        """말하기 요청들의 진행 상태를 받는다. 접수됐거나 실행 중인 것이 있으면 말하는 중이다."""
+        speaking = any(goal.status in (1, 2, 3) for goal in message.status_list)    # 접수, 실행, 취소하는 중
+        if speaking != self.speaking:
+            self.speaking = speaking
             self.service.notify()
 
     def _on_task(self, state):

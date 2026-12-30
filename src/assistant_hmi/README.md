@@ -2,10 +2,15 @@
 
 학습 비서 로봇의 학생 웹, 관리자 PC 앱, 백엔드, 학습 기록 DB다. 로그인 화면에서는 ‘두레인 선생님’, 그 밖에서는 `Doorain`이라는 이름을 쓴다.
 
-작업 관리자는 둘 중 하나를 고른다. **어느 쪽이든 실제 로봇은 아직 움직이지 않는다.**
+**옵션 없이 켜면 실제 로봇의 팀 통신에 연결한다.** 로봇 서버까지 켜져 있으면 학생의 요청으로 실제 로봇이 움직인다. 로봇 없이 볼 때는 `--mock`을 붙인다.
 
-- 기본: `mock_manager.py`가 준비·채점·힌트·풀이·정리의 전체 흐름을 흉내 낸다.
-- `--manager`: [팀의 작업 관리자](../assistant_manager/README.md)와 ROS 2로 연결한다. 값의 이름은 [인터페이스 정의](../../docs/ros2_interfaces.md) v0.9를 참고한다. 교재 이송의 취소·정지 구분, `BLOCKED` 우선 안내와 관리자 복구 요청은 [5차 화면 설계](../../docs/planning/학습비서_화면_설계.md)를 따른다.
+| `run_server.sh` | 작업 관리자 | 통신 | 기록과 화면 |
+| --- | --- | --- | --- |
+| 옵션 없음 | 실제 로봇을 쓰는 [팀의 작업 관리자](../assistant_manager/README.md) | 도메인 50, 같은 네트워크의 다른 PC 포함 | `REAL`. 모의 안내, 시험 도구, 모의 기록이 나오지 않는다. |
+| `--mock` | `mock_manager.py`가 준비·채점·힌트·풀이·정리의 전체 흐름을 흉내 낸다. | 쓰지 않음 | `MOCK` |
+| `--test` | 이 PC에서 모의로 켠 팀의 작업 관리자 | 도메인 52, 이 PC 안 | `MOCK` |
+
+실력 화면을 시연하려고 넣은 데모 기록(`demo_data.py`)은 실제에서도 보인다. 통신하는 값의 이름은 [인터페이스 정의](../../docs/ros2_interfaces.md) v0.9를, 취소·정지 구분과 `BLOCKED` 안내는 [5차 화면 설계](../../docs/planning/학습비서_화면_설계.md)를 따른다.
 
 ## 실행 (저장소 루트에서)
 
@@ -20,7 +25,7 @@ DB를 켠 뒤 백엔드와 관리자 앱을 각각 다른 터미널에서 실행
 
 ```bash
 docker compose --env-file .env -f src/assistant_hmi/docker-compose.yml up -d
-./src/assistant_hmi/run_server.sh
+./src/assistant_hmi/run_server.sh          # 로봇 없이 볼 때는 --mock
 ./src/assistant_hmi/run_operator.sh
 ```
 
@@ -41,7 +46,7 @@ set -a; source .env; set +a
 
 ## 팀의 작업 관리자와 연결
 
-백엔드와 `run_manager.sh`는 [Cyclone DDS](../../docs/cyclonedds.md)를 사용한다. 각 ROS 실행 환경에 `ros-jazzy-rmw-cyclonedds-cpp`가 필요하다. 한 PC에서 함께 실행할 AI 노드와 ROS CLI도 `rmw_cyclonedds_cpp`, 도메인 `52`, `LOCALHOST`로 맞춘다.
+백엔드와 `run_manager.sh`는 [Cyclone DDS](../../docs/cyclonedds.md)를 사용한다. 각 ROS 실행 환경에 `ros-jazzy-rmw-cyclonedds-cpp`가 필요하다. 한 PC에서 함께 실행할 AI 노드와 ROS CLI도 `rmw_cyclonedds_cpp`와 같은 도메인·탐색 범위로 맞춘다.
 
 처음 한 번, 그리고 팀의 메시지 정의가 바뀔 때마다 빌드한다.
 
@@ -50,47 +55,42 @@ source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install --packages-up-to assistant_manager
 ```
 
-두 터미널에서 실행한다. 어느 것을 먼저 켜도 된다.
-
-```bash
-./src/assistant_hmi/run_manager.sh             # 모의. AI 노드와 함께 쓰면 hybrid:=true
-./src/assistant_hmi/run_server.sh --manager
-```
+**실제 로봇으로 켤 때**는 PM이 `voice_robot.launch.py`로 작업 관리자를, 로봇 담당이 로봇 서버를 켜고, 우리는 백엔드만 옵션 없이 켠다. 어느 것을 먼저 켜도 된다.
 
 | 요청 | 지금 되는지 |
 | --- | --- |
-| 풀이 | 문항 확인, 풀이, 미리보기 완료, 취소까지 된다. 관측과 판서는 작업 관리자 안에서 모의다. |
-| 가져오기, 정리 | 모의 로봇(`book_test`)으로 끝까지 된다. 아래처럼 켠다. |
-| 채점, 힌트 | 작업 관리자에 아직 없어 “아직 할 수 없는 일이에요”가 나온다. |
+| 가져오기, 펜과 지우개 정리 | 실제 로봇까지 이어진다. 실물로는 아직 확인하지 않았다. |
+| 책 정리, 풀이, 채점, 힌트 | 작업 관리자에 아직 없어 “아직 할 수 없는 일이에요”가 나온다. |
 
-물건 가져오기와 정리는 두 터미널을 이렇게 켠다. `--book-test`는 관리자 앱에 모의 로봇의 상태를 보여 준다.
-
-```bash
-./src/assistant_hmi/run_manager.sh mock:=true book_test:=true
-./src/assistant_hmi/run_server.sh --manager --book-test
-```
-
-- 모의에서는 “3번 문제 풀이를 써 줘”, “이 문제 풀어 줘”, “4번 문제 풀이를 써 줘”(검산 실패)처럼 `manager.yaml`과 똑같은 문장만 알아듣는다.
+- 관리자 앱의 로봇 조작은 잠긴다. 긴급 정지는 작업 취소만 요청하고 ‘정지 요청 실패’로 알리므로 **현장의 비상정지 버튼을 누른다.**
 - 백엔드를 다시 켜면 하던 작업을 이어 간다. 작업 관리자가 다시 켜지면 하던 작업은 결과를 모르는 실패(`MANAGER_LOST`)로 남긴다.
 - 상태가 3초 동안 오지 않으면 연결이 끊긴 것으로 보고 새 요청을 막는다.
-- 관리자 앱의 로봇 조작은 잠긴다. 긴급 정지는 작업 취소만 요청하고 ‘정지 요청 실패’로 알리므로 **현장의 비상정지 버튼을 누른다.**
-- 기록은 `MOCK`으로 남는다. 실제 카메라와 로봇이 연결되면 `config/ros.yaml`의 `record_mode`를 바꾼다.
+
+**로봇 없이 통신만 시험할 때**는 두 터미널을 이렇게 켠다. 풀이는 미리보기까지, 물건은 모의 로봇으로 끝까지 된다.
+
+```bash
+./src/assistant_hmi/run_manager.sh             # AI 노드와 함께 쓰면 hybrid:=true
+./src/assistant_hmi/run_server.sh --test
+
+# 물건 가져오기와 정리까지 볼 때
+./src/assistant_hmi/run_manager.sh mock:=true book_test:=true
+./src/assistant_hmi/run_server.sh --book-test
+```
+
+모의에서는 “3번 문제 풀이를 써 줘”, “이 문제 풀어 줘”, “4번 문제 풀이를 써 줘”(검산 실패)처럼 `manager.yaml`과 똑같은 문장만 알아듣는다.
 
 ### Cyclone DDS로 여러 PC 연결
 
-기본은 도메인 52와 `LOCALHOST`다. `--team`은 도메인을 50으로, `--network`는 탐색 범위를 `SUBNET`으로 바꾼다. 별도 Discovery Server는 필요 없다. 네트워크 모드에서는 터미널의 `ROS_STATIC_PEERS`와 `CYCLONEDDS_URI`를 유지한다.
+실제 실행은 도메인 50과 `SUBNET`이라 다른 PC와 바로 통신한다. 별도 Discovery Server는 필요 없고, 터미널의 `ROS_STATIC_PEERS`와 `CYCLONEDDS_URI`를 유지한다.
 
-장비 없이 여러 PC에서 시험하려면 아래 두 명령에서 `--team`만 빼고 AI와 PM의 별도 실행 터미널도 모두 `52`·`SUBNET`으로 맞춘다. PM이 작업 관리자를 이미 실행했다면 HMI 담당자는 백엔드만 실행한다.
+장비 없이 여러 PC에서 시험하려면 AI와 PM의 터미널도 모두 `52`·`SUBNET`으로 맞추고 양쪽에 `--network`를 붙인다.
 
 ```bash
-# HMI PC
-./src/assistant_hmi/run_server.sh --manager --team --network
-
-# 별도 터미널 · PM이 작업 관리자를 따로 실행하지 않은 경우만
-./src/assistant_hmi/run_manager.sh --team --network hybrid:=true
+./src/assistant_hmi/run_server.sh --test --network
+./src/assistant_hmi/run_manager.sh --network hybrid:=true    # PM이 작업 관리자를 켜지 않은 경우만
 ```
 
-학생 웹과 관리자 앱은 기존 백엔드로 접속한다. `--network`는 ROS 탐색 범위만 바꾸며 웹 서버나 Neo4j를 외부에 공개하지 않는다.
+이 설정은 ROS 탐색 범위만 바꾼다. 웹 서버와 Neo4j는 이 PC에서만 접속된다.
 
 ### 로그인한 학생 알리기
 
@@ -123,15 +123,24 @@ colcon build --symlink-install --packages-up-to assistant_manager
 
 **학생 계정**은 이름, 아이디, 네 글자 이상의 비밀번호로 만든다. 5번 틀리면 ‘아이디/비밀번호 찾기’를 안내하고, 관리자가 앱의 `학생 계정`에서 임시 비밀번호를 만들어 준다. 이름과 비밀번호는 오른쪽 위의 이름을 눌러 바꾼다. 백엔드를 다시 켜면 다시 로그인한다.
 
-**관리자 앱**은 운영 현황, 로봇 동작, 카메라, 로봇 조작, 작업 이력, 학생 계정을 보여 준다. 맨 위에 지금 상황과 할 일을 적고, 확인이 필요하면 노란색, 이상이면 빨간색을 켠다. 백엔드와 같은 PC에서 켠다. 카메라는 `--manager`일 때 `/camera/color/image_raw/compressed`를 화면이 열려 있는 동안만 받는다.
+**관리자 앱**은 운영 현황, 카메라, 로봇 동작, 로봇 조작, 작업 이력, 학생 계정을 보여 준다. 맨 위에 지금 상황과 할 일을 적고, 확인이 필요하면 노란색, 이상이면 빨간색을 켠다. 백엔드와 같은 PC에서 켠다.
 
-**로봇 동작**은 모드 2의 RViz 창 대신 앱 안에서 본다. 보기만 하고 로봇에 명령하지 않는다(`motion.py`, `motion_log.py`).
+**카메라**는 왼쪽에 RGB 영상, 오른쪽에 포인트클라우드와 로봇을 보여 준다. RViz 대신 쓰며 보기만 한다(`operator_camera.py`, `cloud.py`).
 
-- `움직임`: 로봇 자세, 지금 단계에서 갈 길(파란 선), 잡을 곳(빨간 점), 놓을 곳(점선), 계획한 길과의 차이, 토크를 보여 준다. 같은 PC에서 모드 2 실기를 돌리면 저절로 실시간이 되고, 지난 실행을 고르면 다시 재생한다.
-- `기록 찾기`: 기간과 데이터 이름(관절 토크, 외부 토크, 손끝 힘, 그리퍼 폭, 판단과 단계 등)으로 찾는다. 줄을 두 번 누르면 그 순간의 모습이 열린다. `실시간`을 켜면 2초마다 새로 찾는다.
-- 값은 `src/assistant_grasp/records`에서 읽는다. 모드 1이나 다른 PC의 로봇은 `--manager`일 때 `/dsr01/joint_states`로 자세만 보이고 토크와 단계는 없다. 가짜 로봇도 자세만 보인다.
-- 로봇이 움직이는 동안 드라이버는 토크를 약 2초에 한 번만 답한다. 그 사이에 잠깐 튄 토크는 기록에 없을 수 있다.
-- 잡는 방법 후보와 길을 찾는 과정의 애니메이션은 지금처럼 `./run.sh watch`의 RViz에서만 보인다.
+- 모드 2가 돌면 잡을 곳 후보를 거르고 길을 찾는 과정도 나온다(`plan_trace.py`). 로봇이 움직이거나, 다음 물건으로 넘어가거나, 20초가 지나면 지운다. 지난 실행에는 이 과정이 남지 않는다.
+- 위에서 지난 실행을 고르면 그때의 사진, 점, 움직임을 다시 본다. 로봇이 옮긴 물건의 점은 원래 자리에서 뺀다.
+- `--mock`이 아니면 카메라의 지금 영상과 깊이를 받는다. 토픽은 `config/ros.yaml`에 있고, 화면이 열려 있는 동안만 받는다.
+
+**로봇 동작**은 토크, 힘, 관절, 그리퍼, 계획한 길과의 차이를 실시간으로 보고, 기간과 데이터 이름으로 지난 값을 찾는다(`motion.py`, `motion_log.py`). 표의 줄을 두 번 누르면 카메라 화면에서 그 순간을 연다.
+
+- 값은 모드 2의 `src/assistant_grasp/records`에서 읽는다. 모드 1이나 다른 PC의 로봇은 관절 각도만 보이고 토크와 단계는 없다.
+
+**학생 웹의 로봇·카메라 버튼**은 드라이버와 D435i를 켜고 끈다(`devices.py`, `run_device.sh`). 로봇을 움직이지는 않는다.
+
+- 같은 줄 왼쪽의 음성 레이블은 음성 노드의 `/assistant/input/state`를 따른다. 지금 “선생님” 하고 부르면 알아듣는지 보여 준다. 음성 노드가 꺼졌거나 로봇이 말하는 동안(마이크가 꺼진다)은 ‘불가’다(`web/voice.js`).
+- 버튼은 `--mock`에서는 잠기고, 장비를 연결한 PC에서 백엔드를 켜야 한다. 도메인은 백엔드와 같다.
+- 작업 중이거나 로봇이 움직이면 끌 수 없다. 다른 터미널에서 켠 장비는 켠 곳에서 끈다.
+- 백엔드를 꺼도 장비는 켜진 채로 있고, 다시 켜면 버튼으로 끌 수 있다. 켜지지 않으면 `run/robot.log`나 `run/camera.log`를 본다.
 
 ## 로봇 조작
 
@@ -140,7 +149,7 @@ colcon build --symlink-install --packages-up-to assistant_manager
 - 버튼을 누르고 있는 동안만 움직이고, 신호가 0.4초 끊기면 멈춘다. 속도는 10mm/초와 30mm/초 두 가지다.
 - 자동 작업과 수동 모드는 동시에 쓸 수 없다. 직접교시 중에는 이동 버튼과 그리퍼가 잠긴다.
 - 작업 중에 멈추면 정지 해제 → 운영 현황의 복구 실행을 거친다. 작업이 없을 때는 수동 모드를 켜고 해제한다. 해제해도 로봇은 움직이지 않는다. **현장의 비상정지 버튼을 대신하지 않는다.**
-- 복구는 버튼 한 번으로 그리퍼 열기 → 열림 확인 → 홈 복귀를 하고, 멈춘 작업은 실패로 남긴다. 취소로는 풀리지 않는다. 지금은 모의에서만 되고, `--manager`에서는 작업 관리자의 `/assistant/task/recover`가 생길 때까지 ‘복구 서비스 미연결’로 잠긴다(`recovery.py`).
+- 복구는 버튼 한 번으로 그리퍼 열기 → 열림 확인 → 홈 복귀를 하고, 멈춘 작업은 실패로 남긴다. 취소로는 풀리지 않는다. 지금은 `--mock`에서만 되고, 실제에서는 작업 관리자의 `/assistant/task/recover`가 생길 때까지 ‘복구 서비스 미연결’로 잠긴다(`recovery.py`).
 - 홈 이동은 팔이 낮으면 홈의 높이까지만 수직으로 올린 뒤 홈으로 간다.
 
 실기에 연결하기 전에 로봇 제어 담당과 정할 것:

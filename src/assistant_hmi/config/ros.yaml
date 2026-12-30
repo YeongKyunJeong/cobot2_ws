@@ -1,24 +1,20 @@
-# ROS 2 연결 설정. 기본은 이 PC 안에서 통신한다.
+# ROS 2 연결 설정. run_server.sh를 옵션 없이 켜면 team_domain_id로 다른 PC와 통신하고, --test는 이 PC 안에서만 통신한다.
 # run_server.sh와 run_manager.sh가 함께 쓴다.
 domain_id: 52         # HMI를 우리끼리 시험할 때
-team_domain_id: 50    # 팀과 통신할 때. run_server.sh에 --team을 붙이면 쓴다. 실제 로봇도 이 번호를 쓴다.
-# --network를 붙이면 Cyclone DDS의 탐색 범위가 LOCALHOST에서 SUBNET으로 바뀐다.
+team_domain_id: 50    # 팀과 통신할 때. 실제 로봇도 이 번호를 쓴다.
 
 # --ros를 붙였을 때 지금 로그인한 학생을 알리는 토픽. 팀 문서에는 시연 후 연동할 제안으로 들어 있다.
 active_student_topic: /assistant/hmi/active_student
 
-# --manager를 붙였을 때 연결할 팀의 작업 관리자(src/assistant_manager)
+# 연결할 팀의 작업 관리자(src/assistant_manager)
 manager:
-  # 기록에 남길 실행 방식(MOCK / REAL). 관측과 판서가 아직 모의이므로 MOCK이다. 실제 카메라와 로봇이
-  # 연결되면 REAL로 바꾼다. 실력 분석은 두 기록을 섞지 않는다.
-  record_mode: MOCK
   submit_service: /assistant/task/submit
   answer_service: /assistant/task/answer
   cancel_service: /assistant/task/cancel
   recover_service: /assistant/task/recover   # 작업 관리자에 아직 없다. 없어도 켜진다.
   state_topic: /assistant/task/state
-  robot_topic: /assistant/robot/state   # 아직 보내는 노드가 없다. 생기면 관리자 앱에 바로 보인다.
-  ai_topic: /assistant/ai/state         # 위와 같다.
+  robot_topic: /assistant/robot/state   # 로봇 서버(assistant_robot)가 보낸다.
+  ai_topic: /assistant/ai/state         # 아직 보내는 노드가 없다. 생기면 관리자 앱에 바로 보인다.
   camera_topic: /camera/color/image_raw/compressed   # 관리자 앱의 카메라 화면을 열었을 때만 받는다.
   # 아래 셋은 관리자 앱의 카메라 화면에서 포인트클라우드를 그릴 때만 받는다. joint는 두산 드라이버가 보낸다.
   depth_topic: /camera/aligned_depth_to_color/image_raw
@@ -26,6 +22,7 @@ manager:
   joint_topic: /dsr01/joint_states
   driver_service: /dsr01/dsr_controller2/system/get_robot_state   # 부르지 않는다. 있으면 로봇이 연결된 것으로 본다.
   input_topic: /assistant/input/state   # AI 담당의 음성 노드가 보낸다. 듣는 동안 학생 웹에 뇌가 뜬다.
+  speak_topic: /assistant/ai/speak/_action/status   # 음성 노드가 말하는 중인지 알려 준다. 말하는 동안 마이크가 꺼진다.
   # --book-test를 붙였을 때만 robot_topic 대신 쓴다. 팀의 모의 로봇(book_test:=true)이 보내는 곳이다.
   test_robot_topic: /assistant/test/robot/state
   lost_seconds: 3.0     # 상태가 이만큼 안 오면 연결이 끊긴 것으로 본다. 작업 관리자는 1초마다 보낸다.

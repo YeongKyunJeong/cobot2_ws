@@ -46,10 +46,11 @@ function tryRow(row) {
 /** 로봇에게 받은 풀이 한 번을 적어 반환한다. */
 function solutionRow(row) {
   const line = make('li');
-  const robot = { SUCCEEDED: row.mode === 'REAL' ? '로봇이 아크릴판에 썼어요' : '모의 실행이라 로봇은 쓰지 않았어요',
+  const robot = { SUCCEEDED: row.mode === 'REAL' ? '로봇이 아크릴판에 썼어요' : state.view?.mode === 'REAL' ? '' : '모의 실행이라 로봇은 쓰지 않았어요',
     PREVIEWED: '경로만 미리 확인했어요', CANCELED: '도중에 멈췄어요' }[row.phase] ?? '끝까지 쓰지 못했어요';
   line.append(make('p', when(row.requested_at), 'muted small'), make('p', '풀이를 봤어요', 'strong'),
-    make('p', `${row.explanation}\n정답  ${row.answer}`, 'pre board'), make('p', robot, 'muted'));
+    make('p', `${row.explanation}\n정답  ${row.answer}`, 'pre board'));
+  if (robot) line.append(make('p', robot, 'muted'));
   return line;
 }
 
