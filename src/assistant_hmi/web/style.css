@@ -91,6 +91,7 @@ header .chip { background: none; border-color: #52668f; } header .chip:hover:ena
 .devices { max-width: 1220px; margin: 0 auto; padding: 14px 20px 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; } .devices p { flex: 1; text-align: right; min-width: 0; }
 .devices button { min-height: 44px; padding: 6px 16px; border-radius: 99px; white-space: nowrap; font-size: .95rem; } .devices b { margin-left: 6px; }
 .devices button::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; border: 1.5px solid currentColor; vertical-align: 1px; }
+#robot-on p { margin-top: 10px; } #robot-on form { margin-top: 20px; }
 .devices [data-state="ON"] { border-color: var(--fill); background: var(--fill); color: #fff; } .devices [data-state="ON"]::before { background: #6fd3a0; border-color: #6fd3a0; } .devices [data-state="STARTING"]::before { background: var(--gold-light); border-color: var(--gold-light); }
 main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
 
