@@ -290,3 +290,18 @@ def test_new_login_without_cleanup_starts_own_session(env):
     login(client, prefix + 'a')
     rows = client.get('/api/attempts').json()
     assert len(rows) == 5 and {row['session_id'] for row in rows} == {first}
+
+
+def test_real_run_hides_mock_records(env):
+    """실제 실행에서는 모의로 남긴 채점, 풀이, 작업이 학생 웹과 관리자 앱에 나오지 않는다."""
+    client, _, prefix = env
+    login(client, prefix + 'a')
+    run(client)
+    solve(client, '3번 풀이해 주세요')
+    wait(client, 'SUCCEEDED', storage='SAVED')
+    urls = '/api/attempts', '/api/history'
+    seen = {row['mode'] for row in client.get('/api/operator/tasks', headers=OPERATOR).json()}
+    assert all(client.get(url).json() for url in urls) and 'MOCK' in seen
+    client.app.state.service.manager.mode = 'REAL'
+    assert all(client.get(url).json() == [] for url in urls)
+    assert {row['mode'] for row in client.get('/api/operator/tasks', headers=OPERATOR).json()} <= {'REAL'}

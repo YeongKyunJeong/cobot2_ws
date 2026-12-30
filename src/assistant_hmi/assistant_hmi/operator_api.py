@@ -42,7 +42,7 @@ def add_operator_routes(app, store, operator_key, forget_student):
     @app.get('/api/operator/tasks', **operator_only)
     def operator_tasks():
         """저장된 모든 작업의 요약을 최신순으로 반환한다."""
-        return store.list_tasks()
+        return store.list_tasks(service().manager.mode)
 
     @app.get('/api/operator/tasks/{task_id}', **operator_only)
     def operator_task(task_id: str):
@@ -61,7 +61,7 @@ def add_operator_routes(app, store, operator_key, forget_student):
         """카메라의 최신 컬러 영상을 JPEG로 반환한다. 계속 요청하는 동안에만 카메라를 구독한다."""
         manager = service().manager
         if manager.can_choose_scenario:
-            raise HTTPException(409, '모의 환경에는 카메라가 없습니다. 백엔드를 --manager로 켜면 보입니다.')
+            raise HTTPException(409, '모의 환경에는 카메라가 없습니다. 백엔드를 --mock 없이 켜면 보입니다.')
         frame = manager.sensors.camera()
         if frame is None:
             raise HTTPException(503, '카메라 영상이 오지 않습니다. 카메라 노드가 켜져 있는지 확인하세요.')
