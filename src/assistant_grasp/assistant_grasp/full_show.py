@@ -41,17 +41,16 @@ def around(real, name, done):
 def job(order):
     """동작 하나를 계획하고 실행해 (성공, 설명, 책이 누운 자세)를 반환한다."""
     name, back, flat, done, window = order
-    plan, real, lean = scenes(START, True)
+    plan, real = scenes(True)
     luck, book = Luck(np.zeros(2), 0.0, .4, 1.0, 1.0, 0.0, slide=.35, com=25), None
-    luck.lean = lean
     if name == 'book':
-        mission = next_move(plan, flat) if back else fetch(plan, np.array(STARTS[START][0], float))
+        mission = next_move(plan, flat) if back else fetch(plan, np.array(STARTS[START], float))
     else:
         mission = visit() if name == 'board_eraser' else simple(*TASKS[name, back])
         if done['book']:
             real['boxes']['desk_book'] = load_scene()['boxes']['desk_book']
         else:
-            real['boxes']['item_book'] = {'center': [803, -164.5, 151.5], 'size': [220, 10, 300]}
+            real['boxes']['item_book'] = {'center': [803, -128, 151.5], 'size': [220, 10, 300]}
     around(real, name, done)
     tell(mission)
     result = play((mission, real, luck, None), open_window() if window else None, 2)

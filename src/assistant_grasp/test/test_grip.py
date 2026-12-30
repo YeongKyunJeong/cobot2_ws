@@ -50,3 +50,21 @@ def test_spine_is_found_when_pages_fan_out():
     assert np.abs(found.center - [694, -170, 152]).max() < 5 and found.lean < 3
     with pytest.raises(ValueError, match='서 있지'):
         find_spine(pages, np.ones(len(pages), bool))
+
+
+@pytest.mark.parametrize('needs, forces', [(10, [10]), (25, [10, 25]), (99, [10, 25, 40])])
+def test_stuck_gripper_is_opened_harder_or_stops(needs, forces):
+    """안 열리면 힘을 올리고, 끝내 안 열리면 물건을 쥔 채 손을 빼지 않고 멈춘다. 12월 30일 실기에서 5.1mm에 머물렀다."""
+    asked = []
+
+    def grip(config, width):
+        """needs(N)보다 약하면 쥔 폭 그대로다."""
+        asked.append(config['force'])
+        return {'width_mm': width if config['force'] >= needs else 5.1, 'gripped': False, 'busy': False}
+    worker = Worker(None, {'gripper': {}}, 40, grip=grip)
+    if needs > 40:
+        with pytest.raises(RuntimeError, match='열리지 않아'):
+            worker.release(50)
+    else:
+        assert worker.release(50)['width_mm'] == 50
+    assert asked == forces

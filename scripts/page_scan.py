@@ -85,6 +85,7 @@ FLOOR_MM = 80.                # 책의 가운데 높이와 이보다 다르면 �
 WHOLE = .15                   # 책이 다 보이면 화면의 이만큼은 넘는다.
 NEAR_EDGE = 15                # 크기가 안 맞을 때, 책이 화면 끝에서 이 픽셀 안이면 잘린 것으로 본다.
 LAST_MM = 250.                # 지난번 책 자리가 BOOK_XY에서 이보다 멀면 쓰지 않는다.
+LOOK_PULLS_MM = (range(0, 161, 20), (0, 15, 30, 45))  # 책 가운데로 갈 수 없을 때 BOOK_XY 쪽으로 당겨 볼 거리(X, Y)
 LOOKS = 4                     # 책을 찾으러 옮겨 다니며 보는 최대 횟수
 MORE_SPOTS = ((230., -430.),)  # 지난 자리와 BOOK_XY에서 안 보이면 볼 곳
 COLUMNS = dict(left=((-118., 82.), (-33., 74.)), right=((60., 83.), (153., 85.)))
@@ -132,15 +133,15 @@ def touches(mask, edge=4):
 
 
 def guess_middle(points, mask):
-    """잘려 보인 책의 가운데를 어림한다. 화면 끝에서 먼 쪽 변은 안 잘렸다고 보고, 거기서 책 크기의 절반만큼 간다."""
+    """잘려 보인 책의 가운데를 어림한다. 화면 끝에 걸린 변만 잘렸다고 보고, 반대쪽 변에서 책 크기의 절반만큼 간다. 안 걸렸으면 보이는 그대로의 가운데다."""
     middle = []
     for axis, size in enumerate(SPREAD_MM):
+        view, seen = (points, mask) if axis == 0 else (points.transpose(1, 0, 2), mask.T)  # 책의 가로는 화면의 가로다.
+        cut = [bool(seen[:, :NEAR_EDGE].any()), bool(seen[:, -NEAR_EDGE:].any())]
+        if np.nanmedian(view[:, :100, axis]) > np.nanmedian(view[:, -100:, axis]):
+            cut.reverse()                          # 화면의 왼쪽(위)이 좌표가 큰 쪽이면 뒤집어, [작은 쪽, 큰 쪽]으로 둔다.
         low, high = np.nanquantile(points[mask][:, axis], (.01, .99))
-        first, last = np.nanquantile(points[..., axis], (.01, .99))
-        if high-low > size-30:
-            middle.append((low+high)/2)
-        else:
-            middle.append(high-size/2 if low-first < last-high else low+size/2)
+        middle.append((low+high)/2 if cut[0] == cut[1] else high-size/2 if cut[0] else low+size/2)
     return np.array(middle, float)
 
 
@@ -426,7 +427,8 @@ def make_route(arm, home, start, book, names, lens, height, camera, higher, widt
             if legs:
                 break
         if not legs:
-            raise ValueError(f'{column_name(key)}: {reason}')
+            hint = f'. {move_hint(book["xy"])}' if '닿지 않' in str(reason) else ''
+            raise ValueError(f'{column_name(key)}: {reason}{hint}')
         print(f'  {column_name(key)}: 종이까지 {distance+higher:.0f} mm, '
               f'{"시작점 위를 거침" if over else "바로 감"}, 집게와 가장 가까운 곳 {gap:.0f} mm')
         route += legs
@@ -576,13 +578,46 @@ def drive(arm, hand, start, route, exits, signal, shooter=None):
         raise ValueError(f'찍다가 멈춤: {failed}')
 
 
+def move_hint(xy):
+    """책을 BOOK_XY로 옮기려면 어느 쪽으로 몇 cm인지 말로 바꾼다. 방향은 앉은 사람 기준이다."""
+    x, y = (np.array(BOOK_XY)-xy)/10
+    parts = [f'{side} {abs(v):.0f} cm' for v, side in ((x, '오른쪽으로' if x > 0 else '왼쪽으로'), (y, '위(사람에게서 먼 쪽)로' if y > 0 else '아래(사람 쪽)로')) if abs(v) >= 1]
+    return f'앉은 사람 기준으로 책을 {", ".join(parts)} 옮기세요' if parts else '책을 조금 옮겨 보세요'
+
+
+def look_target(arm, home, start, middle, camera):
+    """middle(X, Y)이 화면 가운데 오는 자세를 구한다. 갈 수 없으면 BOOK_XY 쪽으로 조금씩 당겨, 갈 수 있는 가장 가까운 자리를 쓴다.
+
+    화면에 남는 여유가 가로(X)는 약 120 mm, 세로(Y)는 약 35 mm이므로 가로로 먼저 당긴다.
+    """
+    base = np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)
+    middle = np.asarray(middle, float)
+    far = np.array(BOOK_XY)-middle
+    pulls = sorted(((x, y) for x in LOOK_PULLS_MM[0] for y in LOOK_PULLS_MM[1] if x <= abs(far[0]) and y <= abs(far[1])),
+                   key=lambda pull: max(pull[0]/120, pull[1]/35)+.01*sum(pull)/100)
+    reason = None
+    for pull in pulls:
+        spot = middle+np.sign(far)*pull
+        try:
+            target = solve(arm, home, camera_pose([*spot, LOOK_Z], [1, 0, 0], [0, 0, 1], LOOK_MM, camera))
+            for a, b in ((start, target), (target, base)):
+                if min(p[2] for p in path_between(arm, home, 'J', a, b)) < ev.SAFE_Z_MM:
+                    raise ValueError('보러 가는 길이 너무 낮음')
+        except ValueError as error:
+            reason = reason or error
+            continue
+        if any(pull):
+            print(f'  책 가운데(X {middle[0]:.0f}, Y {middle[1]:.0f})까지는 갈 수 없어 X {spot[0]:.0f}, Y {spot[1]:.0f}에서 봅니다')
+        return target
+    raise ValueError(f'책을 볼 자리에 갈 수 없음({reason}). {move_hint(middle)}')
+
+
 def look(arm, home, eye, finder, camera, start, middle, points_out):
-    """middle(X, Y)이 화면 가운데 오게 가서 책을 잰다. (책 또는 None, 책의 대략 가운데, 그 자리)를 반환한다."""
+    """middle(X, Y)이 화면 가운데 오게 가서 책을 잰다. (책 또는 None, 책의 대략 가운데)를 반환한다."""
     from assistant_grasp.locate import cloud, steady
-    target = solve(arm, home, camera_pose([*middle, LOOK_Z], [1, 0, 0], [0, 0, 1], LOOK_MM, camera))
-    for a, b in ((start, target), (target, (np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)))):
-        if min(p[2] for p in path_between(arm, home, 'J', a, b)) < ev.SAFE_Z_MM:
-            raise ValueError('보러 가는 길이 너무 낮음')
+    target = look_target(arm, home, start, middle, camera)
+    if points_out.get('mask') is not None and np.linalg.norm(target[0][:3]-start[0][:3]) < 5:  # 더 다가갈 수 없어 같은 사진만 찍게 된다.
+        raise ValueError(f'책이 멀어 화면에 다 담을 수 없음. {move_hint(np.asarray(middle, float))}')
     arm.ready(arm.cfg['tcp'])
     arm.check_joints(start[1])
     arm.joint(target[1], target[0])

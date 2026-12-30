@@ -43,7 +43,6 @@ class Luck:
     mass: float = 1.0             # 무게의 배수
     force: float = 1.0            # 잡는 힘의 배수
     tip: float = 0.0              # 손끝이 더 긴 정도(mm)
-    lean: float = 0.0             # 옆 책이 수매씽 쪽으로 기운 각도(도)
     slide: float = .35            # 물건과 책상, 틀, 컵 사이의 마찰계수. 부딪치는 둘 가운데 작은 값이 쓰인다.
     com: float = None             # 책의 무게중심이 책등 쪽으로 쏠린 거리(mm). 없으면 설정값
 
@@ -217,14 +216,9 @@ def cup(spec, friction):
     return text + '</link></model>'
 
 
-def neighbor(name, spec, lean, friction):
-    """밀리고 넘어질 수 있는 옆 책을 쓴다. lean(도)만큼 +y 쪽으로, 그쪽 아래 모서리를 바닥에 댄 채 기운다."""
-    size, turn = np.array(spec['size'], float), np.radians(lean)
-    c, s = np.cos(turn), np.sin(turn)
-    pose = move(*spec['center'])
-    pose[:3, :3] = [[1, 0, 0], [0, c, s], [0, -s, c]]
-    corner = np.array([0, size[1] / 2, -size[2] / 2])
-    pose[:3, 3] = spec['center'] + corner - pose[:3, :3] @ corner + [0, 0, .3]
+def neighbor(name, spec, friction):
+    """밀리고 넘어질 수 있는 주변 물건을 쓴다."""
+    size, pose = np.array(spec['size'], float), move(*np.add(spec['center'], [0, 0, .3]))
     return (f'<model name="{name}"><pose>{spell(pose)}</pose><link name="{name}">{body(spec["mass"], size)}'
             f'{box(name, size, friction=friction, color=".6 .6 .65")}</link></model>')
 
@@ -250,7 +244,7 @@ def world(mission, config, luck):
     text += '</link></model>'
     for name, spec in config['boxes'].items():
         if spec.get('mass'):
-            text += neighbor(name, spec, luck.lean if name == 'virgil' else 0, luck.slide)
+            text += neighbor(name, spec, luck.slide)
     if hollow:
         text += cup(config['boxes']['cup'], luck.slide)
     thing, real = config['things'][mission.thing], mission.pick.copy()

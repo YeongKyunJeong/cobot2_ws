@@ -17,7 +17,7 @@ from .gripper import fingertip
 from .mission import CLOSE, HOME, Mission, Step, safe_slide
 from .reach import body_balls, hand_of, near_turns, room, solve_all
 from .route import Route, box_points, slide
-from .shelf import closest, openings
+from .shelf import closest
 
 RAISE = 6                           # 책을 끌 때 띄우는 높이(mm). 책상은 설정보다 2~6mm 높고 테이프도 붙어 있다.
 ABOVE = 8                           # 눕힐 때 바닥에 닿을 변과 책상 사이에 남기는 틈(mm). 2mm면 책이 조금만 밀려도 책상을 찍어 눌렀다.
@@ -27,6 +27,8 @@ DRAG = 10                           # 놓은 뒤 손가락을 뺄 때 책이 끌
 FLOOR, FINGER = 5, 15               # 책등을 내려 줄 때 손가락과 책상 사이에 남기는 틈, 손가락의 두께(mm)
 TWIST = 62                          # 책을 매달아 옮길 때 무게중심이 쥔 곳에서 옆으로 벗어나도 되는 거리(mm). 더 벗어나면 손안에서 돈다.
 SLOT = ['slot_left', 'slot_right']
+BEHIND = 15                         # 북엔드 뒷판에서 이만큼 앞까지 찍힌 점은 뒷판으로 본다(mm). 깊이 카메라는 판 하나를 몇 mm 두께로 흩어 찍는다.
+FAN = 22                            # 책을 꽂을 때 책 가운데에서 양쪽으로 비어 있어야 하는 거리(mm). 책이 펴지는 만큼이다.
 
 
 def solve(hands, start):
@@ -70,8 +72,8 @@ def straighten(option, pick, thing, scene):
         hands.append(turn @ pick @ option.grasp)
     path = np.concatenate([[option.pick], solve(hands, option.pick)])
     # 책끼리 스치는 것은 괜찮다. 손가락은 옆 책에 닿으면 안 되므로 따로 검사한다.
-    for route in (Route(scene, option.width, box_points(option.grasp, thing['size']), ['desk', *SLOT, 'virgil', 'books'], CLOSE),
-                  Route(scene, option.width, None, ['desk', *SLOT, 'virgil'], CLOSE)):
+    for route in (Route(scene, option.width, box_points(option.grasp, thing['size']), ['desk', *SLOT, 'books'], CLOSE),
+                  Route(scene, option.width, None, ['desk', *SLOT], CLOSE)):
         if not route.free(path).all():
             raise ValueError(f'똑바로 세우기: {route.nearest(path)}에 닿습니다')
     return path
@@ -247,40 +249,27 @@ def fetch(config, pick, tries=60, angles=(14, 20, 28, 36)):
 
 
 def spots(config):
-    """책장에서 책을 꽂을 만한 자세들을 반환한다. 두 철판 사이에서 옆 책(버질)의 왼쪽과 오른쪽 틈 가운데 넓은 쪽을 쓴다.
+    """책장에서 책을 꽂을 자세를 반환한다. 두 철판 사이에 똑바로 세운다. 양쪽으로 FAN만큼 비어 있는 곳 가운데 한가운데에 가장 가까운 곳이다.
 
-    버질이 어떻게 꽂혀 있는지는 그때마다 다르므로, 실기에서는 사진에서 잰 상자를 config에 넣고 부른다.
-    손가락은 철판보다 위로 지나갈 수 있어, 철판에 가까운 자리부터 해 본다.
+    실기에서는 스캔한 점들(config의 seen)로 실제 빈 폭을 잰다. 철판은 조금씩 기울거나 밀려 있다.
     """
-    place, boxes = config['places']['shelf_book'], config['boxes']
-    half = config['things']['math_book']['size'][2] / 2
-
-    def side(name, way):
-        """상자의 왼쪽(+1)이나 오른쪽(-1) 끝의 y."""
-        return boxes[name]['center'][1] + way * boxes[name]['size'][1] / 2
-    right, left = side('slot_right', 1), side('slot_left', -1)
-    gaps = [(right, 1, side('virgil', -1) - right), (left, -1, left - side('virgil', 1))] if 'virgil' in boxes else [(right, 1, left - right)]
-    seen, thing = config.get('seen'), config['things']['math_book']['size']
-    if (home := place.get('home')) is not None:                      # 준비할 때 꺼낸 자리가 가장 확실한 빈칸이다.
-        home = pose_at([place['at'][0], home, place['at'][2]], place['turn'])
-        if seen is None:
-            return [home]
-        rows = [pose_at([home[0, 3], y, home[2, 3]], place['turn']) for y in np.arange(right + half + 1, left - half - 1, 2.0)]
-        wide = []
-        for row in rows:                                             # 책은 책상과 북엔드의 바닥 철판 위에 서므로, 그보다 높은 점만 본다.
-            gap, height = closest(seen, row, thing)
+    place, boxes, size = config['places']['shelf_book'], config['boxes'], config['things']['math_book']['size']
+    right = boxes['slot_right']['center'][1] + boxes['slot_right']['size'][1] / 2
+    left = boxes['slot_left']['center'][1] - boxes['slot_left']['size'][1] / 2
+    rows = np.arange(right + size[2] / 2, left - size[2] / 2 + .1, 1.0)
+    room = np.minimum(rows - right, left - rows)                     # 책 가운데에서 가까운 철판까지
+    if (seen := config.get('seen')) is not None:
+        seen = seen[seen[:, 0] < boxes['slot_back']['center'][0] - BEHIND]      # 책은 뒷판 앞에 놓으므로 뒷판은 옆 폭과 상관없다.
+        for number, y in enumerate(rows):                            # 책은 책상과 북엔드의 바닥 철판 위에 서므로, 그보다 높은 점만 본다.
+            gap, height = closest(seen, pose_at([place['at'][0], y, place['at'][2]], place['turn']), size)
             gap = np.abs(gap[height > 18])
-            wide.append(np.partition(gap, 5)[5] if len(gap) > 5 else half + 20)
-        if max(wide) >= 8:                                           # 똑바로 들어갈 틈이 있으면 원래 자리에 가까운 곳부터
-            return sorted((row for row, room in zip(rows, wide) if room >= 8), key=lambda row: abs(row[1, 3] - home[1, 3]))[:1]
-        if beside := openings(seen, home, thing):                    # 옆 책이 기울어 막았으면 그 옆에 기대어 세운다.
-            return beside
-        raise ValueError('책장에서 원래 자리가 막혔고, 옆에 기대어 세울 곳도 없습니다. 옆 책을 바로 세워 주세요')
-    wall, way, wide = max(gaps, key=lambda gap: gap[2])
-    rows = [wall + way * (half + gap) for gap in (8.5, 5, 12, 18, 25) if 2 * half + gap + 4 <= wide]
-    if not rows:
-        raise ValueError(f'책장의 틈이 {wide:.0f}mm라 책을 꽂을 수 없습니다. 옆 책을 먼저 옮겨 주세요')
-    return [pose_at([place['at'][0], y, place['at'][2]], place['turn']) for y in rows]
+            if len(gap) > 5:
+                room[number] = min(room[number], np.partition(gap, 5)[5])
+    if room.max() < FAN:
+        raise ValueError(f'북엔드 안에서 비어 보이는 폭이 {2 * room.max():.0f}mm뿐입니다(필요한 폭 {2 * FAN}mm). 안에 물건이 있는지, 두 철판이 오므라들었는지 확인하세요')
+    fits = rows[room >= FAN]
+    middle = float(fits[np.abs(fits - (left + right) / 2).argmin()])      # 철판 윗부분이 조금 기운 것은 괜찮다. 옆으로 가면 팔이 닿는 끝에 걸린다.
+    return [pose_at([place['at'][0], middle, place['at'][2]], place['turn'])]
 
 
 def come_to(option, pose, size, scene, start):

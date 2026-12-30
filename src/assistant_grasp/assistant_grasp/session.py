@@ -27,7 +27,7 @@ from assistant_hmi.arm import Unreachable
 
 from . import reach
 from .choose import load_scene, place_family, pose_at, without
-from .find import lying, neighbour, on_edge, right_way, seen_middle, shelved_book, standing_pen, strangers
+from .find import lying, on_edge, right_way, seen_middle, shelved_book, standing_pen, strangers
 from .guide import Guide, Screen, ask, say
 from .ink import find_ink, rows
 from .logbook import Logbook
@@ -77,7 +77,7 @@ class Session:
         for stop in config['real']['scan'].values():
             if stop.get('on_desk'):
                 stop['aim'][:2] = np.add(stop['aim'][:2], self.scene['desk_moved']).tolist()
-        self.fixed, self.scan, self.homes, self.moved, self.side = dict(self.scene['boxes']), None, {}, {}, None
+        self.fixed, self.scan, self.homes, self.moved = dict(self.scene['boxes']), None, {}, {}
         self.resume, self.revive = resume is not None, revive
         self.homes.update(resume or {})
         self.lies = None                                             # 책을 밀어 놓은 뒤 있을 자세
@@ -210,19 +210,12 @@ class Session:
             f'\n      {np.round(spec["center"][:2]).astype(int).tolist()} 높이 {spec["size"][2]:.0f} mm' for spec in extra.values()))
         if '책장' in areas:
             self.look_shelf(areas['책장'])
-        self.log.event('survey', title=title, items=[vars(one) for one in self.scan.items], skipped=self.scan.skipped, extra=extra,
-                       shelf_side=self.side)
+        self.log.event('survey', title=title, items=[vars(one) for one in self.scan.items], skipped=self.scan.skipped, extra=extra)
 
-    def look_shelf(self, shots, book=None):
-        """책장의 옆 책(버질)이 어디 서 있는지 재서 기억한다. 못 재면 설정값을 그대로 쓴다."""
-        self.side = neighbour(shots, self.finder, self.fixed, book)
+    def look_shelf(self, shots):
+        """책장 둘레의 점들을 모아 기억한다. 책을 넣을 빈 곳을 찾을 때 쓴다."""
         self.seen = seen_shelf([*self.scanned, *shots], self.finder, self.fixed)
-        if self.side is None:
-            print('  · 책장의 옆 책을 재지 못해 설정값을 씁니다. 책 옆 틈을 눈으로 확인하세요')
-        else:
-            low, high, lean = self.side
-            print(f'  · 책장의 옆 책: y {low:.0f}~{high:.0f} mm, 기울기 {lean:.0f}도')
-        self.log.event('shelf', side=self.side)
+        self.log.event('shelf', points=0 if self.seen is None else len(self.seen))
 
     def obstacles(self):
         """마지막 스캔에서 설정에 없던 높은 것들. 우리가 옮기는 물건 둘레는 뺀다."""
@@ -249,7 +242,7 @@ class Session:
         expected = place_family(self.scene['places'][spot])[0]
         if spot == 'shelf_book':
             pose = shelved_book(self.shelf, self.finder, thing, spread)
-            self.look_shelf(self.shelf, (pose, thing['size']))
+            self.look_shelf(self.shelf)
         else:
             pose = self.posed(self.scan, name, spot, expected, self.scanned)
         return self.told(name, pose, expected)
@@ -291,7 +284,7 @@ class Session:
                            ahead=lambda shot: self.finder(shot[0]) if shelf else look(shot, self.finder))
         if spot == 'shelf_book':
             pose = shelved_book(shots, self.finder, thing, real['spread'])
-            self.look_shelf(shots, (pose, thing['size']))
+            self.look_shelf(shots)
         else:
             scan = combine(self.looks)
             self.log.event('items', items=[vars(one) for one in scan.items], skipped=scan.skipped)
@@ -314,8 +307,6 @@ class Session:
             from .book_tidy import next_move
             if not back:
                 return fetch(scene, pick)
-            if name in self.homes:                                   # 준비할 때 꺼낸 자리가 책장의 빈칸이다.
-                scene['places']['shelf_book'] = {**scene['places']['shelf_book'], 'home': float(self.homes[name][1, 3])}
             return next_move(scene, pick)
         if name == 'board_eraser' and accept is None:
             return visit(scene, pick)
@@ -338,7 +329,7 @@ class Session:
         raise ValueError(why)
 
     def around(self, name, pick):
-        """name을 옮길 때 피해야 할 것들을 모은 배치를 만든다. 스캔에서 본 것, 지금 다른 물건들, 책장 옆 책이 들어간다."""
+        """name을 옮길 때 피해야 할 것들을 모은 배치를 만든다. 스캔에서 본 것, 지금 다른 물건들이 들어간다."""
         boxes, half = dict(self.fixed), np.array(self.scene['things'][name]['size']) / 2
         for label, spec in self.obstacles().items():
             # 책장의 책은 스캔에서 물건으로 재지 못해 장애물로 남는다. 집을 물건 자신이면 뺀다.
@@ -353,10 +344,6 @@ class Session:
         for other, (pose, long) in self.moved.items():
             if other != name:
                 boxes['desk_book' if other == 'math_book' else f'item_{other}'] = box_of(pose, long)
-        if self.side is not None:
-            low, high, _ = self.side
-            center, long = boxes['virgil']['center'], boxes['virgil']['size']
-            boxes['virgil'] = {**boxes['virgil'], 'center': [center[0], (low + high) / 2, center[2]], 'size': [long[0], high - low, long[2]]}
         return {**self.scene, 'boxes': boxes, 'places': dict(self.scene['places']), 'seen': self.seen, 'softer': self.softer}
 
     def carry(self, name, back):

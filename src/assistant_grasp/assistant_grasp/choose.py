@@ -187,13 +187,15 @@ def openings(thing_width, hand):
 class Side:
     """물건이 한 자세로 있을 때의 후보들. 싼 계산(관절, 쥐는 힘)은 한꺼번에, 비싼 충돌 계산은 필요한 것만 한다."""
 
-    def __init__(self, grasps, thing, pose, scene, config, floor, start, keep, leave=None, rests=False):
+    def __init__(self, grasps, thing, pose, scene, config, floor, start, keep, leave=None, rests=False, pivots=False):
         """후보마다 관절 각도 두 가지(손목을 뒤집은 것)를 풀고, 충돌을 뺀 점수의 윗값 bound를 구한다."""
         self.grasps, self.scene, self.floor, self.hand = grasps, scene, floor, config['hand']
         self.leave = leave                                           # 물러나는 방향(mm). 없으면 손끝이 온 길로 되돌아간다.
         count = len(grasps.width)
         self.goals = pose @ grasps.hand
-        slip, twist, bend = hold(grasps, thing, self.hand, pose[:3, :3].T @ np.array([0, 0, 1.0]))
+        slip, twist, bend = hold(grasps, thing, self.hand, pose[..., 2, :3])      # 물건 기준의 위쪽
+        if pivots:                                                   # 손안에서 돌아도 된다.
+            twist = np.full(count, np.inf)
         if rests:                                                    # 반대쪽 끝이 바닥에 얹혀 있으면 꺾이지 않는다.
             bend = np.full(count, np.inf)
         self.score = {'미끄러짐': slip, '돌아감': twist, '꺾임': bend, '접촉': grasps.patch}
@@ -272,12 +274,13 @@ class Choice:
 
 
 def choose(thing, pick_pose, place_poses, pick_floor, place_floor, scene, config, start=np.radians([0, 0, 90, 0, 90, 0]),
-           count=1, leave=None, rests=False, allow=None):
+           count=1, leave=None, rests=False, allow=None, pivots=False):
     """집는 자세와 놓아도 되는 자세들에서 가장 좋은 방법 count개를 점수 순서로 반환한다.
 
     충돌을 뺀 점수의 윗값이 큰 것부터 충돌을 계산한다. 남은 것의 윗값이 이미 찾은 점수보다 낮으면 더 볼 필요가 없다
     (가지치기). 그래서 결과는 모두 계산했을 때와 같다.
     leave는 놓은 뒤 물러나는 방향(mm)이고, 없으면 손끝이 온 길로 되돌아간다.
+    놓을 자세는 후보들을 받아 후보마다의 자세 (N, 4, 4)를 돌려주는 함수여도 된다. pivots면 놓을 때 물건이 손안에서 돌아도 된다.
     rests가 True면 놓을 때, 'both'면 집을 때 물건의 반대쪽 끝이 바닥에 얹혀 있어 꺾이지 않는다. allow는 후보들을 받아 써도 되는 것을 True로 돌려주는 함수다.
     """
     grasps = candidates(thing['size'], config['hand'], thing.get('round', False), thing.get('above', False), thing.get('turns', 10))
@@ -294,7 +297,7 @@ def choose(thing, pick_pose, place_poses, pick_floor, place_floor, scene, config
     sides, pairs = [], []
     lead = np.where(np.isfinite(first.joints[:, :1]), first.joints[:, :1], first.joints[:, 1:])[:, 0]
     for number, pose in enumerate(place_poses):
-        second = Side(grasps, thing, pose, scene, config, place_floor, np.nan_to_num(lead), able, leave, rests is True)
+        second = Side(grasps, thing, pose(grasps) if callable(pose) else pose, scene, config, place_floor, np.nan_to_num(lead), able, leave, rests is True, pivots)
         sides.append(second)
         for one in range(2):
             for two in range(2):

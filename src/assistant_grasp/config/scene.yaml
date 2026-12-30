@@ -9,7 +9,6 @@ boxes:                             # 움직이지 않는 것. center는 상자�
   board: {center: [543, 102, 16], size: [352, 306, 10]}              # 흰 아크릴판, 윗면 21
   student_desk: {center: [355, -478.5, -23], size: [890, 297, 40]}     # 학생 책상, 윗면 -3
   cup: {center: [319, -88, 47.5], size: [74, 74, 95]}
-  virgil: {center: [835, -102, 151], size: [180, 27, 300], mass: 0.7}           # 왼쪽 철판 옆에 선 책(12월 29일 사진 IMG_6486)
   books: {center: [835, -213, 151], size: [186, 74, 300], mass: 2.0}     # mass가 있으면 시뮬에서 밀리고 넘어진다(가정)
   post_near: {center: [805, -340, 100], size: [40, 40, 400]}         # 학생 책상 끝의 흰 기둥 두 개와 가로대
   post_far: {center: [805, -625, 100], size: [40, 40, 400]}
@@ -18,9 +17,10 @@ boxes:                             # 움직이지 않는 것. center는 상자�
   left_near: {center: [-95, -340, 100], size: [40, 40, 400]}
   left_far: {center: [-95, -625, 100], size: [40, 40, 400]}
   left_rail: {center: [-87, -480, 186], size: [40, 300, 92]}
-  # 책장의 세워진 철판(북엔드) 두 장. 높이 113. 왼쪽 자리는 깊이 사진, 가운데 자리는 어림한 값이다. 12월 29일 21시 실기에서 책이 y=-164에 서 있어, -157로 적었던 것을 옮겼다.
-  slot_left: {center: [840, -77, 57.5], size: [150, 3, 113]}
-  slot_right: {center: [840, -175, 57.5], size: [150, 3, 113]}
+  # 책장의 세워진 철판(북엔드) 두 장. 높이 113, 사이 폭 80(사용자가 잼). 왼쪽은 12월 30일 15시 스캔에서 바닥 쪽이 -88이었다. 옆에 있던 버질 아블로는 뺐다.
+  slot_left: {center: [840, -86.5, 57.5], size: [150, 3, 113]}
+  slot_right: {center: [840, -169.5, 57.5], size: [150, 3, 113]}
+  slot_back: {center: [914.5, -128, 57.5], size: [3, 80, 113]}      # 북엔드의 뒷판. 12월 30일 18시 스캔에서 앞면이 x=913이었다
   marker_jig: {center: [450, 305, 60], size: [110, 70, 118]}
   desk_book: {center: [497, -505, 4], size: [222, 302, 14]}       # 준비된 책. 책을 옮길 때는 뺀다
 
@@ -46,5 +46,5 @@ places:
   cup_drop: {thing: pen, at: [319, -88, 84], turn: [0, -90, 0], floor: desk, spin: true, flip: true}
   desk_pen: {thing: pen, at: [650, -398, 2.5], turn: [90, 0, 0], floor: student_desk, flip: true, release: 6}
   # 책은 세 축으로 적는다: 책 윗변 쪽, 책등 쪽, 앞표지 쪽
-  shelf_book: {thing: math_book, at: [801, -160, 151.5], turn: [[0, 0, 1], [-1, 0, 0], [0, -1, 0]], floor: desk}
+  shelf_book: {thing: math_book, at: [801, -128, 151.5], turn: [[0, 0, 1], [-1, 0, 0], [0, -1, 0]], floor: desk}
   desk_book: {thing: math_book, at: [497, -505, 2.5], turn: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], floor: student_desk}
