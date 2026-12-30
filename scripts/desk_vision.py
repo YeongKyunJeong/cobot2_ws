@@ -245,17 +245,30 @@ def cup_checker(arm, eye, finder):
     return seen
 
 
-def carry_pen(arm, hand, cfg, points, steps, seen=None, least=HELD_MM, label='펜'):
-    """펜이나 보드 지우개를 옮긴다. 잡았는지는 seen(카메라)과 폭으로 본다. 못 잡았으면 집게를 열고 HOME으로 간다."""
+def cup_watch(arm, eye, finder):
+    """연필꽂이에서 꺼내며 찍어, 꽂이에 펜이 남았는지 보는 RiseWatch를 만든다."""
+    return ev.RiseWatch(arm, eye, finder, lambda color, found, lens, tcp: not cup_empty(color, lambda _: found),
+                        cup_checker(arm, eye, finder), '펜', ROOT/'datasets/desk_vision/pen_held')
+
+
+def carry_pen(arm, hand, cfg, points, steps, seen=None, least=HELD_MM, label='펜', usual=None, watch=None):
+    """펜이나 보드 지우개를 옮긴다. 잡았는지는 seen(카메라)과 폭으로 본다. 못 잡았으면 집게를 열고 HOME으로 간다.
+
+    돌아가는 길은 steps를 거꾸로 간다. usual을 주면 그 순서(HOME에서 가는 길)를 거꾸로 간다.
+    """
     try:
-        pen_pick.run(arm, hand, cfg, points, 0, steps, least=least, seen=seen)
+        pen_pick.run(arm, hand, cfg, points, 0, steps, least=least, seen=seen, watch=watch)
     except pen_pick.EmptyHand as error:
         print(f'{error}. 집게를 열고 HOME으로 돌아갑니다')
-        steps = [(s[0], *('home' if name == 'view' else name for name in s[1:3]), *s[3:]) for s in steps]  # 보던 자리 대신 HOME으로 간다.
+        steps = usual or [(s[0], *('home' if name == 'view' else name for name in s[1:3]), *s[3:]) for s in steps]  # 보던 자리 대신 HOME으로 간다.
         close = [s[0] for s in steps].index('close')
-        back = [(s[0], s[2], s[1], False, 'HOME으로 갑니다' if s[1] == 'home' else '온 길로 되돌아갑니다') for s in steps[close-1:0:-1]]
-        if error.at != steps[close][1]:           # 이미 들어 올린 뒤다.
-            back = back[1:]
+        came = steps[1:close]                     # 물건까지 간 길. 거기 있는 자리면 그 길로, 옮기던 중이면 옮긴 길부터 되돌아간다.
+        if error.at not in [s[2] for s in came]:
+            arrive = [s[2] for s in steps[close+1:]].index(error.at)+close+1
+            came = (*came[:-1], *steps[close+2:arrive+1])
+        else:
+            came = came[:[s[2] for s in came].index(error.at)+1]
+        back = [(s[0], s[2], s[1], False, 'HOME으로 갑니다' if s[1] == 'home' else '온 길로 되돌아갑니다') for s in came[::-1]]
         pen_pick.run(arm, hand, cfg, points, 0, (('open', error.at, error.at, True, '그리퍼를 엽니다'), *back))
         raise RuntimeError(f'{label}을(를) 못 잡았음') from None
 
@@ -403,9 +416,9 @@ def wipe_heights(measured):
     return np.asarray(measured, float)-board_erase.DEEPER_MM+[LEFT_SOFTER_MM, 0, LEFT_SOFTER_MM, 0, 0]
 
 
-def board_cycle(job, points, steps, heights):
+def board_cycle(job, points, steps, heights, seen=None):
     """찾은 자리에서 집어 보드 위로 바로 간 다음 board_erase의 cycle(지우고 제자리에 놓기)을 이어 한다."""
-    carry_pen(job.arm, job.hand, job.cfg, points, steps, least=BOARD_HELD_MM, label='보드 지우개')
+    carry_pen(job.arm, job.hand, job.cfg, points, steps, seen, least=BOARD_HELD_MM, label='보드 지우개')
     _, grip, width = job.hand.read()
     job.held = grip, width
     job.cycle(heights)
@@ -572,7 +585,7 @@ def main():
                 if args.stage == 'hover':
                     hover(arm, points, 'lift', points['lift'][0])
                 else:
-                    carry_pen(arm, hand, cfg, points, steps, cup_checker(arm, eye, finder))
+                    carry_pen(arm, hand, cfg, points, steps, watch=cup_watch(arm, eye, finder))
                 return
             if board:
                 points, steps = ev.from_here(
@@ -581,14 +594,15 @@ def main():
                     hover(arm, points, 'above', points['above'][0], 'half' if 'half' in points else None)
                     return
                 job.hand = hand
-                board_cycle(job, points, steps, heights)
+                board_cycle(job, points, steps, heights, ev.hold_checker(arm, eye, finder, camera, now, kind))
                 return
             points, steps = ev.from_here(arm, home, here, lambda view: pen_plan(arm, home, poses, kind, ref, now, look.points, view))
             if args.stage == 'hover':
                 points = dict(points, lift=points['desk_lift'], grasp=points['desk_grasp'])
                 hover(arm, points, 'lift', raised(points['grasp'][0], ev.HOVER_MM), 'desk_half' if 'desk_half' in points else None)
                 return
-            carry_pen(arm, hand, cfg, points, steps)
+            on_desk = lambda image: outside_cup(image, finder(image))  # 연필꽂이의 다른 펜은 세지 않는다.
+            carry_pen(arm, hand, cfg, points, steps, watch=ev.rise_watch(arm, eye, on_desk, camera, now, kind))
         except (KeyboardInterrupt, EOFError):
             print('작업자가 멈춤')
             raise SystemExit(1) from None

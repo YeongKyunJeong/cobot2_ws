@@ -333,10 +333,10 @@ def test_book_that_cannot_be_measured_ends_at_home(monkeypatch, tmp_path, answer
     assert len(spots) == count and homes == [f'자리 {count}']
 
 
-def test_left_page_gets_more_photos():
+def test_each_page_gets_sixty_photos():
     shooter = ps.Shooter.__new__(ps.Shooter)
     shooter.shots = None
-    assert [shooter.count(k) for k in (('left', 1, ''), ('left', 2, 'a'), ('left', 2, 'b'), ('right', 1, ''))] == [30, 15, 15, 15]
+    assert [shooter.count(k) for k in (('left', 1, ''), ('left', 2, 'a'), ('left', 2, 'b'), ('right', 1, ''))] == [30, 15, 15, 30]
 
 
 @pytest.mark.parametrize('box, wanted', [((300, 400, 500, 700), 'NotSeen'), ((0, 300, 0, 500), 'cut')])

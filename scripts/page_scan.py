@@ -5,7 +5,7 @@
         .venv/bin/python scripts/page_scan.py hover    5 cm 더 높은 곳에서 훑는 시늉을 하고 HOME. 찍지 않는다
         .venv/bin/python scripts/page_scan.py scan     종이 앞 210 mm(좁으면 220까지)에서 훑으며 찍고 HOME
         --page left 또는 right   한 쪽만 훑는다. 못 읽은 쪽을 다시 훑을 때 쓴다
-        --shots 20               단마다 찍을 장수. 안 적으면 왼쪽 30(한 쪽에 60장), 오른쪽 15(30장)
+        --shots 20               단마다 찍을 장수. 안 적으면 30(한 쪽에 60장)
 
 모두 HOME에서 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
 왼쪽과 오른쪽은 문제를 푸는 사람 기준이다. 사람은 -Y 쪽에 앉으므로 왼쪽 쪽은 X가 작은 쪽, 쪽의 위는 Y가 큰 쪽이다.
@@ -51,7 +51,7 @@ DISTANCES_MM = (NEAR_MM, 215., 220.)  # 집게가 종이와 가까우면 비전�
 EDGE_MM = 10.                 # 쪽의 위와 아래가 화면 안으로 들어올 여유
 RAISES_MM = (0., 40., 80., 120.)  # HOME으로 갈 때 먼저 위로 빼 볼 높이
 CLEAR_MM = 20.                # 집게와 카메라가 책, 연필꽂이에서 떨어져 있어야 하는 거리
-PAGE_SHOTS = dict(left=30, right=15)  # 단마다의 기본 장수. 왼쪽 쪽은 맨 위와 맨 아래 문제가 2~3장에만 찍혀 늘렸다(2026-12-30).
+PAGE_SHOTS = dict(left=30, right=30)  # 단마다의 기본 장수. 맨 위와 맨 아래 문제가 2~3장에만 찍혀 두 쪽 모두 늘렸다(2026-12-30).
 SHOTS = (2, 40)               # 받아들이는 단마다의 장수
 SETTLE_S = .25                # 멈춘 뒤 이만큼 지나 들어온 사진만 쓴다.
 STEP = dict(line_speed_mm_s=60., line_acc_mm_s2=200.)   # 찍는 자리 사이(약 11 mm)를 옮기는 속도. 멈춰서 찍으므로 글씨가 번지지 않는다.
@@ -683,7 +683,7 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('find', 'hover', 'scan'))
     parser.add_argument('--page', choices=('both', *PAGES), default='both')
-    parser.add_argument('--shots', type=int, help='단마다 찍을 장수. 안 적으면 왼쪽 30, 오른쪽 15')
+    parser.add_argument('--shots', type=int, help='단마다 찍을 장수. 안 적으면 30')
     parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
