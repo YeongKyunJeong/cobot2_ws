@@ -65,6 +65,11 @@
       <p id="desk" class="desk"></p>
       <div class="who"><button id="account" class="chip" aria-haspopup="dialog" title="내 계정"></button><button id="logout" class="link">로그아웃</button></div>
     </header>
+    <div id="devices" class="devices" role="group" aria-label="장비 연결">
+      <p id="device-note" class="muted small" role="status"></p>
+      <button id="device-robot" role="switch" aria-checked="false">로봇 <b>OFF</b></button>
+      <button id="device-camera" role="switch" aria-checked="false">카메라 <b>OFF</b></button>
+    </div>
     <p id="offline" class="banner" role="alert" hidden>백엔드와 연결이 끊겼어요. 지금 상태를 확인할 수 없어 다시 연결하고 있어요.</p>
     <p id="notice" class="banner" role="status" hidden></p>
     <p id="unsaved" class="banner" role="alert" hidden>기록이 아직 저장되지 않았어요. 작업은 그대로 진행되고, 저장만 다시 시도하고 있어요.</p>
@@ -177,6 +182,12 @@
     <h3>이어진 개념</h3><p>다 맞혔어도 관계도에서 이어진 개념을 많이 틀리면 한두 단계 낮추고, 점수도 그 단계까지만 줘요. 멀리 이어질수록 조금만 반영해요.</p>
     <h3>분석 정확도</h3><p id="criteria-accuracy"></p>
     <h3>틀린 문제에서 벗어나기</h3><p id="criteria-retry"></p>
+  </dialog>
+  <dialog id="robot-on" aria-labelledby="robot-on-title">
+    <h2 id="robot-on-title">로봇을 연결할까요?</h2>
+    <p>연결만 하고 움직이지는 않아요. 로봇 가까이에 손이나 물건이 없는지 확인해 주세요.</p>
+    <p class="muted">로봇 리모컨에 제어권을 달라는 창이 뜨면 승인해 주세요. 1분쯤 걸릴 수 있어요.</p>
+    <form method="dialog" class="pair"><button value="">취소</button><button value="on" class="primary">연결하기</button></form>
   </dialog>
   <dialog id="big"><p class="math"></p><form method="dialog"><button>닫기</button></form></dialog>
   <p id="toast" role="alert" hidden></p>

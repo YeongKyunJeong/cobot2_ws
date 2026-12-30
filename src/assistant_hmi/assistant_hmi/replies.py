@@ -5,6 +5,7 @@
 import asyncio
 
 from fastapi import HTTPException, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
 
 REASONS = {
     'BUSY': '이미 진행 중인 작업이 있어요', 'ID_CONFLICT': '같은 번호로 다른 요청이 들어왔어요',
@@ -36,7 +37,7 @@ async def stream(socket, screen):
     async def send():
         """상태를 보내고, None을 받으면 연결을 닫는다."""
         while (view := await screen.get()) is not None:
-            await socket.send_json(view)
+            await socket.send_json(jsonable_encoder(view))    # 로봇 상태에 든 시각을 글자로 바꾼다.
         await socket.close(1008)
 
     async def receive():

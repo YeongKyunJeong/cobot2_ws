@@ -18,6 +18,7 @@ from . import operator_token
 from .operator_camera import CameraPage
 from .operator_link import Api, StatusLink
 from .operator_manual import ManualPage
+from .operator_motion import MotionPage
 from .operator_pages import AccountsPage, EventsPage, StatusPage
 from .operator_widgets import MODES, SAFETY, UNKNOWN, label, show, side_by_side
 
@@ -57,7 +58,7 @@ class OperatorWindow(QMainWindow):
 
         self.status, self.events = StatusPage(self.ask_cancel, self.recover), EventsPage(api)
         self.accounts, self.manual = AccountsPage(api), ManualPage(api)
-        self.camera = CameraPage(api)
+        self.camera, self.motion = CameraPage(api), MotionPage(api, self.open_moment)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(self.status)
@@ -66,9 +67,9 @@ class OperatorWindow(QMainWindow):
         menu = QHBoxLayout()
         menu.setContentsMargins(24, 0, 24, 0)
         menu.setSpacing(4)
-        for page in (scroll, self.events, self.accounts, self.manual, self.camera):
+        for page in (scroll, self.events, self.accounts, self.manual, self.camera, self.motion):
             self.pages.addWidget(page)
-        for number, name in ((0, '운영 현황'), (4, '카메라'), (3, '로봇 조작'), (1, '작업 이력'), (2, '학생 계정')):
+        for number, name in ((0, '운영 현황'), (4, '카메라'), (5, '로봇 동작'), (3, '로봇 조작'), (1, '작업 이력'), (2, '학생 계정')):
             button = QPushButton(name, objectName='menu', checkable=True)
             self.buttons.addButton(button, number)
             menu.addWidget(button)
@@ -101,6 +102,12 @@ class OperatorWindow(QMainWindow):
         self.pages.setCurrentIndex(number)
         if number in (1, 2):
             (self.events if number == 1 else self.accounts).refresh()
+
+    def open_moment(self, run, at):
+        """로봇 동작 화면에서 고른 순간을 카메라 화면에서 보여 준다."""
+        self.buttons.button(4).setChecked(True)
+        self.open_page(4)
+        self.camera.open_at(run, at)
 
     def receive(self, view):
         """백엔드가 보낸 상태를 표시하고, 저장이 끝난 시점에 열려 있는 목록을 갱신한다."""

@@ -5,8 +5,10 @@ OPERATOR_SHOTS에 폴더를 지정하면 각 상황의 화면을 그림으로 �
 import gc
 import os
 import socket
+import sys
 import threading
 import time
+from traceback import format_exception
 from uuid import uuid4
 
 import httpx
@@ -14,16 +16,28 @@ import pytest
 import uvicorn
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from PyQt5.QtCore import QBuffer, Qt  # noqa: E402
+from PyQt5.QtCore import QBuffer, QDateTime, Qt  # noqa: E402
 from PyQt5.QtGui import QImage  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
+from assistant_hmi.motion import Motion  # noqa: E402
 from assistant_hmi.operator_app import STYLE, OperatorWindow  # noqa: E402
 from assistant_hmi.operator_link import Api, StatusLink  # noqa: E402
+from assistant_hmi.plan_trace import PlanTrace  # noqa: E402
 from assistant_hmi.records import connect  # noqa: E402
 from assistant_hmi.server import create_app, load_yaml  # noqa: E402
 from helpers import CONFIG, KEY, BreakableStore, add_student, login  # noqa: E402
+from test_motion import BEGIN, add_photo, make_run, note_grasps  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def no_hidden_error(monkeypatch):
+    """화면을 그리다 난 오류는 PyQt가 삼켜 시험이 통과하므로, 모아 두었다가 실패로 알린다."""
+    errors = []
+    monkeypatch.setattr(sys, 'excepthook', lambda kind, error, trace: errors.append(''.join(format_exception(error))))
+    yield
+    assert not errors, errors[0]
 
 
 @pytest.fixture
@@ -283,24 +297,79 @@ def test_manual_control(desk, monkeypatch):
     until(app, lambda: not window.view['manual']['on'])
 
 
-def test_camera_page(desk, monkeypatch):
-    """모의 환경에서는 카메라가 없다고 알리고, 영상이 오면 그리며, 끊기면 마지막 영상을 지운다."""
-    app, window, _, _, _ = desk
+def test_camera_page(desk, tmp_path):
+    """왼쪽에 영상, 오른쪽에 로봇을 보여 준다. 끊기거나 실행을 바꾸면 앞의 그림을 남기지 않는다."""
+    app, window, _, _, (server, _) = desk
     page = window.camera
+    trace = PlanTrace(tmp_path / 'trace')
+    server.config.app.state.motion = Motion(tmp_path / 'runs', trace)
+    add_photo(make_run(tmp_path / 'runs'), second=3)
     window.buttons.button(4).click()
-    until(app, lambda: '모의 환경에는 카메라가 없습니다' in page.screen.text())
+    until(app, lambda: '모의 환경에는 카메라가 없습니다' in page.screen.text() and page.runs.count() == 2)
+    until(app, lambda: page.state.text() == '가짜 로봇')
+    assert page.bar.isHidden() and not len(page.scene.points)
     shoot(window, 'camera_none')
-    page.timer.stop()
-    until(app, lambda: not page.waiting)
+    note_grasps(tmp_path / 'trace')                          # 계산이 시작되면 보이고, 끝나 버려지면 사라진다.
+    until(app, lambda: page.scene.calc.playing())
+    shoot(window, 'camera_calc')
+    trace.drop_before(time.time())
+    until(app, lambda: not page.scene.calc.order)
+    assert page.scene.calc.playing() is None
+    page.picture_timer.stop()
+    until(app, lambda: not page.camera.waiting)
     picture, data = QImage(640, 480, QImage.Format_RGB888), QBuffer()
     picture.fill(Qt.darkCyan)
     data.open(QBuffer.WriteOnly)
     picture.save(data, 'JPEG')
-    page.receive(bytes(data.data()), '')
-    assert page.screen.pixmap().height() > 300 and '마지막 수신' in page.received.text()
-    shoot(window, 'camera')
-    page.receive(None, '카메라 영상이 오지 않습니다')
+    page.got_camera('camera', bytes(data.data()), '')
+    assert page.screen.pixmap().height() > 200 and page.rgb_note.text().startswith('실시간')
+    page.got_camera('camera', None, '카메라 영상이 오지 않습니다')
     assert page.screen.text() == '카메라 영상이 오지 않습니다' and page.picture.isNull()
-    page.timer.start()
+
+    page.runs.setCurrentIndex(1)
+    page.choose()
+    page.toggle()
+    page.jump(60)
+    until(app, lambda: page.title.text() == '빼기' and len(page.scene.points) and not page.picture.isNull())
+    assert page.scene.moment['item']['held'] and page.rgb_note.text().startswith('그때 찍은 사진')
+    shoot(window, 'camera_replay')
+    page.jump(0)                                             # 사진을 찍기 전으로 가면 사진과 점이 없다.
+    until(app, lambda: not len(page.scene.points) and page.picture.isNull())
+    page.jump(60)
+    until(app, lambda: len(page.scene.points))
+    page.runs.setCurrentIndex(0)
+    page.choose()
+    assert not len(page.scene.points) and page.picture.isNull()
+    until(app, lambda: page.state.text() == '가짜 로봇' and page.bar.isHidden())
     window.buttons.button(0).click()
-    assert not page.timer.isActive()
+    assert not page.timer.isActive() and not page.picture_timer.isActive()
+
+
+def test_motion_page(desk, tmp_path):
+    """지금 값을 보여 주고, 기록에서 기간과 데이터로 찾은 줄의 순간을 카메라 화면에서 연다."""
+    app, window, _, _, (server, _) = desk
+    page = window.motion
+    server.config.app.state.motion = Motion(tmp_path, PlanTrace(tmp_path / 'trace'))
+    folder = make_run(tmp_path)
+    window.buttons.button(5).click()
+    until(app, lambda: page.tiles['그리퍼 폭'].text().endswith('mm'))
+    assert page.tiles['가장 큰 관절 토크'].text() == '-'       # 가짜 로봇은 토크를 모른다.
+    assert not (tmp_path / 'trace').exists()                 # 계산 과정은 카메라 화면을 볼 때만 남긴다.
+    os.utime(folder / 'robot.jsonl')                         # 기록이 늘어나는 중이면 그 값을 보인다.
+    until(app, lambda: page.tiles['가장 큰 관절 토크'].text() == 'J2  -30.0 Nm')
+    assert page.tiles['손끝 힘'].text() == '5.0 N' and page.tiles['그리퍼 폭'].text() == '22 mm'
+    os.utime(folder / 'robot.jsonl', (BEGIN.timestamp() + 10,) * 2)
+    page.follow.setChecked(False)
+    page.begin.setDateTime(QDateTime(BEGIN))
+    page.end.setDateTime(QDateTime(BEGIN.replace(second=10)))
+    page.search()
+    until(app, lambda: page.table.rowCount() == 100)
+    assert not page.timer.isActive() and '-80 Nm' in page.peak.text() and '빼기' in page.peak.text()
+    shoot(window, 'motion_log')
+    page.data.setCurrentIndex(page.data.findData('events'))
+    page.search()
+    until(app, lambda: page.table.rowCount() == 8)
+    assert page.graph.isHidden() and '놓쳤습니다' in page.table.item(0, 2).text()
+    page.open_row(4, 0)
+    until(app, lambda: window.camera.title.text() == '다가가기')
+    assert window.camera.isVisible() and not window.camera.playing and not page.now_timer.isActive()
