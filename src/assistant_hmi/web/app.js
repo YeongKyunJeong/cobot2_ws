@@ -18,6 +18,7 @@ let socket = null;
 let unsent = null;     // 응답을 받지 못한 요청. 다시 보낼 때 같은 번호를 쓴다.
 let sending = false;
 let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
+let chosenPage = { session: null, name: '' };  // 공부를 마친 뒤 고른 쪽
 let blockedTask = '';  // 물건을 치워 달라는 창을 이미 띄운 작업
 let drawnChat = '';    // 마지막으로 그린 대화. 새 줄이 있을 때만 다시 그린다.
 let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
@@ -153,6 +154,31 @@ function sheetContent(view) {
   return [`지난번에 푼 ${pagesOf(rows, '문제')}`, rows];
 }
 
+/** 공부를 마친 뒤 여러 쪽을 풀었으면 고른 쪽의 문항만 남기고, 제목에 그 쪽에서 맞힌 수를 붙인다. 처음에는 첫 쪽을 보인다. */
+function onePage(view, title, rows) {
+  const name = row => (row.page ? `${row.page}쪽` : '그 밖의 문제'), pages = [...new Set(rows.map(name))];
+  if (chosenPage.session !== view.session_id || !['전체', ...pages].includes(chosenPage.name)) chosenPage = { session: view.session_id, name: pages[0] };
+  renderPages(pages.length > 1 ? ['전체', ...pages] : []);
+  if (pages.length < 2) return [title, rows];
+  const shown = chosenPage.name === '전체' ? rows : rows.filter(row => name(row) === chosenPage.name);
+  const right = shown.filter(row => row.grade_state === 'CORRECT').length;
+  return [`${title} · ${chosenPage.name} ${shown.length}문제 중 ${right}문제 맞힘`, shown];
+}
+
+/** 쪽을 고르는 버튼을 그린다. 고를 것이 없으면 숨긴다. */
+function renderPages(names) {
+  const box = $('sheet-pages');
+  box.hidden = !names.length;
+  if ([...box.children].map(button => button.textContent).join() !== names.join()) {
+    box.replaceChildren(...names.map(name => {
+      const button = make('button', name, 'tag');
+      button.onclick = () => { chosenPage.name = name; render(); };
+      return button;
+    }));
+  }
+  [...box.children].forEach(button => button.setAttribute('aria-pressed', String(button.textContent === chosenPage.name)));
+}
+
 /** 지금 하기 알맞은 말의 묶음을 고른다. 추천일 뿐이며 다른 말도 언제든 할 수 있다. */
 function nextStep(view) {
   if (!view.task_id || view.phase !== 'SUCCEEDED') return 'START';
@@ -210,7 +236,9 @@ function renderStage(view) {
     return row;
   }));
 
-  const [sheetTitle, found] = sheetContent(view);
+  const sheet = sheetContent(view);
+  if (view.intent !== 'CLEANUP') renderPages([]);
+  const [sheetTitle, found] = view.intent === 'CLEANUP' ? onePage(view, ...sheet) : sheet;
   // 두 쪽을 함께 풀었으면 같은 번호가 헷갈리지 않게 문항마다 쪽수를 붙인다.
   const mixed = new Set(found.map(row => row.page)).size > 1;
   const rows = found.map(row => ({ ...row, pageNote: mixed && row.page ? `${row.page}쪽` : '' }));

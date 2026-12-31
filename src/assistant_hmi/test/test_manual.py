@@ -46,7 +46,7 @@ def test_only_operator_and_allowed_values(env):
         assert client.post(URL + path, json={}).status_code == 401
     assert hold(client, 'm1').status_code == 409
     send(client, 'manual', on=True)
-    for bad in ({'axis': 'J7'}, {'direction': 5}, {'speed': 'FAST'}, {'speed': 100}):
+    for bad in ({'axis': 'J7'}, {'direction': 5}, {'speed': 'TURBO'}, {'speed': 100}):
         assert hold(client, 'm1', **bad).status_code == 422
     assert manual(client)[0]['moving'] == ''
 

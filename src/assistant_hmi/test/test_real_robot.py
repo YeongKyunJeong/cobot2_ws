@@ -293,6 +293,18 @@ def test_release_is_soft_and_the_rest_is_quick(driver, desk):
     assert driver.goal is None and view(client)['locked']
 
 
+def test_fast_moves_at_the_set_speed(driver, desk):
+    """빠르게를 고르면 설정한 속도로 보내고, 손을 떼면 곧 선다."""
+    client, _ = desk
+    turn_on(client)
+    before = len(driver.seen)
+    assert press(client, 'X', 0.8, direction=-1, speed='FAST')['moving']
+    until(lambda: driver.goal is None, 3)
+    assert still(driver)
+    sent = [ask for name, _, ask in driver.seen[before:] if name == 'move_line']
+    assert sent and all(ask.vel[0] == pytest.approx(120) for ask in sent)
+
+
 def test_backend_death_is_bounded(driver, desk):
     """백엔드가 정지를 보내지 못해도 로봇은 보낸 이동의 끝에서 선다."""
     client, _ = desk

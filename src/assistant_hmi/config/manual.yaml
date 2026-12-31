@@ -2,6 +2,7 @@
 speeds:                          # joint·rotation은 도/초, linear는 mm/초
   SLOW: {joint: 6, rotation: 6, linear: 30}
   NORMAL: {joint: 15, rotation: 15, linear: 90}
+  FAST: {joint: 20, rotation: 20, linear: 120}
 hold_timeout_seconds: 0.4        # 누르고 있다는 신호가 이만큼 끊기면 멈춘다.
 # 홈 자세와 바닥. 모의와 실제 로봇이 함께 쓴다. 실제 홈은 로봇 담당의 assistant_robot/config/m0609_home.yaml이 기준이다.
 home_joints_deg: [0, 0, 90, 0, 90, 0]

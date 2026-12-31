@@ -15,7 +15,7 @@ from .operator_widgets import GRIPPER, OBJECTS, UNKNOWN, card, label, show, side
 SIGNAL_MS = 100   # 누르고 있다는 신호를 보내는 간격. 백엔드의 hold_timeout_seconds보다 충분히 짧다.
 METHODS = {'JOG': '버튼 조작', 'TEACH': '직접교시'}
 HOME = ('한 번 누르면 홈으로', '가는 중 · 누르면 멈춤')     # 서 있을 때, 홈으로 가는 동안
-SPEEDS = {'SLOW': '천천히', 'NORMAL': '보통'}
+SPEEDS = {'SLOW': '천천히', 'NORMAL': '보통', 'FAST': '빠르게'}
 MOVES = (('위치', ('X', 'Y', 'Z', 'RX', 'RY', 'RZ')), ('관절', ('J1', 'J2', 'J3', 'J4', 'J5', 'J6')))
 HINTS = {'X': '앞뒤', 'Y': '좌우', 'Z': '위아래', 'RX': '기울기', 'RY': '기울기', 'RZ': '회전'}
 # 누르고 있는데 로봇이 스스로 멈췄을 때 알릴 이유

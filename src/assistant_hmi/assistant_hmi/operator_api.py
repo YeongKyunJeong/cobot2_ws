@@ -10,6 +10,7 @@ from fastapi import Depends, Header, HTTPException, Response, WebSocket
 from pydantic import AwareDatetime
 
 from . import accounts
+from .board_watch import BoardWatch
 from .motion import Motion
 from .motion_log import KINDS
 from .messages import ITEM_INTENTS
@@ -22,7 +23,7 @@ MotionData = Literal[tuple(KINDS)]
 
 def add_operator_routes(app, store, operator_key, forget_student):
     """관리자용 창구를 app에 추가한다. forget_student는 학생의 로그인을 모두 끊는 함수다."""
-    app.state.motion = Motion()
+    app.state.motion, app.state.board = Motion(), BoardWatch()
 
     def service():
         """서버가 켜질 때 만든 학습 서비스를 반환한다."""
@@ -105,7 +106,7 @@ def add_operator_routes(app, store, operator_key, forget_student):
         found = await asyncio.to_thread(app.state.motion.view, run, at, data, None if run else connected_robot(cloud), cloud)
         if found is None:
             raise HTTPException(404, '기록을 찾을 수 없습니다')
-        return found
+        return {**found, 'board': await asyncio.to_thread(app.state.board.now) if cloud and not run else None}
 
     @app.get('/api/operator/motion/cloud', **operator_only)
     async def motion_cloud(run: str = '', at: float = 0):
@@ -126,6 +127,14 @@ def add_operator_routes(app, store, operator_key, forget_student):
         if photo is None:
             raise HTTPException(404, '찍은 사진이 없습니다')
         return Response(photo, media_type='image/png')
+
+    @app.get('/api/operator/motion/board/{name}/{number}', **operator_only)
+    def motion_board(name: str, number: int):
+        """로봇이 방금 찍은 판을 판정하는 단계의 그림을 반환한다."""
+        picture = app.state.board.picture(name, number)
+        if picture is None:
+            raise HTTPException(404, '이미 지난 판정입니다')
+        return Response(picture, media_type='image/jpeg')
 
     @app.get('/api/operator/motion/calc/{number}', **operator_only)
     def motion_calc(number: int):
