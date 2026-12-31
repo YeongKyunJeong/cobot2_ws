@@ -1,7 +1,7 @@
-"""실제 로봇으로 품목 하나를 옮기는 실행부. scripts/의 로봇 프로그램을 자식 프로세스로 한 번 실행한다.
+"""실제 로봇으로 품목 하나를 옮기거나 판서하는 실행부. scripts/의 로봇 프로그램을 자식 프로세스로 한 번 실행한다.
 
 입력: Job과 취소 요청, 자식(scripts/action_bridge.py)이 파이프로 보내는 진행 상황, DeviceWatch의 장비 값.
-출력: 진행 단계, Status, Result. 어떤 프로그램을 실행할지는 scripts/robot_mode.py가 정한다.
+출력: 진행 단계, Status, Result. 어떤 프로그램을 실행할지는 scripts/robot_mode.py가 정한다. 판서는 scripts/board_write.py다.
 화면 출력이나 종료 코드만으로 성공을 정하지 않는다. 실패해도 다른 방식으로 다시 시도하지 않는다.
 """
 import importlib.util
@@ -14,11 +14,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .device_watch import MOVING, STATES, DeviceWatch
-from .robot_runner import OPERATIONS, Result, Status
+from .robot_runner import OPERATIONS, WRITING, Result, Status
 
 MODES = {'vision': 1, 'grasp': 2}  # control_mode: robot_mode.py의 모드 번호
 OPEN_MM = 90.  # 이보다 넓고 잡음 신호가 없으면 열림. 모드 1 프로그램이 시작 전에 요구하는 폭
-PROGRAMS = ('robot_mode.py', 'action_bridge.py')
+PROGRAMS = ('robot_mode.py', 'action_bridge.py', 'board_write.py')
 
 
 def lock_owner(path):
@@ -50,6 +50,7 @@ class Trip:
     job: object
     hand: str = 'OPEN'  # RobotState의 그리퍼 상태 이름
     began: bool = False  # 움직이기 시작했는지
+    wrote: bool = False  # 답까지 쓰기 시작했는지. 판서에서만 쓴다
     held: bool = False  # 물건을 들고 있다고 알렸는지
     grasped: bool = False  # 한 번이라도 들었는지
     checked: bool = False  # 드는 것을 신호나 폭, 카메라로 확인했는지
@@ -105,7 +106,9 @@ class RealRunner:
         return module
 
     def task(self, job):
-        """Job에 해당하는 robot_mode.py의 작업 이름을 반환한다. 예: pen_fetch"""
+        """Job에 해당하는 robot_mode.py의 작업 이름을 반환한다. 예: pen_fetch, write"""
+        if job.operation == 'WRITE':
+            return OPERATIONS[job.operation]
         thing = {'math_book': 'book'}.get(job.class_id, job.class_id)
         return f'{thing}_{OPERATIONS[job.operation]}'
 
@@ -178,7 +181,7 @@ class RealRunner:
         self.devices.hold(True)
         try:
             self.follow(self.command(task, mode, job), trip, on_stage, canceled)
-            if trip.placed:
+            if trip.placed and job.operation != 'WRITE':
                 self.programs.remember(task, mode)
         finally:
             self.devices.hold(False)
@@ -206,8 +209,11 @@ class RealRunner:
 
     def command(self, task, mode, job):
         """자식 프로세스의 명령을 만든다. 통로 번호 자리는 follow가 채운다."""
+        head = [str(self.python), str(self.root / 'scripts/action_bridge.py')]
+        if job.operation == 'WRITE':  # robot_mode.py의 write는 Enter 없이 쓰므로 확인과 취소를 받는 프로그램을 쓴다
+            return head, [job.task_id, job.step_id, 'board_write.py', 'cycle', '--', *job.lines]
         _, program, *rest = self.programs.command(task, mode)
-        return ([str(self.python), str(self.root / 'scripts/action_bridge.py')],
+        return (head,
                 [job.task_id, job.step_id, program, *rest, '--camera', self.settings['camera']])
 
     def follow(self, command, trip, on_stage, canceled):
@@ -262,6 +268,7 @@ class RealRunner:
             self.log.warning(f'다른 작업의 진행 상황을 버렸습니다: {event}')
         elif kind == 'stage':
             trip.began = True
+            trip.wrote = trip.wrote or event['name'] == WRITING[-1]
             trip.left = trip.left or trip.placed and event['name'] == 'RETREATING'
             self.log.info(f'단계 {event["name"]}')
             on_stage(event['name'])
@@ -303,6 +310,9 @@ class RealRunner:
             return problem[0], f'{problem[1]} {trip.why}'.strip()
         if trip.placed and trip.left and end.get('code') == 0:
             proof = f'목표 자세 도달, 집게 {trip.width} mm로 열림, 이탈과 HOME 도착을 확인했습니다.'
+            if trip.job.operation == 'WRITE' and not canceled:
+                return ('OK', f'마카를 돌려놓았습니다. {proof} 쓴 글은 눈으로 확인하세요.') if trip.wrote else (
+                    'ACTION_FAILED', f'답을 쓰지 않고 끝났습니다. {proof}')
             if not trip.checked:
                 proof += ' 잡은 것은 파지 신호로 확인하지 못했으니 놓인 물건을 눈으로 확인하세요.'
             return ('CANCELED', f'놓은 뒤 취소했습니다. {proof}') if canceled else ('OK', proof)

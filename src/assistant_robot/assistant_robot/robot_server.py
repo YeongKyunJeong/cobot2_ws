@@ -1,6 +1,6 @@
-"""품목 하나를 가져오거나 돌려놓는 ExecuteMotion 액션 서버. 로봇 상태도 발행한다.
+"""품목 하나를 가져오거나 돌려놓고, 보드에 판서하는 ExecuteMotion 액션 서버. 로봇 상태도 발행한다.
 
-입력: robot/execute 액션(FETCH_ITEM, RETURN_ITEM). 출력: 피드백, 결과, robot/state 토픽.
+입력: robot/execute 액션(FETCH_ITEM, RETURN_ITEM, WRITE). 출력: 피드백, 결과, robot/state 토픽.
 목표 검사와 ROS 응답만 맡고 장비는 시작할 때 고른 실행부(robot_runner) 하나만 다룬다.
 """
 import threading
@@ -15,11 +15,13 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
+from .board_check import check_lines
 from .robot_modes import check_control
-from .robot_runner import OPERATIONS, Job, Result, Status, make_runner
+from .robot_runner import MARKER, OPERATIONS, WRITING, Job, Result, Status, make_runner
 
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL)
+DONE = ('OK', 'PREVIEW_ONLY')  # 정상 종료 코드. PREVIEW_ONLY는 모의 판서다
 THREADS = 4  # 동작 하나가 도는 동안에도 취소, 새 목표 거절, 상태 발행을 처리할 수 있는 스레드 수
 
 
@@ -42,7 +44,7 @@ class RobotServer(Node):
         self.items = self.tree('items')
         self.runner = make_runner(self.mode, control, self.items, self.tree(self.mode), self)
         self.lock = threading.RLock()  # busy, seen, locked, ids와 상태 발행 순서를 지킨다
-        self.busy = False
+        self.busy, self.stage = False, ''  # stage는 도는 동작이 마지막으로 알린 단계
         self.seen = set()  # 받은 step_id. 재전송된 목표를 다시 실행하지 않는다
         self.locked = ''  # 결과를 믿을 수 없어 다음 동작을 막은 이유. 재시작해야 풀린다
         self.ids = {'task_id': '', 'step_id': ''}
@@ -87,6 +89,7 @@ class RobotServer(Node):
             ready = not self.locked and not now.problem()
             state = ('OFFLINE' if not now.driver_connected
                      else 'ERROR' if now.safety_state != 'NORMAL' or self.locked
+                     else 'WRITING' if self.busy and self.stage in WRITING
                      else 'HOLDING' if now.held_object_id else 'MOVING' if self.busy
                      else 'READY' if ready else 'ERROR')
             self.publisher.publish(RobotState(
@@ -107,7 +110,7 @@ class RobotServer(Node):
                 self.get_logger().warning(
                     f'목표 거절: 작업 중이거나 step_id가 비었거나 중복입니다. step={goal.step_id}')
                 return GoalResponse.REJECT
-            self.busy = True
+            self.busy, self.stage = True, ''
             self.seen.add(goal.step_id)
             self.ids = {'task_id': goal.task_id, 'step_id': goal.step_id}
         return GoalResponse.ACCEPT
@@ -134,7 +137,7 @@ class RobotServer(Node):
             self.busy = False
             self.publish(now)
         self.get_logger().info(f'종료 {about} {result.code} {result.detail}')
-        if result.code == 'OK':
+        if result.code in DONE:
             handle.succeed()
         elif result.code == 'CANCELED' and handle.is_cancel_requested:
             handle.canceled()
@@ -149,6 +152,12 @@ class RobotServer(Node):
         about = f'{self.runner.mode} 방식 · {goal.operation} · {goal.class_id}'
         if goal.operation not in OPERATIONS:
             return refused('NOT_IMPLEMENTED', f'지원하지 않는 동작입니다. ({about})')
+        if goal.operation == 'WRITE':
+            if not goal.task_id:
+                return refused('INVALID_GOAL', f'작업 ID가 없습니다. ({about})')
+            if problem := check_lines(goal.board_lines):
+                return refused(*problem)
+            return self.refuse_job(goal, about)
         item = self.items.get(goal.class_id)
         if not goal.task_id or not goal.object_id or not item:
             return refused('INVALID_GOAL', f'작업·물품 ID가 없거나 모르는 품목입니다. ({about})')
@@ -158,6 +167,10 @@ class RobotServer(Node):
         if (goal.zone_id, goal.destination_id) != zones:
             return refused('INVALID_GOAL', '출발지나 목적지가 품목 설정과 다릅니다. '
                            f'({about} · {goal.zone_id} → {goal.destination_id})')
+        return self.refuse_job(goal, about)
+
+    def refuse_job(self, goal, about):
+        """형식이 맞는 목표를 지금 이 장비로 할 수 없으면 사유를 담은 Result를, 할 수 있으면 None을 반환한다."""
         if reason := self.runner.unsupported(self.job(goal)):
             return refused('NOT_IMPLEMENTED', f'{reason} ({about})')
         problem = self.read().problem()
@@ -167,13 +180,17 @@ class RobotServer(Node):
 
     def job(self, goal):
         """액션 목표에서 실행부에 넘길 값만 골라 Job을 만든다. 파지 자세와 관측 ID는 쓰지 않는다."""
+        if goal.operation == 'WRITE':  # 마카 자리와 보드는 로봇의 실측 설정으로 정해져 있다
+            return Job(goal.operation, MARKER, MARKER, '', '', goal.task_id, goal.step_id,
+                       tuple(goal.board_lines))
         return Job(goal.operation, goal.class_id, goal.object_id, goal.zone_id,
                    goal.destination_id, goal.task_id, goal.step_id)
 
     def run(self, handle, goal):
-        """실행부로 물건 하나를 옮기고 그 Result를 반환한다. 성공인지는 judge가 장비 상태와 대조한다."""
+        """실행부로 물건 하나를 옮기거나 판서하고 그 Result를 반환한다. 성공인지는 judge가 장비 상태와 대조한다."""
         def on_stage(name):
             """실행부가 새 단계를 시작할 때 호출한다. 피드백과 로봇 상태를 보낸다."""
+            self.stage = name
             handle.publish_feedback(ExecuteMotion.Feedback(stage=name, object_id=goal.object_id))
             self.publish()
         try:
@@ -186,7 +203,7 @@ class RobotServer(Node):
         """동작을 마친 뒤 읽은 장비 상태 now와 대조해 보낼 Result를 정한다. 어긋나면 성공으로 두지 않는다."""
         if not now.driver_connected:  # 로봇에 물어볼 수 없으면 멈췄다고 볼 근거가 없다
             result = replace(result, stopped=False)
-        if result.code != 'OK':
+        if result.code not in DONE:
             return result
         if problem := now.problem():
             return Result(*problem, stopped=result.stopped and problem[0] != 'DRIVER_LOST')

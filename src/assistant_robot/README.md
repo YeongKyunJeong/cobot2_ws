@@ -83,7 +83,7 @@ ros2 topic pub --once /assistant/test/write std_msgs/msg/String "{data: 'x^2 +3x
 
 # 물건 옮기기 액션 서버
 
-`robot_server`는 작업 관리자의 `FETCH_ITEM`, `RETURN_ITEM` 요청을 받아 품목 하나를 옮기고 `RobotState`를 발행한다. 음성까지 포함한 전체 실행은 [작업 관리자 README](../assistant_manager/README.md)를 본다.
+`robot_server`는 작업 관리자의 `FETCH_ITEM`, `RETURN_ITEM` 요청을 받아 품목 하나를 옮기고, `WRITE` 요청을 받아 보드에 수식을 쓴다. `RobotState`도 발행한다. 음성까지 포함한 전체 실행은 [작업 관리자 README](../assistant_manager/README.md)를 본다.
 
 ## 모의 로봇으로 실행
 
@@ -115,6 +115,24 @@ ros2 topic echo /assistant/robot/state    # 다른 터미널. can_execute가 tru
 - **제어 방식** — 시작할 때 한 번 정하고 실패해도 바꾸지 않는다. 정리는 가져온 방식으로만 한다. 다르거나 `log/robot_mode.json`에 기록이 없으면 `RETURN_MODE_MISMATCH`로 끝난다.
 - 서버를 켠 동안 `scripts/`의 로봇 프로그램이나 `real_test.sh`를 따로 실행하지 않는다.
 
+## 보드에 판서하기 (`WRITE`)
+
+목표에는 `task_id`, `step_id`, `board_lines`만 넣는다. 마카 자리와 보드 위치는 [pen_real.yaml](config/pen_real.yaml)의 실측값을 쓴다. **모드 1(`vision`)에서만 된다.** 모드 2는 `NOT_IMPLEMENTED`로 거절하고 모드 1로 바꿔 시도하지 않는다.
+
+[board_write.py](../../scripts/board_write.py)가 `pen_write.bash`와 같은 순서를 한 프로세스에서 한다. HOME에서 시작해 집기, 들기, 쓰기, 돌려놓기 전에 한 번씩 **Enter를 모두 네 번** 누른다.
+
+```bash
+python3 scripts/board_write.py plan -- '2x=11-3' '2x=8' 'x=4'   # 이동 없이 글자, 보드 범위와 획 수만 확인
+```
+
+- **첫 Enter를 누르기 전에 보드가 비었는지 눈으로 확인한다.** 카메라로 확인하지 않고 자동으로 지우지도 않으므로, 남은 글씨가 있으면 그 위에 겹쳐 쓴다.
+- 빈 줄, 쓸 수 없는 글자, 보드를 벗어나는 수식은 움직이기 전에 `EMPTY_BOARD_LINES`, `UNSUPPORTED_GLYPH`, `BOARD_BOUNDS_EXCEEDED`로 거절한다.
+- 피드백은 `GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING`이다. `WRITING_ANSWER`는 마지막 줄의 첫 획을 긋기 직전이며, 작업 관리자가 이때 해설을 읽게 한다. 시간으로 어림한 값이 아니다.
+- 쓰는 중에 취소하면 긋던 획까지만 쓰고, 마카를 돌려놓고 HOME까지 간 다음 `CANCELED`로 끝난다.
+- `OK`는 답까지 쓰기 시작했고 마카를 돌려놓은 뒤 HOME에 도착했다는 뜻이다. **글씨가 제대로 써졌는지는 확인하지 않으므로** 눈으로 본다.
+- 마카를 헛집거나 쓰다가 자세가 어긋나면 `GRIP_UNCERTAIN`으로 끝나고 집게를 자동으로 열지 않는다. 마카를 받치고 현장을 정리한 뒤 서버와 작업 관리자를 다시 시작한다.
+- `sim`은 단계만 흉내 내고 `PREVIEW_ONLY`로 끝낸다.
+
 ## 실기 실행부의 구조
 
 | 파일 | 역할 |
@@ -123,9 +141,10 @@ ros2 topic echo /assistant/robot/state    # 다른 터미널. can_execute가 tru
 | [robot_runner.py](assistant_robot/robot_runner.py) | 실행부가 지킬 형식과 모의 실행부 |
 | [real_runner.py](assistant_robot/real_runner.py) | 로봇 프로그램을 자식 프로세스로 실행하고 결과 판정 |
 | [device_watch.py](assistant_robot/device_watch.py) | 드라이버와 RG2의 상태 읽기. 명령은 보내지 않는다 |
+| [board_check.py](assistant_robot/board_check.py) | 판서할 수식을 쓸 수 있는지 검사 |
 | [action_bridge.py](../../scripts/action_bridge.py) | 자식 안에서 진행 상황을 파이프로 보내고 취소를 Ctrl+C로 바꾼다 |
 
-실행할 프로그램은 [robot_mode.py](../../scripts/robot_mode.py)의 `TASKS`와 `command()`가 정한다. 진행 상황은 [book_pick.py](../../scripts/book_pick.py)와 [pen_pick.py](../../scripts/pen_pick.py)의 `report()` 호출, 모드 2의 `Session`·`Worker` 함수에서 나온다. 화면의 글은 읽지 않는다. **이 함수들의 이름이나 순서를 바꾸면 `test_real_runner.py`를 함께 돌려 본다.**
+실행할 프로그램은 [robot_mode.py](../../scripts/robot_mode.py)의 `TASKS`와 `command()`가 정한다. 판서만 `board_write.py`를 쓴다. `robot_mode.py`의 `write`는 Enter 확인과 취소를 받지 않기 때문이다. 진행 상황은 [book_pick.py](../../scripts/book_pick.py)와 [pen_pick.py](../../scripts/pen_pick.py)의 `report()` 호출, 모드 2의 `Session`·`Worker` 함수에서 나온다. 화면의 글은 읽지 않는다. **이 함수들의 이름이나 순서를 바꾸면 `test_real_runner.py`를 함께 돌려 본다.**
 
 - `OK`의 근거는 목표 자세 도달, 집게 열림, 이탈과 HOME 도착, 끝난 뒤 새로 읽은 정지·안전·집게 상태다. 종료 코드만으로 성공하지 않는다.
 - 모드 1의 지우개는 잡아도 RG2 신호가 없다. 들었는지 확인하지 못했다고 `detail`에 적고 보유 ID는 비워 둔다. 그래서 **헛집어도 끝까지 가면 `OK`가 나올 수 있다.** 놓인 지우개를 눈으로 확인한다.
@@ -135,7 +154,7 @@ ros2 topic echo /assistant/robot/state    # 다른 터미널. can_execute가 tru
 
 대체 장비로 연결을 확인한 것과 실물로 확인한 것은 다르다. 로봇 담당자와 확인한 뒤 실물 결과를 채운다.
 
-| 제어 방식 | 수학책 가져오기 | 펜 가져오기 / 반납 | 필기용 지우개 가져오기 / 반납 | 수학책 반납 |
-| --- | --- | --- | --- | --- |
-| `vision` | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 후속 개발 |
-| `grasp` | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 후속 개발 |
+| 제어 방식 | 수학책 가져오기 | 펜 가져오기 / 반납 | 필기용 지우개 가져오기 / 반납 | 수학책 반납 | 판서 |
+| --- | --- | --- | --- | --- | --- |
+| `vision` | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 후속 개발 | 연결됨 · 실물 미검증 |
+| `grasp` | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 연결됨 · 실물 미검증 | 후속 개발 | 지원하지 않음 |

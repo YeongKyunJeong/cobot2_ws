@@ -20,7 +20,8 @@ import sys
 import termios
 import threading
 
-STAGES = dict(observing='OBSERVING', grasping='GRASPING', held='MOVING', placing='PLACING', leaving='RETREATING')
+STAGES = dict(observing='OBSERVING', grasping='GRASPING', held='MOVING', placing='PLACING', leaving='RETREATING',
+              writing='WRITING', answering='WRITING_ANSWER')
 
 
 class Bridge:
@@ -174,6 +175,13 @@ def connect_vision(bridge, module):
         on_missing(module, 'decide', missing)
 
 
+def connect_board(bridge, module):
+    """판서 프로그램(board_write)에 다리를 놓는다. 쓰는 중에 취소하면 남은 획을 버리고 마카를 돌려놓게 한다."""
+    common = module.common
+    common.report, common.ask = bridge.report, bridge.asking(common.ask)
+    module.canceled = lambda: bridge.asked
+
+
 def connect_grasp(bridge, _):
     """모드 2 프로그램(mode2)이 쓰는 assistant_grasp의 부품을 진행 상황을 알리는 것으로 바꾼다. 파일은 고치지 않는다."""
     from assistant_grasp import guide, logbook
@@ -277,7 +285,8 @@ def main():
     try:
         sys.argv = [program, *rest]
         module = importlib.import_module(Path(program).stem)
-        (connect_grasp if module.__name__ == 'mode2' else connect_vision)(bridge, module)
+        connect = {'mode2': connect_grasp, 'board_write': connect_board}
+        connect.get(module.__name__, connect_vision)(bridge, module)
         module.main()
         code = 0
     except SystemExit as error:
