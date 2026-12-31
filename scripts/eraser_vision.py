@@ -36,6 +36,9 @@ sys.path.insert(0, str(ROOT/'src/assistant_grasp'))
 REF = CONFIG/'eraser_ref.yaml'
 PHOTOS = ROOT/'datasets/eraser_vision'
 OPEN_MM, CLOSE_MM, FORCE_N = 96., 25., 40.   # 작업자가 정한 폭과 힘
+SIDES = dict(board='화이트보드', mat='매트')     # 집게를 여닫을 때 손가락이 닿으면 안 되는 것. 자리는 팀 scene.yaml
+FINGER_GAP_MM = 8.     # 여닫는 손가락과 옆 물건 사이에 있어야 하는 거리. 저장한 자리에서는 화이트보드와 15 mm다.
+RISE_MM = 12.          # 바닥보다 이만큼 솟은 점은 손가락에 걸리는 물건으로 본다. 화이트보드는 17 mm다. 많이 울어 있는 테이프도 걸릴 수 있다.
 NAMES = ('grasp', 'lift', 'carry', 'place')  # 위치 1, 2, 3, 4
 GRIP = f'{CLOSE_MM:g} mm를 목표로 {FORCE_N:.0f} N으로 닫습니다'
 
@@ -188,7 +191,7 @@ def measure(image, depths, lens, camera, finder, kind=ERASER):
     """사진 한 장과 깊이(mm) 여러 장에서 물건 하나를 잰다. 없거나 둘 이상이면 ValueError."""
     from assistant_grasp.locate import cloud, steady
     found = finder(image)
-    points = cloud(steady(np.asarray(depths)), lens, camera)
+    points = measure.points = cloud(steady(np.asarray(depths)), lens, camera)   # 손가락이 내려올 자리를 볼 때 다시 쓴다.
     every = np.any([one.mask for one in found], axis=0) if found else None
     good, why = [], []
     for one in sorted((one for one in found if one.name == kind['name']), key=lambda one: -one.score):
@@ -211,6 +214,47 @@ def measure(image, depths, lens, camera, finder, kind=ERASER):
           f'바닥 높이 {result["floor"]:.1f} mm, 크기 {np.round(result["size"]).astype(int).tolist()}, '
           f'깊이 {result["share"]:.0%}, 확신도 {result["score"]:.2f}')
     return result
+
+
+def finger_room(pose, points=None, now=None):
+    """pose(TCP)에서 집게를 여닫는 동안 손가락이 둘레와 가장 가까운 거리를 {이름: mm}으로 구한다. 음수면 부딪힌다.
+
+    손가락은 닫히면서 벌렸을 때보다 28 mm쯤 내려온다. 그래서 벌린 폭에서 닫은 폭까지 모두 본다.
+    화이트보드와 매트는 재 둔 자리로 본다. 흰 판은 빛이 반사돼 깊이가 안 잡힐 수 있기 때문이다.
+    points(가까이서 잰 베이스 기준 점)와 now(잰 물건)를 주면, 그 물건을 뺀 나머지 가운데 바닥보다 솟은 것도 본다.
+    """
+    from scipy.spatial import cKDTree
+    from assistant_grasp.choose import load_scene
+    from assistant_grasp.reach import Scene, hand_balls
+    boxes = load_scene()['boxes']
+    known, hand, tree = {v: Scene({v: boxes[v]}) for v in SIDES}, matrix(pose), None
+    hand[:3, 3] += 28*hand[:3, 2]                 # 길 찾기의 손 기준은 닫은 손끝이다.
+    if points is not None:
+        flat = points.reshape(-1, 3)
+        flat = flat[np.isfinite(flat).all(axis=1)]
+        flat = flat[(np.linalg.norm(flat[:, :2]-pose[:2], axis=1) < 120) & (flat[:, 2] > now['floor']+RISE_MM) & (flat[:, 2] < 150)]
+        t = np.radians(now['yaw'])
+        own = abs((flat[:, :2]-now['xy'])@np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])) < np.array(now['size'][:2])/2+8
+        flat = flat[~own.all(axis=1)]
+        tree = cKDTree(flat) if len(flat) > 30 else None
+    near = {}
+    for width in np.linspace(OPEN_MM, 23, 15):
+        balls, size, _ = hand_balls(width)
+        balls = balls@hand[:3, :3].T+hand[:3, 3]
+        found = {SIDES[k]: float(scene.gap(balls, size).min()) for k, scene in known.items()}
+        if tree is not None:                      # 튀는 점 몇 개에 속지 않게 열 번째로 가까운 점을 본다.
+            found['옆에 있는 물건'] = float((tree.query(balls, k=10)[0][:, -1]-size).min())
+        near = {k: min(v, near.get(k, np.inf)) for k, v in found.items()}
+    return near
+
+
+def check_fingers(pose, points=None, now=None):
+    """집게를 여닫을 때 손가락이 화이트보드나 옆 물건에 닿을 것 같으면 ValueError. 2026-12-31 실물에서 화이트보드가 부러져 넣었다."""
+    near = finger_room(np.asarray(pose, float), points, now)
+    name = min(near, key=near.get)
+    if near[name] < FINGER_GAP_MM:
+        raise ValueError(f'손가락이 지나갈 자리에 {name}가 있음(여유 {near[name]:.0f} mm, {FINGER_GAP_MM:.0f} mm 필요). '
+                         '지우개와 4 cm 넘게 떨어뜨려 주세요'.replace('물건가', '물건이'))
 
 
 def follow(taught, ref, now, turn=None):
@@ -689,6 +733,9 @@ def main():
 
             def make(view):
                 at = back_grasp(taught, place, ref, now) if back else new_grasp(taught, ref, now)
+                with log_only():
+                    spot = moved_grasp.moved(poses, 'eraser_'+low, 'eraser_'+high, at)['eraser_'+low]['tcp_base_mm_deg']
+                check_fingers(spot, measure.points, now)
                 return at, *plan_cycle(arm, home, poses, at, steps, (low, high), view)
             at, points, steps = from_here(arm, home, here, make)
             if args.stage in ('cycle', 'return'):

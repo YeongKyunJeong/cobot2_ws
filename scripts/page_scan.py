@@ -426,10 +426,16 @@ def solve(arm, home, pose, near=None):
     """자세의 (TCP, 관절)을 구한다. 손목은 ±180도 안으로 두고, near(관절)를 주면 거기서 덜 도는 쪽으로 둔다.
 
     손목은 360도 차이가 같은 자세다. near가 없으면 훑다가 180도를 넘을 때 반대로 한 바퀴 돈다. WRIST_MAX는 넘지 않는다.
+    로봇은 팔이 닿지 않는 자리를 물어도 못 미친 자리의 관절을 답할 때가 있다. 그대로 가서 20 mm 어긋난 채 멈췄다(2026-12-31).
+    그래서 답한 관절로 정말 그 자리에 가는지 다시 계산해, 다르면 닿지 않는 곳으로 본다.
     """
+    from dsr_msgs2 import srv
+    from assistant_robot.pen_path import require
     from assistant_robot.pen_real import reach
     pose = np.asarray(pose, float)
     q = reach(dv.NearWrist(arm), home, pose)
+    there = np.array(arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in q], ref=0).conv_posx)
+    require(np.linalg.norm(there[:3]-pose[:3]) < 1, f'팔이 닿지 않는 위치 {np.round(pose[:3]).tolist()}')
     if near is not None:
         q[5] = min((w for w in (q[5]-360, q[5], q[5]+360) if abs(w) <= WRIST_MAX), key=lambda w: abs(w-near[5]))
     return pose, q
@@ -453,7 +459,6 @@ def path_between(arm, home, kind, start, end):
             pose = np.r_[start[0][:3]+part*(end[0][:3]-start[0][:3]), start[0][3:]]
             q = solve(arm, home, pose, last)[1]
             require(abs(q-last).max() < 15, '직선 도중 관절이 튐')
-            require(np.linalg.norm(fk(q)[:3]-pose[:3]) < 1, '직선 도중 팔이 닿지 않음')
             path.append(pose)
             last = q
     require(min(np.linalg.norm(p[:2]) for p in path) >= 200, '로봇 몸통과 가까움')

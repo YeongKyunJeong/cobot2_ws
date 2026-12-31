@@ -358,9 +358,24 @@ def test_upright_pages_and_camera_side_follow_the_letters(monkeypatch, wrong):
 def test_wrist_goes_past_half_a_turn_instead_of_around(monkeypatch):
     import assistant_robot.pen_real as real
     monkeypatch.setattr(real, 'reach', lambda arm, home, pose: np.array([0, 0, 90, 0, 90, pose[0]], float))
-    assert ps.solve(None, None, [-170.]+[0]*5)[1][5] == -170
-    assert ps.solve(None, None, [-170.]+[0]*5, np.full(6, 175.))[1][5] == 190
-    assert ps.solve(None, None, [-100.]+[0]*5, np.full(6, 175.))[1][5] == -100      # WRIST_MAX를 넘기지 않는다.
+    arm = SimpleNamespace(call=lambda name, kind, pos, ref: SimpleNamespace(conv_posx=[pos[5]]+[0]*5))
+    assert ps.solve(arm, None, [-170.]+[0]*5)[1][5] == -170
+    assert ps.solve(arm, None, [-170.]+[0]*5, np.full(6, 175.))[1][5] == 190
+    assert ps.solve(arm, None, [-100.]+[0]*5, np.full(6, 175.))[1][5] == -100      # WRIST_MAX를 넘기지 않는다.
+
+
+def test_answer_that_falls_short_is_not_reachable(monkeypatch):
+    """2026-12-31 15:27: 닿지 않는 X 507을 물으니 로봇이 20 mm 못 미친 관절을 답해, 거기까지 가서 멈췄다."""
+    import assistant_robot.pen_real as real
+    monkeypatch.setattr(real, 'reach', lambda arm, home, pose: np.array([min(pose[0], 487.), 0, 90, 0, 90, 0], float))
+    monkeypatch.setattr(ps, 'camera_pose', lambda spot, *_: np.r_[np.asarray(spot, float), 0, 0, 0])
+    monkeypatch.setattr(ps, 'path_between', lambda *_: [[0, 0, 999.]])
+    arm = SimpleNamespace(call=lambda name, kind, pos, ref: SimpleNamespace(conv_posx=[pos[0], -417., ps.LOOK_Z, 0, 0, 0]))
+    with pytest.raises(ValueError, match='닿지 않는'):
+        ps.solve(arm, None, [507., -417., ps.LOOK_Z, 0, 0, 0])
+    home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
+    target = ps.look_target(arm, home, (np.zeros(6), np.zeros(6)), (507., -417.), CAMERA)
+    assert target[0][:2].tolist() == [487., -417.]           # 갈 수 있는 자리까지 당겨서 본다.
 
 
 def test_camera_is_flipped_for_a_column_beside_the_cup(monkeypatch):

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""어느 쪽을 찍으라는 신호를 기다렸다가 page_scan.py로 그쪽만 훑는다. 말을 알아듣는 일은 음성 쪽이 한다.
+"""어느 쪽을 찍으라는 신호를 기다렸다가 그쪽만 훑는다. 음성이나 웹의 "다 풀었어요"가 작업 관리자를 거쳐 이 신호로 온다.
+
+훑는 일은 route_run.py scan이 한다. 책상 전체를 찍어 책을 찾고, 물건을 피해 책 위로 가서 훑은 뒤 HOME으로 온다.
 
 사용법: .venv/bin/python scripts/page_scan_wait.py              신호가 오면 훑으며 찍는다
         .venv/bin/python scripts/page_scan_wait.py --stage hover   신호가 오면 5 cm 더 높은 곳에서 시늉만 한다
+        bash scripts/hmi.bash scan                             같은 것. hmi.bash를 그냥 켜면 이것도 함께 켜진다
 
 ⚠ 켜 두면 신호가 올 때 Enter 없이 바로 로봇이 움직인다. 비상정지를 누를 사람이 곁에 있을 때만 켠다. 끄려면 Ctrl+C.
 
@@ -20,18 +23,22 @@ import threading
 
 REQUEST = '/assistant/robot/page_scan_request'
 RESULT = '/assistant/robot/page_scan_result'
-SCAN = Path(__file__).resolve().with_name('page_scan.py')
+SCAN = Path(__file__).resolve().with_name('route_run.py')
+STAGES = dict(scan=[], hover=['--hover'])
 NAMES = dict(left='왼쪽', right='오른쪽', both='양쪽')
 
 
 def scan(page, stage):
-    """page_scan.py를 한 번 돌리고 끝날 때까지 기다린다. (성공 여부, 이유)를 반환한다."""
-    reason = ''
-    with subprocess.Popen([sys.executable, '-u', str(SCAN), stage, '--page', page, '--auto'], text=True,
+    """route_run.py scan을 한 번 돌리고 끝날 때까지 기다린다. (성공 여부, 이유)를 반환한다."""
+    reason, stopped = '', ''
+    with subprocess.Popen([sys.executable, '-u', str(SCAN), 'scan', *STAGES[stage], '--page', page, '--auto', '--go-home'], text=True,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
         for line in run.stdout:
             print(line, end='', flush=True)
             reason = line.strip() or reason
+            if '중단: ' in line and not stopped:      # 멈춘 뒤에도 HOME으로 오며 글이 더 나온다. 처음 멈춘 이유를 알린다.
+                stopped = '중단: '+line.strip().split('중단: ', 1)[1]
+    reason = stopped or reason
     return (True, '다 훑음') if run.returncode == 0 else (False, reason or f'종료 코드 {run.returncode}')
 
 
@@ -74,7 +81,7 @@ class Waiter:
 
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
-    parser.add_argument('--stage', choices=('scan', 'hover', 'find'), default='scan')
+    parser.add_argument('--stage', choices=tuple(STAGES), default='scan')
     args = parser.parse_args()
     import eraser_vision as ev
     if not ev.env_ready():
@@ -89,7 +96,7 @@ def main():
         while True:
             rclpy.spin_once(node, timeout_sec=.2)
     except KeyboardInterrupt:
-        # Ctrl+C는 같은 터미널의 page_scan.py에도 가서 로봇을 멈춘다. 그것이 끝난 뒤에 닫는다.
+        # Ctrl+C는 같은 터미널의 route_run.py에도 가서 로봇을 멈춘다. 그것이 끝난 뒤에 닫는다.
         while waiter.busy():
             try:
                 waiter.work.join()

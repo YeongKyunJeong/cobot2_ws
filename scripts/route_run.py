@@ -8,7 +8,7 @@
         .venv/bin/python scripts/route_run.py pen_return      펜 연필꽂이에 돌려놓기
         .venv/bin/python scripts/route_run.py book            책 꺼내 갖다주기
         .venv/bin/python scripts/route_run.py board           보드 지우개로 판 지우기
-        .venv/bin/python scripts/route_run.py scan            책 훑으며 찍기 (--page left, right, both)
+        .venv/bin/python scripts/route_run.py scan            책 훑으며 찍기 (--page left, right, both). 책은 전체 사진에서 찾는다
         .venv/bin/python scripts/route_run.py write '2x=10'   판서
         .venv/bin/python scripts/route_run.py resume          지우개를 쥔 채 멈췄을 때 바로 아래에 내려놓고 책상 전체 자세로
         .venv/bin/python scripts/route_run.py home          책상 전체 자세에서 HOME으로
@@ -286,6 +286,8 @@ def rehearse(around, points, steps):
         for action, a, b, _, _ in steps:
             if action in ('open', 'close'):
                 around.grip(action == 'close', 25. if action == 'close' else ev.OPEN_MM)
+                if around.task in ('eraser', 'eraser_return') and a not in ('home', 'view'):
+                    ev.check_fingers(points[a][0])         # 집는 곳과 놓는 곳에서 손가락이 화이트보드에 닿지 않는지
                 near = {**around.new, **({k: v for k, v in around.fixed.items() if k not in FLAT} if around.shifts else {})}
                 if action == 'open' and near and a not in ('home', 'view') and (gaps(near, np.radians(at(a)), ev.OPEN_MM) < LINE_AWAY_MM).any():
                     raise ValueError('놓을 곳에서 집게를 벌리면 다른 물건에 닿음')
@@ -453,6 +455,58 @@ def rough(found, name, lens, camera, near):
     return min(spots, key=lambda xy: np.linalg.norm(xy-np.asarray(near)[:2])) if spots else None
 
 
+def open_book(found, points):
+    """책상 전체 사진에서 펼친 책의 (가운데 (X, Y), 긴 변의 방향(도), (긴 변, 짧은 변) mm)를 어림한다. 없으면 None.
+
+    책꽂이에 서 있는 책은 높아서 빠진다. 멀리서 비스듬히 본 값이라 대략이고, 정확한 값은 page_scan이 가까이서 다시 잰다.
+    """
+    from assistant_grasp.locate import smallest_box
+    best = None
+    for one in found:
+        flat = points[np.asarray(one.mask, bool)] if one.name == 'math_book' else np.empty((0, 3))
+        flat = flat[np.isfinite(flat).all(axis=1)]
+        low = flat[abs(flat[:, 2]-20) < 45]
+        if len(low) < 2000 or len(low) < .7*len(flat) or best is not None and len(low) < len(best):
+            continue
+        best = low
+    if best is None:
+        return None
+    edge = np.quantile(best[:, :2], (.002, .998), axis=0)       # 책 끝에서 튀는 점을 뺀다.
+    best = best[((best[:, :2] >= edge[0]) & (best[:, :2] <= edge[1])).all(axis=1)]
+    middle, turn, long, short = smallest_box(best[::max(1, len(best)//20000), :2])
+    return np.array(middle, float), float((np.degrees(turn)+90) % 180-90), (float(long), float(short))
+
+
+def on_book(box, book):
+    """새 물건으로 센 것이 책의 볼록한 종이인지 본다. 가운데가 책 안에 있고 책 높이만큼 낮은 것이다."""
+    c, s = np.cos(np.radians(book[1])), np.sin(np.radians(book[1]))
+    away = abs(np.array([[c, s], [-s, c]])@(np.array(box['center'][:2], float)-book[0]))
+    return bool((away < np.array(book[2])/2+15).all() and box['center'][2]+box['size'][2]/2 < 75)
+
+
+def book_ways(around, spot):
+    """page_scan에서 바꿔 끼울 것들. 지난번 책 자리 대신 전체 사진에서 본 자리로 가고, 갈 길을 고를 때 새 물건도 보게 한다."""
+    import page_scan
+    path_between, last_place = page_scan.path_between, page_scan.last_place
+
+    def between(arm, home, kind, start, end):
+        """원래 검사에 더해 새 물건에 닿는지 본다. page_scan은 막힌 단이면 카메라를 돌리거나 더 띄운 길을 찾는다."""
+        a, b = (around.base[1] if abs(q-around.home[1]).max() < NEAR_BASE_DEG else q for q in (start[1], end[1]))   # HOME 대신 책상 전체 자세다.
+        if kind != 'J':
+            path = path_between(arm, home, kind, start, end)
+            check_line(around, a, [end[0]])
+            return path
+        based = a is around.base[1] or b is around.base[1]
+        way = find_way(around, a, b, around.every or based)
+        if len(way) == 2 and not based:
+            return path_between(arm, home, kind, start, end)
+        # 책상 전체 자세는 손이 로봇 몸통 위에 있어 page_scan의 거리 규칙에 걸린다. 몸통과의 거리는 find_way가 팔 모양으로 이미 봤다.
+        from dsr_msgs2 import srv
+        return [np.array(arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in q], ref=0).conv_posx, float)
+                for one, two in zip(way, way[1:]) for q in np.linspace(one, two, 21)]
+    return [(page_scan, 'path_between', between), (page_scan, 'last_place', lambda: last_place() if spot is None else spot[:2])]
+
+
 def joints_near(tcp, start):
     """TCP 자세에 닿는 관절(도) 가운데 start(도)에서 덜 도는 것. 닿지 않으면 ValueError."""
     from assistant_grasp.reach import near_turns, solve_all
@@ -604,6 +658,8 @@ def changes(task, spot, around):
     전체 사진에서 본 자리 위로 바로 가게 하고, 집기 전에 모든 이동을 미리 계산해 보게 한다. 지우개가 먼 곳에 있으면
     저장한 자리에서 15 cm 안이라는 제한을 풀고, 대신 원래 있는 물건까지 모두 피한다.
     """
+    if task == 'scan':
+        return book_ways(around, spot)
     find_eraser, plan_from, new_grasp, view_pose = ev.find_eraser, ev.plan_from, ev.new_grasp, ev.view_pose
     side = [0.]                                  # 보는 자세를 물건 둘레로 돌린 각도(도)
 
@@ -740,15 +796,23 @@ def prepare(args, finder):
                 near = np.array(poses[own]['tcp_base_mm_deg'], float)
                 spot = rough(found, thing, lens, view, near)
                 print('대략 위치: '+('전체 사진에서 안 보임. 저장한 자리를 가까이서 봅니다' if spot is None else f'X {spot[0]:.0f}, Y {spot[1]:.0f} mm. 그 위로 바로 갑니다'))
+            if args.task == 'scan':
+                book = spot = open_book(found, seen['points'])
+                print('펼친 책: '+('전체 사진에서 안 보임. 지난번 자리부터 가까이서 봅니다' if book is None else
+                                 f'X {book[0][0]:.0f}, Y {book[0][1]:.0f} mm, {book[1]:+.0f}도, {book[2][0]:.0f} x {book[2][1]:.0f} mm쯤. 그 위로 바로 갑니다'))
+                if book is not None:             # 돌아서 갈 때 책도 피한다. 책과의 자세한 거리는 page_scan이 가까이서 다시 본다.
+                    around.fixed.pop('desk_book', None)
+                    around.fixed['펼친 책'] = dict(center=[*book[0], 25], size=[*book[2], 50], yaw=book[1])
+                    around.new = {k: v for k, v in around.new.items() if not on_book(v, book)}
             target = None if not place else poses[place]['tcp_base_mm_deg']
-            er.draw(color, lens, view, found, seen, spot, [0, 0] if target is None else target)
+            er.draw(color, lens, view, found, seen, spot[0] if spot is not None and args.task == 'scan' else spot, [0, 0] if target is None else target)
             print('그림: datasets/eraser_route/last_look.png', flush=True)
             if args.task == 'home':
                 er.move(arm, base, er.travel(arm, {**fixed, **seen['new'], **seen['hidden']}, base, start, ev.OPEN_MM), 'HOME으로 돌아갑니다')
                 print('HOME 도착')
                 return None
             full = False
-            if spot is not None:
+            if spot is not None and thing:
                 around.far = check_spot(args.task, spot, poses)
             half, middle = PLACES.get(args.task, PLACES['eraser'])
             thin = np.any([np.asarray(one.mask, bool) for one in found], axis=0) if found else np.zeros(color.shape[:2], bool)

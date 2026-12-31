@@ -204,6 +204,7 @@ def play(monkeypatch, tmp_path, world, *words):
     put(bv, 'decide', lambda taught, *a: taught)
     put(ps, 'flatten', lambda *a: None)
     put(ps, 'find_columns', lambda *a: ps.COLUMNS)
+    put(ps, 'upside_down', lambda *a: (False, 1.))          # 가짜 사진에는 글씨가 없다.
     put(ps, 'Signal', lambda *a: N(base=dict(scan_id='t'), send=lambda *a, **k: world.log.append(a[0]), abort=lambda: None))
     put(ps, 'Shooter', lambda *a: N(count=lambda key: 3, shoot=lambda key, i: str(i), finish=lambda: None, folder='t'))
     put(sys, 'argv', ['route_run.py', *(words if 'resume' in words else (world.task, *words))])
@@ -233,6 +234,71 @@ def test_every_task_runs_from_the_desk_view(monkeypatch, tmp_path, capfd, task):
     assert not any(abs(q-HOME).max() < .5 for q in world.way)
     assert '피해 갑니다\n' not in capfd.readouterr().out.replace('이것을 피해 갑니다', '')
     check(world)
+
+
+def test_eraser_beside_the_whiteboard_is_not_picked(monkeypatch, tmp_path, capfd):
+    """2026-12-31 실물에서 지우개를 집다가 화이트보드를 부러뜨렸다. 손가락이 닫히며 내려오는 자리에 판이 있으면 내려가기 전에 멈춘다."""
+    world = World('eraser', at=(500, -80), yaw=179.)
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world)
+    assert at_base(world) and 'close' not in world.log and 'L' not in world.log      # 곧게 내려가지 않았다.
+    assert '손가락이 지나갈 자리에 화이트보드' in capfd.readouterr().out
+
+
+def test_finger_room_sees_the_board_and_things_that_moved():
+    pose, now = np.array(fake.POSES['eraser_grasp']['tcp_base_mm_deg'], float), dict(xy=fake.REF['xy'], yaw=fake.REF['yaw'], size=[76, 28, 20], floor=1.)
+    ev.check_fingers(pose)                                    # 저장한 자리는 된다.
+    assert 10 < ev.finger_room(pose)['화이트보드'] < 20
+    for up in (25, 40):
+        with pytest.raises(ValueError, match='화이트보드'):
+            ev.check_fingers(pose+[0, up, 0, 0, 0, 0])
+    # 판을 지우개 쪽으로 옮겨 놓으면 재 둔 자리로는 모른다. 사진의 점으로 안다.
+    x, y = np.meshgrid(np.arange(380, 520, 3.), np.arange(-220, 20, 3.))
+    for edge, blocked in ((-50., False), (-75., True)):
+        points = np.stack([x, y, np.where(y > edge, 21., 1.)], -1)
+        if blocked:
+            with pytest.raises(ValueError, match='옆에 있는 물건이'):
+                ev.check_fingers(pose, points, now)
+        else:
+            ev.check_fingers(pose, points, now)
+
+
+@pytest.mark.parametrize('page', ['left', 'right'])
+@pytest.mark.parametrize('at, yaw', [((395, -385), 40.), ((380, -385), 90.), ((395, -385), -45.), ((330, -400), 0.)])
+def test_book_is_scanned_where_the_desk_photo_shows_it(monkeypatch, tmp_path, capfd, at, yaw, page):
+    """지난번 자리가 아니라 전체 사진에서 본 자리로 바로 가고, 돌아간 책도 한 번 가까이서 보고 훑는다."""
+    (tmp_path/'last.json').write_text('[507.0, -417.0]')     # 옮기기 전의 자리
+    world = World('scan', at=at, yaw=yaw)
+    looks, find = [], ps.look_target
+    monkeypatch.setattr(ps, 'look_target', lambda *a: looks.append(a[3]) or find(*a))
+    play(monkeypatch, tmp_path, world, '--page', page)
+    assert np.linalg.norm(looks[0]-np.array(at)) < 35 and len(looks) == 1
+    assert at_base(world) and world.log.count('start') == world.log.count('end') > 1
+    check(world)
+
+
+def test_far_book_is_viewed_from_as_near_as_the_arm_gets(monkeypatch, tmp_path, capfd):
+    """2026-12-31 15:27 실물에서 멈춘 자리. 오른쪽 쪽은 팔이 안 닿으므로 내려가지 않고 돌아와 어디로 옮길지 알린다."""
+    world = World('scan', at=(507, -417))
+    play(monkeypatch, tmp_path, world, '--page', 'left')
+    assert at_base(world) and 'end' in world.log
+    world = World('scan', at=(507, -417))
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world, '--page', 'right')
+    assert at_base(world) and 'start' not in world.log and '왼쪽으로 11 cm' in capfd.readouterr().out
+    check(world)
+
+
+def test_book_on_the_shelf_or_a_low_bump_is_not_an_open_book():
+    points = np.stack([*np.meshgrid(np.linspace(300, 700, 400), np.linspace(-500, -200, 300)), np.full((300, 400), 15.)], -1)
+    book = N(name='math_book', mask=np.ones((300, 400), bool))
+    middle, turn, size = rr.open_book([book], points)
+    assert np.allclose(middle, [500, -350], atol=3) and abs(turn) < 1 and np.allclose(size, [400, 300], atol=6)
+    assert rr.open_book([book], points+[0, 0, 200]) is None and rr.open_book([N(name='pen', mask=book.mask)], points) is None
+    found = middle, turn, size
+    assert rr.on_book(dict(center=[520, -300, 25], size=[40, 40, 50]), found)
+    assert not rr.on_book(dict(center=[520, -300, 100], size=[40, 40, 200]), found)      # 책 위에 선 물건은 피한다.
+    assert not rr.on_book(dict(center=[750, -300, 25], size=[40, 40, 50]), found)
 
 
 # 여러 자리에 놓은 높은 물건 (X, Y, 폭, 높이)

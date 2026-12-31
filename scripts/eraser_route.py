@@ -556,6 +556,7 @@ def session(stage, arm, hand, cfg, home, poses, saved, ref, eye, finder, camera,
         points, steps = plan_all(arm, home, poses, grasp, now, ('view', here), base, fixed, seen)
         from desk_vision import check_fingers
         check_fingers(points3d, points['grasp'][0], now['floor']+FINGER_LOW_MM)
+        ev.check_fingers(points['grasp'][0], points3d, now)      # 닫히면서 내려오는 손가락이 화이트보드에 닿지 않는지
         tell(points, steps)
     except ValueError:
         retreat(arm, boxes, here, base)
