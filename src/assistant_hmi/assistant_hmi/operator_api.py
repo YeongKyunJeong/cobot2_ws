@@ -196,6 +196,12 @@ def add_operator_routes(app, store, operator_key, forget_student):
         await service().manual.unlock()
         return {'ok': True}
 
+    @app.post('/api/operator/robot/clear', **operator_only)
+    async def robot_clear():
+        """현장을 확인한 뒤 제어기의 안전모드를 푼다. 이동 명령은 보내지 않는다."""
+        await service().manual.clear_safety()
+        return {'ok': True}
+
     @app.post('/api/operator/robot/gripper', **operator_only)
     async def robot_gripper(body: Switch):
         """그리퍼를 열거나(on) 닫는다."""

@@ -157,6 +157,16 @@ class ManualControl:
                 self.robot.lock()
             self.notify()
 
+    async def clear_safety(self):
+        """보호 정지를 푼다. 이 화면의 잠금은 그대로 두며 로봇은 움직이지 않는다."""
+        if self.robot.safety_state == 'EMERGENCY_STOP':
+            raise ManualError('비상정지 버튼이 눌려 있습니다. 현장의 버튼을 직접 푼 뒤 다시 누르세요.')
+        if self.robot.safety_state != 'PROTECTIVE_STOP':
+            raise ManualError('로봇이 이미 정상 상태라 풀 것이 없습니다.')
+        self.robot.safety_state = 'NORMAL'
+        logging.warning('관리자가 안전모드를 해제함')
+        self.notify()
+
     async def unlock(self):
         """현장을 확인한 관리자의 요청으로 정지를 해제한다. 로봇은 움직이지 않는다."""
         if not self.on and not self.manager.active:    # 보류 중에는 수동 모드를 켤 수 없어 바로 해제한다.
@@ -213,7 +223,7 @@ class NoManualControl:
         """조작을 거절하고 이유를 알린다."""
         raise ManualError(NO_ROBOT)
 
-    switch = choose = unlock = grip = _refuse
+    switch = choose = unlock = clear_safety = grip = _refuse
 
     def hold(self, *_):
         """이동을 거절하고 이유를 알린다."""

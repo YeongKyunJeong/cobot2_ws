@@ -35,6 +35,7 @@ class FakeDriver:
         self.state, self.mode, self.tcp, self.tool = 1, 1, 'GripperDA_v1', 'rg2'
         self.goal, self.speed, self.seen, self.stops, self.deaf = None, 0, [], 0, False
         self.brake, self.until = 0.3, None      # 부드러운 정지가 끝날 시각
+        self.trapped = False    # 안전모드가 풀리지 않는지
         self.stuck, self.line = False, None     # line은 (시작 자세, 끝 자세, 걸리는 초, 시작 시각)이다.
         self.node, group = open_node('fake_doosan', read_config([])), ReentrantCallbackGroup()
         for name, (folder, kind) in SERVICES.items():
@@ -93,6 +94,8 @@ class FakeDriver:
             reply.info = self.tcp
         elif name == 'get_current_tool':
             reply.info = self.tool
+        elif name == 'set_robot_control' and not self.trapped:     # 정해진 상태에서 맞는 명령만 통한다.
+            self.state = {(5, 2): 1, (3, 3): 1, (9, 4): 8, (10, 5): 8, (8, 7): 1}.get((self.state, ask.robot_control), self.state)
         elif name == 'set_robot_mode':
             self.mode = ask.robot_mode
         elif name == 'get_current_posx':
@@ -364,6 +367,37 @@ def test_emergency_stop_and_unlock(driver, desk):
     send(client, 'manual', on=False)
     count = driver.stops
     assert '비상정지' in send(client, 'stop').json()['detail'] and driver.stops == count
+
+
+def test_clear_safety(driver, desk, monkeypatch):
+    """수동 모드가 꺼져 있어도 안전모드를 풀고, 풀 수 없으면 까닭을 알린다. 이동 명령은 보내지 않는다."""
+    monkeypatch.setattr('assistant_hmi.real_robot.CLEAR_SECONDS', 1.5)
+    client, folder = desk
+    until(lambda: view(client)['available'])
+
+    def clear():
+        """해제를 누르고 거절된 까닭을 반환한다. 풀렸으면 빈 문자열이다."""
+        return send(client, 'clear').json().get('detail', '')
+    assert '이미 정상' in clear()
+    for state in (3, 5, 8, 9, 10):
+        driver.state = state
+        assert '안전모드 해제' in send(client, 'manual', on=True).json()['detail'] and not view(client)['on']
+        assert clear() == '' and driver.state == 1
+    driver.state = 6
+    assert '비상정지' in clear() and driver.state == 6
+    driver.state, driver.trapped = 8, True
+    before = len(driver.seen)
+    assert '풀리지 않았습니다' in clear() and '복구 모드' in clear()
+    assert [name for name, *_ in driver.seen[before:]].count('set_robot_control') == 2     # 누를 때마다 한 번만 보낸다.
+    driver.trapped = False
+    with (folder / 'robot.lock').open('a') as other:        # 다른 로봇 프로그램이 쓰는 중이다.
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert '다른 로봇 프로그램' in clear() and driver.state == 8
+    assert clear() == ''
+    turn_on(client)                                          # 잠금을 놓았으므로 켤 수 있다.
+    driver.state = 5
+    assert clear() == '' and view(client)['on'] and driver.mode == 1
+    assert not {'move_line', 'move_joint'} & {name for name, *_ in driver.seen}
 
 
 def test_teaching(driver, desk):

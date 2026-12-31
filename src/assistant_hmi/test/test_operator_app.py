@@ -256,7 +256,7 @@ def test_reset_student_password(desk, monkeypatch):
 
 def test_manual_control(desk, monkeypatch):
     """누르는 동안만 움직이고, 긴급 정지 뒤에는 확인하고 해제해야 다시 움직인다."""
-    app, window, client, _, _ = desk
+    app, window, client, _, (server, _) = desk
     page = window.manual
     monkeypatch.setattr(page, 'confirm', lambda *_: True)
     monkeypatch.setattr(QMessageBox, 'question', lambda *_: QMessageBox.Yes)
@@ -287,6 +287,17 @@ def test_manual_control(desk, monkeypatch):
     QTest.mouseRelease(button, Qt.LeftButton)
     page.unlock.click()
     until(app, lambda: button.isEnabled() and not page.unlock.isVisible())
+
+    page.clear.click()
+    until(app, lambda: '이미 정상' in page.reason.text() and page.clear.isEnabled())
+    robot = server.config.app.state.service.manual.robot
+    robot.safety_state = 'PROTECTIVE_STOP'
+    page.clear.click()
+    until(app, lambda: '해제했습니다' in page.reason.text())
+    assert robot.safety_state == 'NORMAL'
+    shoot(window, 'manual_cleared')
+    page.tell('')
+    assert '해제했습니다' not in page.reason.text()
 
     page.method_buttons['TEACH'].click()
     until(app, lambda: window.view['manual']['method'] == 'TEACH' and page.guide.isEnabled())

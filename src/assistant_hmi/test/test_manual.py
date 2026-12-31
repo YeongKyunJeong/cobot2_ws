@@ -42,7 +42,7 @@ def test_only_operator_and_allowed_values(env):
     """학생은 로봇을 조작할 수 없고, 정해진 축과 속도만 받는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
-    for path in ('stop', 'manual', 'hold', 'release', 'unlock', 'gripper', 'method'):
+    for path in ('stop', 'manual', 'hold', 'release', 'unlock', 'clear', 'gripper', 'method'):
         assert client.post(URL + path, json={}).status_code == 401
     assert hold(client, 'm1').status_code == 409
     send(client, 'manual', on=True)
@@ -160,6 +160,7 @@ def test_stop_while_jogging_and_physical_button(env):
     client.app.state.service.manual.robot.safety_state = 'EMERGENCY_STOP'
     reply = send(client, 'unlock')
     assert reply.status_code == 409 and '현장' in reply.json()['detail']
+    assert '현장' in send(client, 'clear').json()['detail']
     send(client, 'stop')
     assert manual(client)[1]['safety_state'] == 'EMERGENCY_STOP'
 

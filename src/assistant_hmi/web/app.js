@@ -19,6 +19,7 @@ let unsent = null;     // 응답을 받지 못한 요청. 다시 보낼 때 같�
 let sending = false;
 let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
 let chosenPage = { session: null, name: '' };  // 공부를 마친 뒤 고른 쪽
+let sheetTask = '';    // 풀이 대신 채점 결과를 펴 둔 풀이 작업. 새 풀이를 부탁하면 다시 풀이가 보인다.
 let blockedTask = '';  // 물건을 치워 달라는 창을 이미 띄운 작업
 let drawnChat = '';    // 마지막으로 그린 대화. 새 줄이 있을 때만 다시 그린다.
 let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
@@ -137,10 +138,21 @@ function pagesOf(rows, other) {
   return pages.length ? `${pages.join(', ')}쪽` : other;
 }
 
+/** 풀이를 보다가 돌아갈 채점 결과를 고른다. 풀이한 문제의 쪽을 마지막으로 채점한 것이며, 없으면 가장 최근에 채점한 쪽이다. */
+function gradedBefore(view) {
+  const graded = state.attempts.filter(item => !item.question);
+  const last = graded.find(item => view.page && item.page === view.page) ?? graded[0];
+  return last ? graded.filter(item => item.submitted_at === last.submitted_at) : [];
+}
+
 /** 답안지에 보여 줄 제목과 문항을 고른다. 채점한 결과가 없으면 지난번에 푼 페이지를 쓴다. */
 function sheetContent(view) {
   if (['GRADE', 'HINT'].includes(view.intent) && view.finished && view.grades.length) {
     return [pagesOf(view.grades, '채점 결과'), view.grades.map(grade => ({ ...grade, number: grade.problem_number, text: grade.problem_text }))];
+  }
+  if (view.intent === 'SOLVE' && sheetTask === view.task_id && !view.prompt) {
+    const rows = gradedBefore(view);
+    return [`${pagesOf(rows, '')} 채점 결과`.trim(), rows];
   }
   const last = state.attempts.find(item => !item.question);
   if (view.intent === 'CLEANUP' && view.finished) {
@@ -251,7 +263,12 @@ function renderStage(view) {
     drawnSheet = content;
   }
 
-  $('solution').hidden = !solving || !view.problem_text || !!view.prompt || view.phase === 'CANCELED';
+  // 풀이와 채점 결과를 오간다. 화면만 바꾸며 로봇이 하던 일은 그대로 이어진다.
+  const showing = solving && rows.length > 0;
+  $('swap').hidden = !solving || !!view.prompt || !gradedBefore(view).length;
+  $('swap').textContent = !showing ? '← 채점 결과로 돌아가기' : view.problem_number ? `${view.problem_number}번 풀이 보기 →` : '풀이로 돌아가기 →';
+  $('swap').onclick = () => { sheetTask = showing ? '' : view.task_id; render(); };
+  $('solution').hidden = !solving || showing || !view.problem_text || !!view.prompt || view.phase === 'CANCELED';
   if (!$('solution').hidden) renderSolution(view);
 
   $('stop').hidden = !view.can_cancel;

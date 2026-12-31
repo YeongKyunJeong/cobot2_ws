@@ -31,11 +31,14 @@ STATES = {0: '초기화 중', STANDBY: '대기', MOVING: '움직이는 중', 3: 
           6: '비상정지', 7: '원점 맞추는 중', 8: '복구 모드', 9: '안전 정지 2', 10: '서보 꺼짐 2', 15: '준비 안 됨'}
 SAFETY = {STANDBY: 'NORMAL', MOVING: 'NORMAL', TEACHING: 'NORMAL', 5: 'PROTECTIVE_STOP', 9: 'PROTECTIVE_STOP',
           6: 'EMERGENCY_STOP'}
+# 두산이 멈춘 상태마다 푸는 명령(set_robot_control). 9와 10은 복구 모드를 거친다. 비상정지(6)는 현장의 버튼으로만 푼다.
+CLEAR = {3: 3, 5: 2, 8: 7, 9: 4, 10: 5}
+CLEAR_SECONDS = 8     # 풀리기를 기다리는 시간. 서보를 켜는 데 몇 초 걸린다.
 SERVICES = {'move_line': ('motion', 'MoveLine'), 'move_joint': ('motion', 'MoveJoint'),
             'move_stop': ('motion', 'MoveStop'), 'check_motion': ('motion', 'CheckMotion'),
             'get_current_posx': ('aux_control', 'GetCurrentPosx'), 'get_current_tcp': ('tcp', 'GetCurrentTcp'),
             'get_current_tool': ('tool', 'GetCurrentTool'), 'get_robot_state': ('system', 'GetRobotState'),
-            'set_robot_mode': ('system', 'SetRobotMode')}
+            'set_robot_mode': ('system', 'SetRobotMode'), 'set_robot_control': ('system', 'SetRobotControl')}
 
 
 def tip_pose(values):
@@ -64,7 +67,7 @@ def lowest(joints):
 def describe(state):
     """대기 상태가 아닌 로봇의 상태를 관리자에게 보일 문장으로 반환한다."""
     return (f"로봇이 대기 상태가 아닙니다(지금: {STATES.get(state, state)}). "
-            '펜던트에서 알람과 서보를 확인하세요.')
+            + ('주변을 확인하고 안전모드 해제를 누르세요.' if state in CLEAR else '펜던트에서 알람과 서보를 확인하세요.'))
 
 
 class RealRobot:
@@ -220,6 +223,30 @@ class RealRobot:
             self.drop_lock()
             raise
         self.problem, self.failed = '', False
+
+    async def clear_safety(self, teaching):
+        """제어기의 안전 정지, 서보 꺼짐, 복구 모드를 풀고 대기 상태가 됐는지 확인한다. 이동 명령은 보내지 않는다."""
+        state, tried, calm = await self.refresh(), set(), 0
+        if state in (STANDBY, MOVING, TEACHING):
+            raise ManualError('로봇이 이미 정상 상태라 풀 것이 없습니다.')
+        if state == 6:
+            raise ManualError('비상정지 버튼이 눌려 있습니다. 현장의 버튼을 직접 푼 뒤 다시 누르세요.')
+        if state not in CLEAR:
+            raise ManualError(describe(state))
+        end = time.monotonic() + CLEAR_SECONDS
+        while time.monotonic() < end:
+            # 드라이버는 요청이 통하지 않아도 성공이라고 답하므로 상태로 확인한다. 풀자마자 다시 멈추면 되풀이하지 않는다.
+            if state in CLEAR and state not in tried:
+                tried.add(state)
+                await self.call('set_robot_control', robot_control=CLEAR[state])
+            await asyncio.sleep(0.2)
+            state = await self.refresh()
+            calm = calm + 1 if state == STANDBY else 0
+            if calm >= 3:
+                await self.call('set_robot_mode', robot_mode=MANUAL if teaching else AUTONOMOUS)
+                return
+        raise ManualError(f'안전모드가 풀리지 않았습니다(지금: {STATES.get(state, state)}). 팔이 부딪힌 채이거나 움직일 수 있는 '
+                          '범위를 벗어났을 수 있습니다. 펜던트에서 알람을 확인하세요.')
 
     async def teach(self, on):
         """직접교시를 할 수 있는 두산의 수동 모드로 바꾸거나 되돌린다. 로봇은 움직이지 않는다."""
@@ -599,8 +626,33 @@ class RealControl(ManualControl):
         if not stopped:
             raise ManualError(self.robot.problem)
 
+    async def clear_safety(self):
+        """제어기의 안전모드를 푼다. 수동 모드는 대기 상태에서만 켜지므로 꺼져 있어도 할 수 있다.
+
+        풀리자마자 다른 프로그램이 이어서 움직이지 않도록, 작업이나 로봇 프로그램이 돌고 있으면 거절한다.
+        """
+        self._require_idle()
+        if self.robot.offline:
+            raise ManualError(self.robot.offline)
+        if self.current:
+            raise ManualError('로봇이 멈춘 뒤 누르세요.')
+        if not self.on and self.manager.active and self.manager.state['phase'] != 'BLOCKED':
+            raise ManualError('자동 작업이 진행 중입니다. 작업을 취소하거나 끝난 뒤 누르세요.')
+        self.changing = True
+        try:
+            if not self.on:
+                self.robot.hold_lock()
+            await self.robot.clear_safety(self.method == 'TEACH')
+            self.robot.problem = ''
+            logging.warning('관리자가 실제 로봇의 안전모드를 해제함')
+        finally:
+            if not self.on:
+                self.robot.drop_lock()
+            self.changing = False
+            self.notify()
+
     async def unlock(self):
-        """로봇이 대기 상태일 때만 이 화면의 잠금을 푼다. 제어기의 안전 정지는 펜던트에서 푼다."""
+        """로봇이 대기 상태일 때만 이 화면의 잠금을 푼다. 제어기의 안전 정지는 clear_safety로 푼다."""
         if not self.on:
             raise ManualError('수동 모드를 먼저 켜세요.')
         self._require_idle()
