@@ -122,7 +122,7 @@ def test_cancel_reaches_program(line):
     assert state.phase == 'CANCELED' and test.ran() == ['route_run.py pen --go-home --auto']
     assert test.bench.calls.count('open') == 2 and not state.completed_ids
     assert test.ask('정리해 주세요').phase == 'SUCCEEDED'  # 놓은 물건은 찾아서 반납한다
-    assert test.ran()[1:] == ['route_run.py pen_return --go-home --auto']
+    assert test.ran()[1:] == [f'route_run.py {name}_return --go-home --auto' for name in ('pen', 'eraser')]
 
 
 def test_recover_after_crash(line, monkeypatch):

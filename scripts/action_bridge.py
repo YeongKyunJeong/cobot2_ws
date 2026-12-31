@@ -5,7 +5,7 @@
     python scripts/action_bridge.py 보낼fd 받을fd 작업ID 단계ID 프로그램.py 인자...
 보내는 것: 한 줄에 JSON 하나. {task_id, step_id, kind, ...}. kind는 아래와 같다.
     stage(name)  waiting(text, Enter를 기다리는 중. 빈 글이면 끝남)  closing  held(checked)
-    released(placed, width)  missing  end(code, why, stop, locked)
+    released(placed, width)  missing  in_place(이미 목적지에 있음)  end(code, why, stop, locked)
 받는 것: cancel 한 줄. 받는 통로가 닫히면 서버가 끝난 것이므로 바로 멈춘다.
 화면의 글을 읽어 단계를 추측하지 않는다. 로봇 프로그램의 함수가 실제로 그 일을 할 때만 보낸다.
 로봇 서버가 --auto를 붙이면 Enter를 기다리지 않는다(robot_server.yaml의 real.ask). 안 붙이면 원래 프로그램 그대로 이 터미널에서 받는다.
@@ -59,7 +59,7 @@ class Bridge:
                 placed = not values.pop('origin', False) and self.held
                 self.hand = 'placed' if placed else 'empty'
                 self.held, values = False, dict(values, placed=placed)
-        if kind in ('closing', 'held', 'released', 'missing'):
+        if kind in ('closing', 'held', 'released', 'missing', 'in_place'):
             self.send(kind, **values)
         stage = STAGES.get(kind) or ('VERIFYING' if kind == 'released' and values['placed'] else self.stage)
         if stage != self.stage:

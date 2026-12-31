@@ -62,7 +62,8 @@ web="${2:-}"
 pulse="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native"
 [[ -z "$web" ]] || share_audio "$web"
 [[ -S "$pulse" ]] || { echo "오디오 소켓을 찾지 못했습니다. $pulse" >&2; exit 1; }
-args+=(-it --gpus all -e PULSE_SERVER=unix:/tmp/pulse -v "$pulse:/tmp/pulse" -e HF_HUB_OFFLINE=1)
+[[ ! -t 0 ]] || args+=(-it)   # launch로 켜면 터미널이 없다
+args+=(--gpus all -e PULSE_SERVER=unix:/tmp/pulse -v "$pulse:/tmp/pulse" -e HF_HUB_OFFLINE=1)
 if [[ "$1" == test ]]; then
   start "${args[@]}" ${web:+--name cobot2-voice} --network none "$image" test
 fi

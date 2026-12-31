@@ -163,12 +163,13 @@ class TaskLogic:
             return self.after_recover(outcome)
         if self.kind == 'move':
             self.items.ended(outcome)
-        failed = self.kind in KEEP_FAILURE and outcome.status == 'ABORTED'
+        passed = self.kind == 'move' and self.items.passes(outcome)  # 실패로 끝내지 않고 이어 갈 결과
+        failed = self.kind in KEEP_FAILURE and outcome.status == 'ABORTED' and not passed
         if not outcome.stopped:
             self.block(outcome.code, outcome.detail or '정지 여부를 확인하지 못했습니다.')
         elif self.state.phase == 'CANCELING' and not failed:
             self.finish_cancel()
-        elif outcome.status != 'SUCCEEDED':
+        elif outcome.status != 'SUCCEEDED' and not passed:
             self.fail(outcome.code, outcome.detail)
         else:
             self.after(outcome)

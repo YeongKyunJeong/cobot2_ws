@@ -188,9 +188,22 @@ def book():
     run(work)
 
 
+def find_in_place(*_):
+    """책상 전체를 본 뒤, 지우개가 이미 목적지에 있는 것을 실제 route_run.check_spot으로 알아챈다."""
+    import book_pick
+    import route_run
+    book_pick.report('observing')
+    poses = route_run.yaml.safe_load((
+        Path(__file__).resolve().parents[1] / 'config/taught_poses.yaml').read_text())
+    task = sys.argv[1]
+    route_run.check_spot(task, np.array(poses[route_run.JOBS[task][2]]['tcp_base_mm_deg'][:2]), poses)
+
+
 def route():
     """새 버전. 물건에 맞는 원래 프로그램을 부른 뒤, 실제 eraser_route.move로 HOME에 간다."""
     import eraser_route
+    if SCENE == 'in_place':
+        return run(find_in_place)
     {'pen': desk, 'pen_return': desk, 'eraser': eraser, 'eraser_return': eraser, 'book': book}[sys.argv[1]]()
     if SCENE != 'does_nothing':
         arm = Arm()

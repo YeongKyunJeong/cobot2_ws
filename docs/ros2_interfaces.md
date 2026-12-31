@@ -536,7 +536,8 @@ choice_id: confirm
 | ALREADY_FINISHED | 이미 종료된 작업의 취소 요청 |
 | MODE_MISMATCH | 미리보기에서 PREVIEW_ONLY 이외의 성공 결과를 받거나 실기에서 PREVIEW_ONLY를 받아 BLOCKED |
 | OPERATOR_STOPPED | 로봇 PC의 작업자가 확인을 거절하거나 멈춤. 정지·미보유를 확인하면 FAILED |
-| RETURN_MODE_MISMATCH | 가져온 제어 방식과 다르거나 기록이 없어 반납하지 않음 |
+| RETURN_MODE_MISMATCH | 가져온 제어 방식과 달라 반납하지 않음. 기록이 없으면 찾아서 반납 |
+| ALREADY_IN_PLACE | 물건이 이미 목적지에 있어 로봇이 옮기지 않음. 로봇 서버만 보내며 해당 품목을 완료로 처리 |
 | MOTION_INHIBITED | 동작은 끝났으나 재시작이 차단돼 성공으로 인정하지 않음 |
 | NOT_IMPLEMENTED | 아직 구현하거나 연결하지 않은 기능 |
 | SERVER_UNAVAILABLE | 발송 전 대기 중 서버 미발견 |

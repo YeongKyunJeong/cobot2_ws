@@ -119,7 +119,7 @@ class TaskManager(Node):
         topic = self.resolve_topic_name(self.value(f'robot.{mode}.state_topic'))
         if any(('/test/' in name) != (mode == 'sim') for name in (execute.name, topic)):
             raise ValueError('robot.sim의 이름에만 test/가 있어야 합니다. 모의와 실제 로봇을 구분합니다.')
-        config = {**self.item_config(), 'return_items': self.value('return_items')}
+        config = {**self.item_config(), **{key: self.value(key) for key in ('return_items', 'again_words')}}
         if unknown := set(config['return_items']) - config['items'].keys():
             raise ValueError(f'return_items에 등록되지 않은 품목이 있습니다: {sorted(unknown)}')
         robot = RobotMonitor(self, topic, execute.lost_seconds)

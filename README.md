@@ -26,6 +26,18 @@ PM 담당 [assistant_manager](src/assistant_manager/README.md)는 작업 접수�
 
 [현재 학생 알림](docs/ros2_interfaces.md#현재-학생-알림)은 HMI 백엔드가 발행을 먼저 준비하는 후속 기능입니다. 작업 관리자의 학생 전환 연동은 1월 5일 시연에서 제외합니다. 표준 `std_msgs/msg/String`을 사용하므로 공통 패키지의 21개 타입은 그대로 유지합니다.
 
+### 한 번에 켜기
+
+작업공간을 빌드한 뒤 터미널 두 개에서 하나씩 실행합니다. 통신 설정(도메인 등)은 launch가 직접 맞추므로 따로 정하지 않습니다. 준비물과 인자는 [작업 관리자 README](src/assistant_manager/README.md#한-번에-켜기)를 봅니다.
+
+```bash
+source install/setup.bash
+ros2 launch assistant_manager student_web.launch.py     # 학생 웹과 기록 DB
+ros2 launch assistant_manager robot_system.launch.py    # 로봇, 카메라, AI, 음성, 채점, 관리자 앱. 실제 로봇이 움직인다
+```
+
+로봇 없이 볼 때는 두 명령에 모두 `mode:=sim`을 붙입니다.
+
 ### 음성 노드만 Docker에서 실행
 
 저장소 루트에서 [음성 실행 스크립트](scripts/cobot2-voice.sh)를 사용합니다. Linux와 Docker BuildKit이 필요하며, 마이크 시험과 실기 연결에는 NVIDIA GPU·Container Toolkit 및 PulseAudio 호환 소켓이 필요합니다.

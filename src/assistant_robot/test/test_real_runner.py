@@ -189,20 +189,34 @@ def test_each_task_runs_once(stage, mode, operation, item):
 
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])
 def test_never_runs(stage, mode):
-    """책 반납, 다른 방식으로 가져온 물건, 가져온 기록이 없는 물건은 프로그램을 실행하지 않는지 본다."""
+    """책 반납과 다른 방식으로 가져온 물건은 프로그램을 실행하지 않는지 본다."""
     test = stage(mode)
     assert test.runner.unsupported(make_job('RETURN_ITEM', 'math_book'))
     other = {'vision': 'grasp', 'grasp': 'vision'}[mode]
-    for brought in (real_runner.MODES[other], None):
-        if brought:
-            test.runner.programs.remember('pen_fetch', brought)
-        else:
-            (test.root / 'log/robot_mode.json').unlink()
-        result = test.run('RETURN_ITEM', 'pen')
-        assert (result.code, result.stopped) == ('RETURN_MODE_MISMATCH', True)
-        assert 'pen' in result.detail and mode in result.detail
-        assert (other if brought else '기록이 없습니다') in result.detail
+    test.runner.programs.remember('pen_fetch', real_runner.MODES[other])
+    result = test.run('RETURN_ITEM', 'pen')
+    assert (result.code, result.stopped) == ('RETURN_MODE_MISMATCH', True)
+    assert all(word in result.detail for word in ('pen', mode, other))
     assert not test.calls and not test.stages
+
+
+@pytest.mark.parametrize('mode', ['vision', 'grasp'])
+def test_return_without_record(stage, mode):
+    """가져온 기록이 없는 물건도 지금 방식으로 찾아 돌려놓는지 확인한다."""
+    test = stage(mode)
+    assert not test.runner.programs.last_modes()
+    assert test.run('RETURN_ITEM', 'pen').code == 'OK', test.log
+    assert test.programs == [f"{COMMANDS[mode, 'RETURN_ITEM', 'pen']} --camera /camera/camera"]
+
+
+@pytest.mark.parametrize('operation', ['RETURN_ITEM', 'FETCH_ITEM'])
+def test_already_in_place(stage, operation):
+    """지우개가 이미 목적지에 있으면 집지 않고, 실패와 다른 코드로 알리는지 확인한다."""
+    test = stage('vision', 'in_place')
+    result = test.run(operation, 'eraser')
+    assert (result.code, result.stopped) == ('ALREADY_IN_PLACE', True), (result, test.log)
+    assert '이미' in result.detail and 'close' not in test.calls
+    assert test.runner.status().problem() is None and not test.runner.programs.last_modes()
 
 
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])

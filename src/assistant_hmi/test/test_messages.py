@@ -42,6 +42,9 @@ def state(**changes):
     ({'phase': 'FAILED', 'code': 'VERIFY_FAILED', 'intent': 'SOLVE', 'check_state': 'PASSED',
       'board_lines': ['x=4']}, '보드에 끝까지'),
     ({'phase': 'SUCCEEDED', 'completed_ids': ['pen'], 'detail': '이미 가져왔습니다.'}, '펜을 이미 가져왔어요'),
+    ({'phase': 'SUCCEEDED', 'intent': 'CLEANUP', 'detail': '정리할 물건을 찾지 못했습니다.'}, '정리할 물건을 찾지 못했어요'),
+    ({'phase': 'SUCCEEDED', 'intent': 'CLEANUP', 'completed_ids': ['eraser'], 'detail': '펜은 찾지 못해 넘어갔습니다.'},
+     '정리를 마쳤어요. 펜은 찾지 못해 넘어갔습니다'),
     ({'phase': 'FAILED', 'code': 'NOT_IMPLEMENTED', 'intent': 'CLEANUP', 'unresolved_ids': ['math_book']},
      '수학책을 아직 정리하지 못해요')])
 def test_student_message(changes, words):

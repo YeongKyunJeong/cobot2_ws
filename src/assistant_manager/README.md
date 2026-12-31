@@ -112,10 +112,34 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 **진행 규칙**
 
 - 품목마다 로봇에 `FETCH_ITEM` 또는 `RETURN_ITEM`을 한 번만 요청합니다. 찾기부터 놓기, 물러나기까지는 로봇이 맡습니다. 로봇의 진행 단계는 `TaskState.stage`에 나옵니다.
-- 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
+- 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. "펜 다시 가져다줘"처럼 [manager.yaml](config/manager.yaml)의 `again_words`가 들어 있으면 기록과 상관없이 가지러 갑니다.
+- **펜과 지우개는 가져온 기록이 없어도 로봇이 책상에서 찾아 정리합니다.** 사람이 손으로 꺼낸 물건도 정리됩니다. "정리해 주세요"는 책상이 비어 있어도 로봇이 찾으러 움직입니다. 다만 로봇이 돌려놓은 뒤 사람이 다시 꺼낸 물건은 "펜 정리해 주세요"처럼 이름을 말해야 다시 찾습니다.
+- 정리할 물건을 찾지 못하면 하나만 말했을 때는 `NOT_FOUND`로 끝내고, 전체 정리에서는 넘어간 뒤 "펜은 찾지 못해 넘어갔습니다."처럼 `detail`에 남깁니다. 이미 제자리에 있으면(로봇 서버의 `ALREADY_IN_PLACE`) 완료로 봅니다. 가려졌거나 집을 수 없는 곳에 있는 물건도 확인하지 못할 수 있으니 책상을 눈으로 확인하세요.
+- 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
 - **책 반납은 지원하지 않습니다.** 펜과 지우개만 정리하고 책은 `unresolved_ids`에 남겨 `NOT_IMPLEMENTED`로 끝냅니다. 따라서 책을 가져온 세션은 "정리해 주세요"로 닫히지 않습니다. 새 세션이 필요하면 현장을 확인하고 다시 시작합니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
 - 로봇 상태가 `server_lost_seconds` 동안 새로 오지 않거나 결과와 상태가 다르면 `BLOCKED`로 두고 다음 품목을 보내지 않습니다. 성공은 같은 `task_id`·`step_id`의 상태가 `READY`이고 `can_execute=true`일 때만 인정합니다.
 - 채점, 힌트, 풀이는 `voice:=true`일 때만 됩니다. 아니면 `NOT_IMPLEMENTED`입니다.
+
+## 한 번에 켜기
+
+| 명령 (`ros2 launch assistant_manager ...`) | 켜는 것 |
+| --- | --- |
+| `student_web.launch.py` | 기록 DB, 웹 서버(http://localhost:8000) |
+| `robot_system.launch.py` | 로봇 드라이버, 카메라, 로봇 서버, 작업 관리자, AI, 음성(Docker), 채점, 페이지 촬영, 관리자 앱 |
+
+| 인자 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `mode` | `real` | `real`은 도메인 50의 실제 로봇, `sim`은 도메인 52의 모의 로봇. 두 명령에 같은 값을 줍니다. |
+| `voice` | `true` | 음성 노드. `sim`에서는 켜지 않습니다. |
+| `web_pc` | 없음 | 마이크와 스피커를 쓸 다른 PC(`사용자@주소`). 비밀번호를 물을 수 없으니 [SSH 키를 먼저 등록](../assistant_ai/README.md#웹-pc의-마이크와-스피커-쓰기)합니다. |
+| `grade` | `true` | 채점 노드와 페이지 촬영. [채점 환경](../assistant_ai/README.md#채점-환경-설치)을 먼저 설치하며, 없는 PC에서는 `false`를 줍니다. `voice:=false`일 때도 `false`를 줍니다. `sim`에서는 켜지 않습니다. **촬영은 Enter 없이 로봇이 움직입니다.** |
+| `operator` | `robot_system`은 `true`, `student_web`은 `false` | 관리자 앱. **웹 서버와 같은 PC에서만 접속됩니다.** 웹만 다른 PC에서 켤 때는 `robot_system`에 `false`, `student_web`에 `true`를 줍니다. |
+
+- **준비:** 실제 로봇은 `~/cobot2_ws`가 이 작업공간을 가리켜야 하고, 웹은 `.env`와 `.venv`가 있어야 합니다. 빠진 것이 있으면 이유를 알리고 아무것도 켜지 않습니다.
+- **요청하면 Enter 없이 바로 움직입니다.** 제어 방식은 모드 1(`vision`)입니다. 움직이기 전마다 확인하려면 [robot_server.yaml](../assistant_robot/config/robot_server.yaml)의 `real.ask`를 `true`로 바꾸고, 새로 열린 "로봇 서버" 창에서 Enter를 누릅니다. 페이지 촬영은 이 설정과 관계없이 바로 움직입니다.
+- **끄기:** `robot_system` 터미널에서 `Ctrl+C`를 한 번 누르고 끝날 때까지 기다립니다. 로봇 서버가 로봇을 멈추고 끝난 뒤에 드라이버를 끕니다. **급할 때는 물리 비상정지를 누릅니다.**
+- 이미 켜진 프로그램이 있으면 시작하지 않습니다. `scripts/hmi.bash`와 함께 쓰지 않습니다.
+- 하나만 도중에 꺼져도 자동으로 다시 켜지 않습니다. 전체를 끄고 다시 실행합니다.
 
 ## 음성으로 채점하기
 
@@ -257,7 +281,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | 코드 | 의미 |
 | --- | --- |
 | `INVALID_ITEMS` | 품목이 비었거나 등록되지 않음. 동작 전에 전체를 거절 |
-| `NO_RECORD` | 이 세션에서 옮긴 물품이 없음 |
+| `NO_RECORD` | 이 세션에서 옮긴 물품이 없음. 실제 로봇 연동에서는 책처럼 돌려놓기를 지원하지 않는 품목에만 나옴 |
 | `ROBOT_NOT_READY` | 기다려도 로봇이 새 동작을 받을 수 없음 |
 | `STALE_OBSERVATION` · `INVALID_DEPTH` · `TF_UNAVAILABLE` | 이번 요청의 새 관측이 아님 · 좌표가 유효하지 않음 · 카메라 프레임 누락 |
 | `ZONE_UNKNOWN` | 물체의 출발 칸을 특정할 수 없음 |

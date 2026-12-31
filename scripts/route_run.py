@@ -644,6 +644,7 @@ def check_spot(task, spot, poses):
     away = np.linalg.norm(spot-own)
     if task in ('eraser', 'eraser_return'):
         if np.linalg.norm(spot-place) < DONE_MM:
+            pen_pick.common.report('in_place')       # 로봇 서버가 실패와 구분하게 한다.
             raise ValueError('지우개가 이미 갖다주는 자리에 있음. 정리는 eraser_return' if task == 'eraser' else '지우개가 이미 제자리에 있음')
         return bool(away > ev.MAX_SHIFT_MM-20)          # 대략 잰 값이라 조금 일찍 바꾼다.
     limit = dv.KINDS['pen_return' if task == 'pen_return' else 'board']['shift']

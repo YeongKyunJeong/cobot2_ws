@@ -149,6 +149,8 @@ def student_message(state):
         return '로봇이 페이지를 찍고 있어요. 책을 움직이지 말아 주세요'
     if is_retreating(state):
         return '로봇이 물러나고 있어요. 잠시만 기다려 주세요'
+    if phase == 'SUCCEEDED' and intent == 'CLEANUP' and '찾지 못' in (state.get('detail') or ''):    # 책상에 없어 넘어간 물건이 있다.
+        return f"정리를 마쳤어요. {state['detail'].rstrip('.')}" if state.get('completed_ids') else '정리할 물건을 찾지 못했어요'
     if phase in INTENT_MESSAGES.get(intent, {}):
         return INTENT_MESSAGES[intent][phase]
     if phase in ITEM_MESSAGES:

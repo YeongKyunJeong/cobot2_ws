@@ -40,17 +40,17 @@ SCHEMA = {
         'problem_number': {'type': 'string'}}}
 
 
-def to_sentences(intent, items, number):
+def to_sentences(intent, items, number, again=False):
     """LLM의 답을 (확인 질문, 명령 문장)으로 바꾼다. 명령이 아니면 None을 반환한다.
 
     물건 없는 가져오기와 물건별 정리도 명령이 아니다. 힌트·풀이에 문항 번호가 없으면 번호를 묻는 안내 음성 이름과
-    번호 자리가 N인 명령 문장을 반환한다.
+    번호 자리가 N인 명령 문장을 반환한다. again이면 가져오기 문장에 "다시"를 남겨 이미 가져온 물건도 가지러 가게 한다.
     """
     if intent not in SENTENCES or intent in VERBS and not items:
         return None
     if intent in ('HINT', 'SOLVE') and not number.isdigit():
         return 'number', SENTENCES[intent][1].format(number='N')
-    names = ', '.join(NAMES[item] for item in dict.fromkeys(items))
+    names = ', '.join(NAMES[item] for item in dict.fromkeys(items)) + (' 다시' if again and intent == 'FETCH' else '')
     return tuple(text.format(number=number, items=names) for text in SENTENCES[intent])
 
 
@@ -71,4 +71,4 @@ class Guesser:
             response_format={'type': 'json_schema', 'json_schema': {
                 'name': 'command', 'strict': True, 'schema': SCHEMA}})
         answer = json.loads(response.choices[0].message.content)
-        return to_sentences(answer['intent'], answer['items'], answer['problem_number'])
+        return to_sentences(answer['intent'], answer['items'], answer['problem_number'], '다시' in text)

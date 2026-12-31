@@ -11,6 +11,7 @@ FAULTS = ('none', 'not_found', 'dropped', 'verify', 'grip_unknown', 'stop_unknow
           'protective_stop', 'disconnect', 'refuse_cancel')
 OPERATIONS = {'FETCH_ITEM': 'fetch', 'RETURN_ITEM': 'return', 'WRITE': 'write',
               'RECOVER': 'recover'}  # 액션의 동작 이름: 설정 이름. RECOVER는 품목과 제어 방식을 가리지 않는다
+IN_PLACE = 'ALREADY_IN_PLACE'  # 결과 코드. 물건이 이미 목적지에 있어 옮기지 않았다
 MARKER = 'board_marker'  # 판서하는 동안 들고 있는 것으로 알리는 ID
 RECOVERING = ('RECOVER_OPEN', 'RECOVER_HOME')  # 복구의 피드백 단계. 그리퍼 열기, 홈 복귀
 WRITING = ('WRITING', 'WRITING_ANSWER')  # 쓰는 중의 피드백 단계. 뒤엣것은 마지막 줄(답)을 쓰기 시작한 때다
@@ -129,6 +130,8 @@ class SimRunner:
             return Result('OK', '모의 복구입니다.')
         if not writes and not step('OBSERVING'):
             return Result('CANCELED')
+        if fault == 'none' and job.class_id == 'eraser' and self.places['eraser'] == job.destination:
+            return Result(IN_PLACE, '지우개가 이미 목적지에 있습니다.')  # 실제 로봇도 지우개만 알아본다
         if fault == 'not_found' or not writes and self.places[job.class_id] != job.source:
             return Result('NOT_FOUND', f'{job.source}에서 물건을 찾지 못했습니다.')
         if not step('GRASPING'):

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .device_watch import MOVING, STATES, DeviceWatch
-from .robot_runner import OPERATIONS, RECOVERING, WRITING, Result, Status
+from .robot_runner import IN_PLACE, OPERATIONS, RECOVERING, WRITING, Result, Status
 
 MODES = {'vision': 1, 'grasp': 2}  # control_mode: robot_mode.py의 모드 번호
 OPEN_MM = 90.  # 이보다 넓고 잡음 신호가 없으면 열림. 모드 1 프로그램이 시작 전에 요구하는 폭
@@ -59,6 +59,7 @@ class Trip:
     left: bool = False  # 놓은 뒤 빠져나오기 시작했는지
     width: float = None  # 놓을 때 확인한 폭(mm)
     missing: bool = False  # 물건을 찾거나 재지 못했는지
+    in_place: bool = False  # 물건이 이미 목적지에 있어 옮기지 않았는지
     waiting: str = ''  # 터미널에서 Enter를 기다리는 질문
     why: str = ''  # 끝나거나 실패한 이유
     end: dict = field(default_factory=dict)  # 자식이 마지막에 보낸 값
@@ -201,16 +202,17 @@ class RealRunner:
         return Result(*result, stopped=stopped)
 
     def wrong_mode(self, task, mode):
-        """정리할 물건을 이 방식으로 가져온 기록이 없으면 이유를 반환한다. 놓는 자리가 방식마다 다르다."""
+        """정리할 물건을 다른 방식으로 가져왔으면 이유를 반환한다. 놓는 자리가 방식마다 다르다.
+
+        기록이 없으면 사람이 손으로 꺼낸 것이므로 카메라로 찾아보게 한다.
+        """
         thing, _, way = task.partition('_')
         brought = self.programs.last_modes().get(thing) if way == 'return' else mode
-        if brought == mode:
+        if brought in (None, mode):
             return ''
         names = {number: name for name, number in MODES.items()}
-        return (f'{thing}: 지금은 {self.mode} 방식인데 '
-                + (f'{names.get(brought, brought)} 방식으로 가져왔습니다.' if brought
-                   else '어느 방식으로 가져왔는지 기록이 없습니다.')
-                + ' 놓은 자리가 달라 반납하지 않습니다.')
+        return (f'{thing}: 지금은 {self.mode} 방식인데 {names.get(brought, brought)} 방식으로 가져왔습니다. '
+                '놓은 자리가 달라 반납하지 않습니다.')
 
     def command(self, task, mode, job):
         """자식 프로세스의 명령을 만든다. 통로 번호 자리는 follow가 채운다."""
@@ -294,6 +296,8 @@ class RealRunner:
             trip.hand = 'UNKNOWN' if trip.held else 'OPEN'
         elif kind == 'missing':
             trip.missing = True
+        elif kind == 'in_place':
+            trip.in_place = True
         elif kind == 'waiting':
             trip.waiting = event['text']
             if trip.waiting:
@@ -332,6 +336,8 @@ class RealRunner:
             return 'VERIFY_FAILED', f'물건을 놓은 뒤 끝까지 물러나지 못했습니다. {why}'
         if stopped:
             return stopped
+        if trip.in_place and not trip.grasped:
+            return IN_PLACE, why
         if trip.missing:
             return 'NOT_FOUND', f'물건을 찾거나 재지 못했습니다. {why}'
         if not end:
