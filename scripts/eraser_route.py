@@ -6,7 +6,7 @@
         .venv/bin/python scripts/eraser_route.py cycle   지우개를 집어 갖다주고 책상 전체 자세로 돌아온다
         .venv/bin/python scripts/eraser_route.py home    책상 전체 자세에서 HOME으로 돌아간다. 다른 명령은 HOME에서 시작한다
 
-HOME이나 책상 전체 자세(view_poses.yaml의 desk_all)에서 시작한다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
+HOME이나 책상 전체 자세(view_poses.yaml의 desk_all)에서 시작한다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 처음에는 천천히 움직인다. --fast를 붙이면 eraser_vision.py와 같은 속도로 움직인다.
 
 순서: 책상 전체 자세에서 한 장(대략의 위치와 주변) -> 피해 가는 길로 지우개 위 -> 가까이서 한 장(정확한 위치)
@@ -451,7 +451,7 @@ def retreat(arm, boxes, here, base):
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('look', 'hover', 'cycle', 'home'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    pen_pick.common.add_auto(parser)
     parser.add_argument('--fast', action='store_true', help='eraser_vision.py와 같은 속도로 움직인다')
     parser.add_argument('--camera', default=CAMERA, help='카메라 이름')
     args = parser.parse_args()

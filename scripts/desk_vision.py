@@ -11,7 +11,7 @@
         .venv/bin/python scripts/desk_vision.py pen_return hover   책상의 펜을 찾아 그 위 10 cm까지만 갔다가 HOME. 집지 않는다
         .venv/bin/python scripts/desk_vision.py pen_return cycle   책상의 펜을 찾아 집기 -> 기울여 연필꽂이에 놓기 -> HOME
 
-HOME에서 집게를 연 채 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
+HOME에서 집게를 연 채 시작하며 로봇이 움직인다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 보는 방법과 재는 방법은 eraser_vision.py, 지우는 동작은 board_erase.py, 펜을 꺼내고 꽂는 동작은 pen_pick.py를 그대로 쓴다.
 높이는 저장한 값으로 고정한다. 보드 지우개를 잡은 채 멈추면 board_erase.py finish로 돌려놓는다.
 """
@@ -36,7 +36,7 @@ ask = pen_pick.common.ask
 CUP = dict(xy=(319., -88.), top=95., wide=74.)  # 연필꽂이 가운데, 높이, 지름(mm). 팀 scene.yaml에서 잰 값이다.
 CUP_MOVED_MM = 25.  # 연필꽂이가 이보다 옮겨져 있으면 집지 않는다. 펜을 꽂는 자리는 고정이기 때문이다.
 PEN_MM = (133., 11.)  # 펜의 길이와 굵기
-HELD_MM = 4.2       # 펜을 잡고 닫은 폭이 이보다 작으면 빈손이다. 잡았을 때 4.8~7.4, 빠졌을 때 3.7, 빈손일 때 2.7 mm였다.
+HELD_MM = pen_pick.HELD_MM  # 4.2. 펜을 잡고 닫은 폭이 이보다 작으면 빈손이다. 잡았을 때 4.8~7.4, 빠졌을 때 3.7, 빈손일 때 2.7 mm였다.
 PEN_LOW_MM = 8.     # 연필꽂이 안에서 펜 아래 끝의 높이
 # 펜을 저장한 자리에 처음과 같은 방향으로 놓으려고 놓는 곳 위에서 손목을 두 번에 나눠 돌리는 순서. 나머지는 pen_pick.STEPS와 같다.
 TURN_STEPS = (
@@ -501,7 +501,7 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('thing', choices=tuple(KINDS))
     parser.add_argument('stage', choices=('ref', 'hover', 'cycle'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    pen_pick.common.add_auto(parser)
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
     kind, board = KINDS[args.thing], args.thing == 'board'

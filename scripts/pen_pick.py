@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""연필꽂이의 일반 펜을 꺼내 갖다주고, 책상의 펜을 연필꽂이에 돌려놓는다. 움직이기 전마다 Enter를 기다리며, --auto면 기다리지 않는다.
+"""연필꽂이의 일반 펜을 꺼내 갖다주고, 책상의 펜을 연필꽂이에 돌려놓는다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 
 사용법: python3 scripts/pen_pick.py plan     계산만. 이동 없음
         python3 scripts/pen_pick.py cycle    갖다주기: 연필꽂이에서 꺼내 놓을 곳에 놓고 HOME
@@ -27,6 +27,7 @@ CONFIG = ROOT/'src/assistant_robot/config'
 OPEN_MM, CLOSE_MM, FORCE_N = 96., 5., 40.   # 작업자가 정한 폭과 힘
 NAMES = ('grasp', 'lift', 'carry', 'place')  # 갖다주기 위치 1, 2, 3, 4
 BACK_NAMES = ('desk_grasp', 'desk_lift', 'holder_above', 'holder_tilt')  # 돌려놓기 위치 1, 2, 3, 4
+HELD_MM = 4.2                              # 펜을 잡고 닫은 폭이 이보다 작으면 빈손이다. 근거는 desk_vision.py의 HELD_MM 줄에 있다.
 DESK_MIN_Z_MM = 32.6                        # 책상의 펜을 집는 가장 낮은 TCP 높이. 더 내려가면 안전모드에 빠진다.
 SLOW_MM = 60.                              # 높은 곳에서 내려갈 때 마지막에 천천히 내려가는 거리
 EXIT_MM = 110.                             # 연필꽂이에 놓은 뒤 집게가 향한 방향의 반대로 빠지는 거리
@@ -68,6 +69,9 @@ def find_step(here, held, steps=STEPS):
     raise ValueError(f'{here}에서 이어서 할 단계가 없음')
 
 
+TURN_DEG = 100.   # 빈손으로 한 번에 가는 길에서 관절 하나가 도는 한도(도). route_run.py만 집게를 반대로 돌려 잡을 때 잠깐 늘린다.
+
+
 def plan(arm, home, poses, names=NAMES, steps=STEPS, prefix='pen_'):
     """모든 구간에 팔이 닿는지, 관절이 튀지 않는지 계산으로 검사한다. {이름: (TCP, 관절)}을 반환하며 이동 명령은 없다."""
     from dsr_msgs2 import srv
@@ -98,7 +102,7 @@ def plan(arm, home, poses, names=NAMES, steps=STEPS, prefix='pen_'):
         if action == 'J':
             path = [fk(q) for q in np.linspace(qa, qb, 21)]
             # 빈손으로 HOME에 갈 때는 감긴 손목을 푸는 것이라 더 돌아도 된다.
-            require(abs(qb-qa).max() <= (180 if b == 'home' and not held else 100), f'{a} -> {b} 관절이 너무 많이 돎')
+            require(abs(qb-qa).max() <= (100 if held else 180 if b == 'home' else TURN_DEG), f'{a} -> {b} 관절이 너무 많이 돎')
         else:
             turn = Slerp([0, 1], Rotation.from_euler('ZYZ', [start[3:], end[3:]], degrees=True))
             path, last = [], None
@@ -215,7 +219,7 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
             elif check_grip and not grip:
                 # 목표 폭까지 그냥 닫히면 신호가 없어 빈손과 구분되지 않는다.
                 if common.AUTO:
-                    raise RuntimeError('잡음 신호가 없음. --auto 없이 실행해 눈으로 확인하세요')
+                    raise RuntimeError('잡음 신호가 없음. --ask를 붙여 실행해 눈으로 확인하세요')
                 common.ask('잡음 신호가 없습니다. 물건이 꽉 잡혔을 때만 이어 가세요')
             grabbed = grip, width
             if not (seen or watch):
@@ -282,7 +286,7 @@ def locate(arm, points):
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'cycle', 'resume', 'return', 'resume_return'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    common.add_auto(parser)
     moved_grasp.add_option(parser)
     args = parser.parse_args()
     if os.getenv('ROS_DOMAIN_ID') != '50':
@@ -338,7 +342,8 @@ def main():
             if args.auto:
                 print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
                 time.sleep(3)
-            run(arm, hand, cfg, points, first, steps)
+            # 펜은 잡아도 신호가 없을 때가 많다. 물어볼 사람이 없으면 desk_vision처럼 폭으로 판단한다.
+            run(arm, hand, cfg, points, first, steps, least=HELD_MM if args.auto else None)
         except (KeyboardInterrupt, EOFError):
             print('작업자가 멈춤')
             raise SystemExit(1) from None

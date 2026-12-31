@@ -7,7 +7,7 @@
         --page left 또는 right   한 쪽만 훑는다. 못 읽은 쪽을 다시 훑을 때 쓴다
         --shots 20               단마다 찍을 장수. 안 적으면 30(한 쪽에 60장)
 
-모두 HOME에서 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
+모두 HOME에서 시작하며 로봇이 움직인다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 왼쪽과 오른쪽은 문제를 푸는 사람 기준이다. 사람은 -Y 쪽에 앉으므로 왼쪽 쪽은 X가 작은 쪽, 쪽의 위는 Y가 큰 쪽이다.
 두 쪽 모두 왼쪽 단의 맨 위에서 시작해 오른쪽 단의 맨 아래에서 끝난다. 단마다 위에서 아래로 훑으며, 사진 번호도 위가 01이다.
 단 사이는 HOME을 거치지 않고 바로 옮긴다. 단마다 가운데를 화면 가운데에 두고 종이를 정면으로 본다.
@@ -685,7 +685,7 @@ def main():
     parser.add_argument('stage', choices=('find', 'hover', 'scan'))
     parser.add_argument('--page', choices=('both', *PAGES), default='both')
     parser.add_argument('--shots', type=int, help='단마다 찍을 장수. 안 적으면 30')
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    ev.common.common.add_auto(parser)
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
     if not ev.env_ready():

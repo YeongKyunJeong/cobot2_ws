@@ -1,4 +1,5 @@
 """책 잡기 순서와 빈손 판정을 가짜 로봇으로 확인한다."""
+import argparse
 import importlib.util
 from pathlib import Path
 
@@ -195,3 +196,10 @@ def test_back_from_the_front_does_not_touch_the_gripper(monkeypatch):
     fake.pose = lambda: book.front_pose(GRASP)
     run(monkeypatch, book.back, fake)
     assert [n for n, _ in fake.log] == ['joint']
+
+
+def test_moves_without_enter_unless_asked():
+    """--ask만 Enter를 기다리게 하고, 전에 쓰던 --auto도 그대로 되는지 본다."""
+    parser = argparse.ArgumentParser()
+    book.add_auto(parser)
+    assert [parser.parse_args(words).auto for words in ([], ['--auto'], ['--ask'])] == [True, True, False]

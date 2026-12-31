@@ -37,9 +37,9 @@ def test_commands():
         line = rm.command(*args, **more)
         return [Path(line[1]).name, *line[2:]]
     assert tail('pen_fetch', 1, auto=True) == ['route_run.py', 'pen', '--go-home', '--auto']
-    assert tail('pen_fetch', 1, hover=True) == ['route_run.py', 'pen', '--hover', '--go-home']
+    assert tail('pen_fetch', 1, hover=True) == ['route_run.py', 'pen', '--hover', '--go-home', '--ask']  # 로봇 서버는 auto를 안 주므로 Enter를 기다린다
     assert tail('eraser_return', 2, step=True) == ['mode2.py', 'eraser', 'return', '--step']
-    assert tail('scan', 1, page='left') == ['page_scan.py', 'scan', '--page', 'left']
+    assert tail('scan', 1, page='left') == ['page_scan.py', 'scan', '--page', 'left', '--ask']
     assert tail('write', 1, words=['2x=10', 'x=5']) == ['pen_write.bash', '2x=10', 'x=5']
 
 
@@ -49,6 +49,21 @@ def test_commands():
 def test_a_choice_that_would_be_ignored_is_refused(args, more):
     with pytest.raises(ValueError):
         rm.command(*args, **more)
+
+
+def test_typed_command_moves_without_enter_unless_asked(monkeypatch):
+    lines = []
+    monkeypatch.setattr(rm, 'run', lambda line: lines.append(line) or 1)
+
+    def go(*words):
+        monkeypatch.setattr(sys, 'argv', ['robot_mode.py', *words])
+        rm.main()
+        return lines[-1]
+    assert go('pen_fetch')[-1] == '--auto' and go('pen_fetch', '--ask')[-1] == '--ask' and go('scan')[-1] == '--auto'
+    assert not {'--auto', '--ask'} & {*go('pen_fetch', '--mode', '2'), *go('write', 'x=5')}
+    for words in (('pen_fetch', '--mode', '2', '--ask'), ('write', 'x=5', '--ask'), ('pen_fetch', '--mode', '2', '--auto')):
+        with pytest.raises(SystemExit):
+            go(*words)
 
 
 def test_return_follows_the_mode_that_brought_it(monkeypatch):

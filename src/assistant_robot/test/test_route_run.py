@@ -205,7 +205,7 @@ def play(monkeypatch, tmp_path, world, *words):
     put(ps, 'find_columns', lambda *a: ps.COLUMNS)
     put(ps, 'Signal', lambda *a: N(base=dict(scan_id='t'), send=lambda *a, **k: world.log.append(a[0]), abort=lambda: None))
     put(ps, 'Shooter', lambda *a: N(count=lambda key: 3, shoot=lambda key, i: str(i), finish=lambda: None, folder='t'))
-    put(sys, 'argv', ['route_run.py', *(words if 'resume' in words else (world.task, *words)), '--auto'])
+    put(sys, 'argv', ['route_run.py', *(words if 'resume' in words else (world.task, *words))])
     rr.main()
 
 
@@ -524,3 +524,49 @@ def test_operator_stop_does_not_go_home(monkeypatch, tmp_path):
     world.call = call
     _, error = bridged(monkeypatch, tmp_path, world)
     assert error is not None and rr.by_person(error) and len(moves) == 3
+
+
+# 집어 오기: (물건 자리, 회전, 장애물 가운데, 크기). 전에는 모두 멈추던 자리다.
+BACK_CASES = dict(
+    home_is_taken=((242, -256), 161., (476, -104), (88, 56, 159), True),          # 제자리 위에 물건이 있어 옆에 놓는다.
+    no_room_to_open=((214, -285), 201., (469, -237), (67, 97, 264), True),        # 제자리에서 집게를 벌릴 수 없어 옆에 놓는다.
+    fingers_open_into_it=((322, -351), 203., (417, -107), (89, 64, 131), True),   # 집게를 반대로 돌리면 벌릴 때 닿는 자리는 쓰지 않는다.
+    camera_side=((293, -280), 177., (432, -289), (67, 96, 201), False))           # 카메라 쪽이 걸려 집게를 반대로 돌려 집는다.
+
+
+@pytest.mark.parametrize('case', BACK_CASES)
+def test_bringing_the_eraser_back_avoids_things_like_giving_it(monkeypatch, tmp_path, capfd, case):
+    """지우개를 집어 올 때도 갖다줄 때처럼 피해 가고, 제자리가 막히면 나무 책상의 빈 옆자리에 놓는다."""
+    at, yaw, (x, y), size, beside = BACK_CASES[case]
+    world = World('eraser_return', {'물체': dict(center=[x, y, size[2]/2], size=list(size))}, at=at, yaw=yaw)
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    home = np.array(fake.POSES['eraser_grasp']['tcp_base_mm_deg'][:2])
+    down = world.dropped[-1]
+    assert world.log.count('close') == 1 and at_base(world) and world.width == 96
+    assert ('옆의 빈 자리' in capfd.readouterr().out) == beside
+    assert (np.linalg.norm(down[:2]-home) > 15) == beside
+    assert np.linalg.norm(down[:2]-home) < rr.OTHER_MM+5 and down[1] > -290        # 학생 책상에는 놓지 않는다.
+    assert rr.pen_pick.TURN_DEG == 100.
+
+
+def test_bringing_the_pen_back_goes_around_a_thing(monkeypatch, tmp_path, capfd):
+    """책상의 펜과 연필꽂이 사이 옆에 물건이 있으면 돌아가서 꽂는다."""
+    world = World('pen_return', {'물체': dict(center=[501, -198, 79.5], size=[92, 62, 159])}, at=(409, -353), yaw=99.)
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    assert at_base(world) and world.log.count('close') == 1 and '피해 갑니다' in capfd.readouterr().out.replace('이것을 피해 갑니다', '')
+
+
+@pytest.mark.parametrize('words, asks', [((), False), (('--auto',), False), (('--ask',), True)])
+def test_enter_is_only_asked_for_when_wanted(monkeypatch, tmp_path, words, asks):
+    """안 붙이면 Enter 없이 끝까지 가고, --ask는 안에서 부르는 원래 프로그램까지 이어진다."""
+    asked = []
+    monkeypatch.setattr('builtins.input', lambda text: asked.append(text) or '')
+    world = World('eraser')
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world, *words)
+    assert at_base(world) and world.log.count('close') == 1
+    assert any('닫습니다' in text for text in asked) == asks and bool(asked) == asks

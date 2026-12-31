@@ -8,7 +8,7 @@
         .venv/bin/python scripts/eraser_vision.py return_hover  사용자 앞의 지우개를 찾아 그 위 10 cm까지만 갔다가 HOME
         .venv/bin/python scripts/eraser_vision.py return   사용자 앞의 지우개를 찾아 집고 위치 1에 돌려놓은 뒤 HOME
 
-look을 뺀 나머지는 HOME에서 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
+look을 뺀 나머지는 HOME에서 시작하며 로봇이 움직인다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 물건 찾기와 위치 재기는 팀의 assistant_grasp(segment.py, locate.py)를 그대로 쓴다.
 카메라로 두 번 본다. 먼저 찾고, 지우개가 화면 가운데 오는 자리에서 다시 잰다. 기준도 같은 방법으로 재므로
 카메라 위치 값에 남은 오차가 기준과 새 측정에서 똑같이 생겨 서로 지워진다.
@@ -624,7 +624,7 @@ def measured(arm, eye, finder, camera):
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('look', 'ref', 'hover', 'cycle', 'return_hover', 'return'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    common.common.add_auto(parser)
     parser.add_argument('--camera', default=CAMERA, help='카메라 이름. 팀 bringup의 camera:=true는 /camera')
     args = parser.parse_args()
     if not env_ready():

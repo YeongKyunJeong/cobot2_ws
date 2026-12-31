@@ -31,11 +31,11 @@ ZONES = {'math_book': ('bookshelf', 'desk_book'), 'pen': ('pencil_cup', 'desk_pe
          'eraser': ('eraser_tray', 'desk_eraser')}
 STAGES = ['OBSERVING', 'GRASPING', 'MOVING', 'PLACING', 'VERIFYING', 'RETREATING']
 COMMANDS = {
-    ('vision', 'FETCH_ITEM', 'math_book'): 'route_run.py book --go-home',
-    ('vision', 'FETCH_ITEM', 'pen'): 'route_run.py pen --go-home',
-    ('vision', 'RETURN_ITEM', 'pen'): 'route_run.py pen_return --go-home',
-    ('vision', 'FETCH_ITEM', 'eraser'): 'route_run.py eraser --go-home',
-    ('vision', 'RETURN_ITEM', 'eraser'): 'route_run.py eraser_return --go-home',
+    ('vision', 'FETCH_ITEM', 'math_book'): 'route_run.py book --go-home --ask',
+    ('vision', 'FETCH_ITEM', 'pen'): 'route_run.py pen --go-home --ask',
+    ('vision', 'RETURN_ITEM', 'pen'): 'route_run.py pen_return --go-home --ask',
+    ('vision', 'FETCH_ITEM', 'eraser'): 'route_run.py eraser --go-home --ask',
+    ('vision', 'RETURN_ITEM', 'eraser'): 'route_run.py eraser_return --go-home --ask',
     ('grasp', 'FETCH_ITEM', 'math_book'): 'mode2.py book fetch',
     ('grasp', 'FETCH_ITEM', 'pen'): 'mode2.py pen fetch',
     ('grasp', 'RETURN_ITEM', 'pen'): 'mode2.py pen return',

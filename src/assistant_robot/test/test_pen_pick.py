@@ -110,6 +110,19 @@ def test_no_signal_needs_operator(monkeypatch):
     assert np.allclose(fake.now, POINTS['grasp'][0])
 
 
+def test_auto_judges_by_width_when_there_is_no_signal(monkeypatch):
+    """main이 자동일 때처럼 폭의 한도를 주면, 신호가 없어도 폭이 맞으면 끝까지 가고 빈손이면 멈춘다."""
+    monkeypatch.setattr(pen.common, 'AUTO', True)
+    for width, end in ((4.4, 'home'), (2.7, 'grasp')):
+        fake = Fake(width=width)
+        fake.read = lambda fake=fake, width=width: (0, 0, width if fake.held else 96.)
+        try:
+            pen.run(fake, fake, dict(tcp='t'), POINTS, least=pen.HELD_MM)
+        except pen.EmptyHand:
+            assert end == 'grasp'
+        assert np.allclose(fake.now, POINTS[end][0])
+
+
 def test_dropped_pen_is_noticed():
     fake = Fake()
     fake.held = True

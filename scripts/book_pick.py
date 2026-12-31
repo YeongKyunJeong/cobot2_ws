@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""저장한 자세에서 책을 잡아 옮겨 놓는 시험. 움직이기 전마다 Enter를 기다리며, --auto면 기다리지 않는다.
+"""저장한 자세에서 책을 잡아 옮겨 놓는 시험. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 
 사용법: python3 scripts/book_pick.py plan    계산만. 이동 없음
         python3 scripts/book_pick.py open    팔은 그대로 두고 그리퍼만 96 mm로 연다
@@ -115,7 +115,7 @@ def plan(arm, cfg, home, poses, start=None):
     return points
 
 
-AUTO = False  # --auto를 주면 True. 확인 입력만 건너뛰고 위치, 관절, 파지 검사는 그대로 한다.
+AUTO = False  # main이 True로 바꾼다. --ask면 False다. 확인 입력만 건너뛰고 위치, 관절, 파지 검사는 그대로 한다.
 
 
 def report(kind, **values):
@@ -123,6 +123,12 @@ def report(kind, **values):
 
     grasping 집으러 감, closing 닫기 시작, held 잡음 확인, placing 놓으러 내려감, released 열어서 놓음, leaving 빈손으로 빠짐
     """
+
+
+def add_auto(parser):
+    """--ask를 주면 움직이기 전마다 Enter를 기다린다. 안 주면 이어서 움직인다(2026-12-31). --auto는 전에 쓰던 명령도 되게 남겨 두었다."""
+    parser.add_argument('--ask', dest='auto', action='store_false', help='움직이기 전마다 Enter를 기다린다')
+    parser.add_argument('--auto', action='store_true', default=True, help='안 붙여도 같다')
 
 
 def ask(text):
@@ -278,7 +284,7 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'open', 'pick', 'cycle', 'resume', 'back', 'home'))
     parser.add_argument('--pose', default='book_grasp_rough')
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    add_auto(parser)
     args = parser.parse_args()
     global AUTO
     AUTO = args.auto
@@ -309,6 +315,9 @@ def main():
             print('RG2 (busy, grip, mm)', hand.read())
             if args.stage == 'open':
                 ask(f'팔은 그대로 두고 그리퍼만 {OPEN_MM:.0f} mm로 엽니다. 잡고 있는 것이 있으면 받쳐주세요')
+                if AUTO:
+                    print('3초 뒤 엽니다. 멈추려면 Ctrl+C', flush=True)
+                    time.sleep(3)
                 hand.verify_idle()
                 hand.command(False)
                 print('열림', hand.read())

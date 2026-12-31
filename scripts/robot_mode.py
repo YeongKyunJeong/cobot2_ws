@@ -6,7 +6,7 @@
         .venv/bin/python scripts/robot_mode.py eraser_return              모드를 안 적으면 가져올 때 쓴 모드로 정리
         .venv/bin/python scripts/robot_mode.py write '2x=10' 'x=5'        판서
         --hover   모드 1에서 집거나 찍지 않고 그 위까지만 가는 시험
-        --auto    모드 1에서 Enter를 기다리지 않음. 모드 2는 실물 확인 전이라 받지 않는다
+        --ask     모드 1에서 움직이기 전마다 Enter. 안 붙이면 기다리지 않고 이어서 움직인다
         --step    모드 2에서 단계마다 Enter
         --page    scan에서 left, right, both
         --show    실행하지 않고 어떤 명령인지만 보기
@@ -55,7 +55,7 @@ def pick_mode(task, asked):
 
 
 def command(task, mode, *, hover=False, auto=False, step=False, page='both', words=()):
-    """실행할 명령을 만든다. 맞지 않는 선택이면 ValueError."""
+    """실행할 명령을 만든다. 맞지 않는 선택이면 ValueError. auto를 안 주면 Enter를 기다린다. 로봇 서버(웹, 음성)가 이렇게 부른다."""
     _, first, trial, second = TASKS[task]
     if words and task != 'write':
         raise ValueError('적을 식은 write에만 씁니다')
@@ -67,7 +67,7 @@ def command(task, mode, *, hover=False, auto=False, step=False, page='both', wor
         name, *rest = second.split()
         return [sys.executable, str(ROOT/'scripts'/name), *rest, *(['--step'] if step else [])]
     if step:
-        raise ValueError('--step은 모드 2에만 있습니다. 모드 1은 --auto가 없으면 움직이기 전마다 Enter를 기다립니다')
+        raise ValueError('--step은 모드 2에만 있습니다. 모드 1은 --ask를 쓰세요')
     if task == 'write':
         if hover or auto:
             raise ValueError('판서에는 --hover와 --auto가 없습니다. 언제나 묻지 않고 이어서 씁니다')
@@ -75,7 +75,7 @@ def command(task, mode, *, hover=False, auto=False, step=False, page='both', wor
             raise ValueError("쓸 식을 적으세요. 예) robot_mode.py write '2x=10'")
         return ['bash', str(ROOT/'scripts'/first), *words]
     name, *rest = (trial if hover else first).split()
-    return [sys.executable, str(ROOT/'scripts'/name), *rest, *(['--page', page] if task == 'scan' else []), *(['--auto'] if auto else [])]
+    return [sys.executable, str(ROOT/'scripts'/name), *rest, *(['--page', page] if task == 'scan' else []), '--auto' if auto else '--ask']
 
 
 def remember(task, mode):
@@ -105,7 +105,7 @@ def main():
     parser.add_argument('words', nargs='*', help='write로 쓸 식. 한 줄에 하나씩')
     parser.add_argument('--mode', type=int, choices=(1, 2))
     parser.add_argument('--page', choices=('left', 'right', 'both'), default='both')
-    for name in ('hover', 'auto', 'step', 'show'):
+    for name in ('hover', 'ask', 'auto', 'step', 'show'):
         parser.add_argument('--'+name, action='store_true')
     args = parser.parse_intermixed_args()
     if args.task == 'list':
@@ -114,7 +114,11 @@ def main():
         return 0
     try:
         mode, warning = pick_mode(args.task, args.mode)
-        line = command(args.task, mode, hover=args.hover, auto=args.auto, step=args.step, page=args.page, words=args.words)
+        if args.ask and (mode == 2 or args.task == 'write'):
+            raise ValueError('--ask는 모드 1에서 물건을 옮기거나 지우거나 찍을 때만 씁니다')
+        # 모드 2와 판서는 원래 방식 그대로다. --auto를 직접 적으면 전처럼 거절한다.
+        auto = args.auto or not args.ask and mode == 1 and args.task != 'write'
+        line = command(args.task, mode, hover=args.hover, auto=auto, step=args.step, page=args.page, words=args.words)
     except ValueError as error:
         parser.error(str(error))
     print(f'{TASKS[args.task][0]} · 모드 {mode}{" · 시험" if args.hover else ""}\n  {" ".join(line)}', flush=True)
