@@ -469,6 +469,7 @@ source /opt/ros/jazzy/setup.bash
 - **정답 계산:** 무작위로 만든 식 24만 개를 [sympy](https://www.sympy.org)로도 풀어 비교했습니다. 다른 것은 1개였고, 0으로 나누는 식이라 풀지 않은 이쪽이 맞았습니다. 123쪽은 안내문 네 개를 모두 맞게 구분했고, ○×문제 8개와 방정식 4개의 정답이 손으로 푼 것과 같았습니다.
 - **책의 답지와 비교:** 같은 책의 "정답 및 풀이"와 78~81쪽, 123쪽, 130~132쪽의 124문제를 비교했습니다. 계산한 114문제가 모두 같았고, 10문제는 풀지 않았습니다(역수 3개, 식 세우기 3개, 답이 두 개 3개, 괄호가 가려진 80쪽 21번). 78·79쪽의 22문제는 사람이 적은 식이고, 나머지는 로봇 사진에서 읽은 식입니다. 답지는 확인할 때만 쓰며 프로그램에 저장하지 않습니다.
 - **사진 수:** 130·131쪽의 사진별 읽기 결과를 2~5장씩 다르게 묶어 2,494번 채점했을 때 잘못 채점한 것이 없었습니다. 투표하지 않고 한 장만 믿으면 145번 중 5번 잘못 채점했습니다.
+- **흐린 사진만 있을 때(2026-12-31):** 130쪽을 왼쪽 단 사진만으로 채점하면 08번의 `4x-6`을 `4x-4`로 읽어 맞은 답을 틀림으로 판정했습니다. 책이 휜 안쪽이라 선명도가 22 이하였습니다. 두 단을 모두 찍으면 선명도 25~30인 사진이 뽑혀 바르게 채점합니다. 아직 막는 규칙은 없습니다.
 - **한계:** 실제로 틀린 답을 쓴 사진은 07번 하나뿐입니다. 나머지는 읽은 답을 다른 값으로 131번 바꿔 모두 틀림이 되는지로 확인했습니다. 한 사람의 글씨이고 고칠 때 쓴 사진이므로, 틀린 답이 섞인 새 쪽에서 다시 확인해야 합니다.
 
 ### "다 풀었어요"에 답하기
@@ -481,12 +482,35 @@ ros2 launch assistant_ai ai.launch.py voice:=true grade:=true   # cobot2_ws에�
 ros2 action send_goal /assistant/ai/grade assistant_interfaces/action/GradePage "{observation_id: 'left/20261230_180541'}"
 ```
 
-- **모델:** 시작할 때 모델을 열어 두며(약 7초) 인터넷을 쓰지 않습니다. 모델이 없는 PC에서는 위의 `cut_problems.py`를 한 번 실행해 먼저 내려받습니다. **사진 폴더를 직접 읽으므로 로봇이 사진을 저장하는 PC에서 실행해야 합니다.**
+- **모델:** 시작할 때 모델을 열어 두며(약 7초) 인터넷을 쓰지 않습니다. 모델이 없으면 켜지지 않으므로 [채점 환경 설치](#채점-환경-설치)를 먼저 합니다. **사진 폴더를 직접 읽으므로 로봇이 사진을 저장하는 PC에서 실행해야 합니다.**
 - **`observation_id`:** `left/20261230_180541` 꼴만 받습니다. 그 폴더에 사진이 없으면 `STALE_OBSERVATION`, 문제를 하나도 못 찾으면 `PAGE_UNREADABLE`입니다. 취소하면 읽던 조각까지만 읽고 멈춥니다.
 - **미리 찾기:** 로봇의 촬영 시작 신호(`scan_topics`)를 받으면, 저장되는 사진을 한 장씩 보며 문제를 찾아 둡니다. 채점 요청이 오면 아직 못 본 사진만 마저 보고 읽습니다. 신호를 못 받았거나 도중에 끊겨도 요청 뒤에 모두 보므로 **채점 결과는 같고 시간만 다릅니다.** 덜 저장된 사진은 다 저장될 때까지 기다립니다.
 - **말하는 문장:** 결과의 `detail`에 담습니다. 맞은 개수, 틀린 번호, 안 푼 번호, 못 읽은 번호를 말하고 **정답은 말하지 않습니다.** 셋 이상 이어진 번호는 "5번부터 9번까지는"으로 묶습니다.
 - **못 찾은 번호:** 사진 3장 이상에서 보인 가장 작은 번호부터 가장 큰 번호까지를 그 쪽의 문제로 봅니다. 사이에서 못 찾은 번호는 빼놓지 않고 "채점하지 못했어요"라고 말합니다. 맨 처음이나 마지막 번호가 아예 안 찍히면 빠진 것을 알지 못합니다.
 - **`GradeResult`:** `feedback`은 문항별 한마디이고 정답은 어느 칸에도 없습니다. `hint`, `student_work`, 개념 ID는 [힌트 만들기](#힌트-만들기)에서 정합니다. `page`는 [인쇄된 쪽 번호](#쪽-번호-읽기)이고, 읽지 못하면 비어 있습니다.
+
+#### 채점 환경 설치
+
+NVIDIA GPU(메모리 약 2 GB 사용)와 Python 3.12가 필요합니다. 저장소 루트에서 처음 한 번만 합니다.
+
+```bash
+python3 -m venv --without-pip .venv-vlm && touch .venv-vlm/COLCON_IGNORE
+python3 -m pip --python .venv-vlm/bin/python install -r src/assistant_ai/requirements-ocr.txt
+.venv-vlm/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('PaddlePaddle/PaddleOCR-VL-1.6'))"   # 약 1.8 GB, ~/.cache/huggingface
+```
+
+- **`paddlepaddle`과 `paddleocr`은 설치하지 않습니다.** 모델 이름은 PaddleOCR-VL이지만 `transformers`와 `torch`로 실행합니다.
+- **모델 버전:** 마지막 줄이 출력하는 폴더 이름이 `806a2faf97cd343d5b5072a34f38bcb8dc3fe2be`이면 시험할 때 쓴 것과 같습니다.
+- **음성 라이브러리와 섞지 않습니다.** `requirements-voice.txt`는 numpy 1.26.4, 채점은 numpy 2.5.5를 씁니다.
+- **도커:** 아래처럼 이미지 안에 따로 설치하고 `grade_python:=/opt/ocr/bin/python`으로 실행합니다. `--gpus all`이 필요하고, 모델(`~/.cache/huggingface`)과 로봇의 사진 폴더(`datasets/page_scan`)를 볼륨으로 연결합니다.
+
+```dockerfile
+FROM ros:jazzy-ros-base-noble
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3-pip python3-venv python3-yaml libgl1 libglib2.0-0 ros-jazzy-rmw-cyclonedds-cpp
+COPY src/assistant_ai/requirements-ocr.txt /tmp/
+RUN python3 -m venv /opt/ocr && /opt/ocr/bin/pip install --no-cache-dir -r /tmp/requirements-ocr.txt
+```
 
 #### 쪽 번호 읽기
 
