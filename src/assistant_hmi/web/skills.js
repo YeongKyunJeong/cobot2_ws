@@ -1,22 +1,23 @@
-// 실력 화면. 처음에는 취약점 목록을 보이고, 취약점·최근 푼 쪽·단원을 고르면 개념 관계도를 연다.
+// 실력 화면. 처음에는 지금 키울 개념을 보이고, 키울 개념·최근 푼 쪽·단원을 고르면 개념 관계도를 연다.
 // 판정과 단계는 백엔드가 정한다. 관계의 종류와 설명은 config/concepts.yaml에서 온다.
 import { $, api, draw, make, place, state } from './common.js';
 import { SYMBOLS } from './symbols.js';
 
-// 판정의 이름, 기준 보기에 적을 뜻과 응원. 뜻의 숫자는 config/analysis.yaml에서 온다.
+// 단계의 이름, 기준 보기에 적을 뜻과 응원. 뜻의 숫자는 config/analysis.yaml에서 온다.
 const LEVELS = {
-  WEAK: ['취약', limits => `0~${full(limits.weak_rate)}점. ${percent(limits.weak_rate)} 이상 틀린 경우예요.`, '연습하면 더 좋아질 수 있어요. 하나씩 같이 봐요!'],
-  PRACTICE: ['연습 필요', limits => `${full(limits.weak_rate) + 1}~${full(limits.practice_rate)}점. ${percent(limits.practice_rate)} 이상 틀렸거나, 바로 이어진 개념에서 ${percent(limits.weak_rate)} 이상 틀린 경우예요.`, '조금만 더 하면 금방 올라가요!'],
-  SUSPECT: ['의심', limits => `점수는 측정 중. 푼 문제가 ${limits.min_problems}개보다 적은데, 이어진 개념에서 ${percent(limits.practice_rate)} 이상 틀렸거나 푼 문제를 절반 이상 틀린 경우예요.`, '몇 문제만 풀어 보면 확실히 알 수 있어요!'],
-  MORE: ['더 풀어 보기', limits => `점수는 측정 중. 푼 문제가 ${limits.min_problems}개보다 적어서 아직 알 수 없어요.`, '몇 문제만 더 풀면 내 실력이 보여요!'],
-  GOOD: ['양호', limits => `${full(limits.practice_rate) + 1}~${full(limits.mastered_rate) - 1}점. ${percent(limits.practice_rate)}보다 적게 틀린 경우예요. 대체로 잘 풀어요.`, '잘하고 있어요. 숙달까지 얼마 안 남았어요!'],
-  MASTERED: ['숙달', limits => `${full(limits.mastered_rate)}~100점. ${limits.mastered_problems}문제 이상을 ${limits.mastered_days}일 이상에 걸쳐 풀고 ${percent(limits.mastered_rate)} 이하로 틀렸어요. 이어진 개념도 잘 풀어요.`, '정말 잘했어요. 이제 자신 있게 써먹어요!'],
+  WEAK: ['지금 키울 개념', limits => `이해도 0~${full(limits.weak_rate)}`, '연습할수록 가장 크게 오르는 곳이에요. 하나씩 같이 봐요!'],
+  PRACTICE: ['거의 다 왔어요', limits => `이해도 ${full(limits.weak_rate) + 1}~${full(limits.practice_rate)}`, '조금만 더 하면 금방 올라가요!'],
+  SUSPECT: ['확인해 볼 개념', limits => `푼 문제가 ${limits.min_problems}개보다 적은데, 이어진 개념이 아직 약하거나 푼 문제를 절반 이상 틀린 경우예요.`, '몇 문제만 풀어 보면 확실히 알 수 있어요!'],
+  MORE: ['더 풀어 보기', limits => `푼 문제가 ${limits.min_problems}개보다 적어서 아직 이해도를 잴 수 없어요.`, '몇 문제만 더 풀면 내 이해도가 보여요!'],
+  GOOD: ['잘하고 있어요', limits => `이해도 ${full(limits.practice_rate) + 1}~${full(limits.mastered_rate) - 1}`, '지금처럼만 하면 돼요!'],
+  MASTERED: ['내 것이 됐어요', limits => `이해도 ${full(limits.mastered_rate)}~100. ${limits.mastered_problems}문제 이상을 ${limits.mastered_days}일 이상에 걸쳐 풀었어요.`, '정말 잘했어요. 이제 자신 있게 써먹어요!'],
 };
-const full = rate => Math.round(100 * (1 - rate));    // 틀린 비율을 점수로 바꾼다.
+const full = rate => Math.round(100 * (1 - rate));    // 약한 정도를 이해도로 바꾼다.
 const ORDER = ['MORE', 'SUSPECT', 'WEAK', 'PRACTICE', 'GOOD', 'MASTERED'];
 const ACCURACY = ['아직 몰라요', '낮음', '보통', '높음'];
 const RADIUS = 43;
-const FIRST = 6;        // 취약점을 처음에 몇 개까지 보여 줄지
+const FIRST = 3;        // 키울 개념을 처음에 몇 개까지 보여 줄지
+const DROP = 5;         // 이해도가 이만큼 내려가면 다시 볼 때라고 알린다
 // 관계의 종류. 짧은 이름은 선 위에, 긴 문장은 눌렀을 때 나온다. 두 가지가 겹치면 앞의 것을 먼저 적는다.
 const KINDS = {
   PREREQUISITE_OF: ['선후', '앞의 개념을 먼저 알아야 해요'], OPPOSITE_OF: ['반대', '서로 반대예요'],
@@ -27,7 +28,7 @@ const BEFORE = 'PREREQUISITE_OF';
 let view = 'weak';      // 목차에서 고른 것: weak, recent, unit
 let open = null;        // 열린 관계도 {name, ids}. ids가 없으면 고른 개념과 바로 이어진 것만 보여 준다.
 let chosen = null;      // 관계도에서 고른 개념
-let every = false;      // 취약점을 모두 펼쳤는지
+let every = false;      // 키울 개념을 모두 펼쳤는지
 
 /** 개념 번호로 분석 결과를 찾아 반환한다. */
 const concept = id => state.review.concepts.find(item => item.id === id);
@@ -57,7 +58,7 @@ export function renderReview() {
   if (!state.review) return;
   const { concepts, focus, unknown_count } = state.review, tried = concepts.filter(seen), first = focus && concept(focus);
   $('review-title').textContent = !tried.length ? '문제를 풀면 여기에 개념이 하나씩 열려요'
-    : !first ? '풀어 본 개념을 모두 잘하고 있어요' : weak(first) ? `‘${first.name}’부터 다시 볼까요?` : `‘${first.name}’, 조금만 더 풀어 볼까요?`;
+    : !first ? '풀어 본 개념을 모두 잘하고 있어요' : weak(first) ? `‘${first.name}’부터 키워 볼까요?` : `‘${first.name}’, 조금만 더 풀어 볼까요?`;
   $('review-basis').textContent = !tried.length ? '한 페이지를 풀고 “선생님, 다 풀었어요”라고 말해 보세요.'
     : `풀어 본 개념 ${tried.length}개 중 ${tried.filter(learned).length}개를 잘하고 있어요.${unknown_count ? ` 개념을 알 수 없는 ${unknown_count}문제는 뺐어요.` : ''}`;
   document.querySelectorAll('#views [data-view]').forEach(button => button.setAttribute('aria-pressed', button.dataset.view === view));
@@ -77,17 +78,17 @@ function card(parts, onclick, className = '') {
   return button;
 }
 
-/** 목차에서 고른 것에 맞춰 취약점, 최근 푼 쪽, 단원을 카드로 놓는다. */
+/** 목차에서 고른 것에 맞춰 키울 개념, 최근 푼 쪽, 단원을 카드로 놓는다. */
 function renderChoices() {
   const { concepts, focus, recent, shelves } = state.review, cards = [];
   let empty = '아직 푼 문제가 없어요.';
   if (view === 'weak') {
     const found = concepts.filter(weak), shown = found.length || !focus ? found : [concept(focus)];
-    if (concepts.some(seen)) empty = '지금은 다시 볼 개념이 없어요.';
+    if (concepts.some(seen)) empty = '지금은 따로 키울 개념이 없어요. 아주 잘하고 있어요!';
     cards.push(...shown.slice(0, every ? undefined : FIRST).map(item => {
       const words = make('span', '', 'words');
       words.append(make('b', item.name), make('span', item.unit, 'muted small'),
-        make('span', `${item.tried ? `${item.tried}문제 ${item.wrong ? `중 ${item.wrong}개 틀림` : '맞힘'}` : '아직 안 풀었어요'}`, 'muted small'), grade(item, true));
+        grade(item, true), ...scale(item), make('span', missed(item), 'muted small'), ...push(item));
       return card([disc(item), words], () => show({ id: item.id }), look(item));
     }));
     if (!every && shown.length > FIRST) cards.push(card([make('b', `${shown.length - FIRST}개 더 보기`)], () => { every = true; renderChoices(); }, 'more'));
@@ -104,8 +105,8 @@ function renderChoices() {
       const items = shelf.concepts.map(concept), done = items.filter(learned).length, scored = items.filter(item => item.score !== null), again = items.filter(weak).length;
       const words = make('span', '', 'words'), bar = make('i');
       bar.style.setProperty('--done', `${100 * done / items.length}%`);
-      const mean = scored.length ? `평균 ${Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length)}점 · ` : '';
-      words.append(make('b', shelf.name), make('span', `${mean}${items.length}개 중 ${done}개 양호·숙달${again ? ` · ${again}개 다시 보기` : ''}`, 'muted small'), bar);
+      const mean = scored.length ? `평균 이해도 ${Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length)} · ` : '';
+      words.append(make('b', shelf.name), make('span', `${mean}${items.length}개 중 ${done}개를 잘해요${again ? ` · ${again}개 키우는 중` : ''}`, 'muted small'), bar);
       return card([words], () => show({ name: shelf.name, ids: shelf.concepts }));
     }));
   }
@@ -122,7 +123,7 @@ function show({ id, name, ids }) {
   $('views').scrollIntoView({ block: 'nearest' });
 }
 
-/** 원 안에 기호를, 둘레에 점수만큼 선을 그려 반환한다. */
+/** 원 안에 기호를, 둘레에 이해도만큼 선을 그려 반환한다. */
 function disc(item) {
   const box = make('span', '', 'disc'), ring = draw('svg', { viewBox: '0 0 92 92', 'aria-hidden': 'true' });
   const symbol = SYMBOLS[item.id]?.[0] ?? item.name[0], done = item.score / 100;
@@ -132,7 +133,7 @@ function disc(item) {
   return box;
 }
 
-/** 점수를 크게, 판정을 그 옆에 작게 적어 반환한다. 문제가 부족하면 점수 대신 측정 중이라고 적는다. */
+/** 이해도를 100을 기준으로 크게, 단계의 이름을 그 옆에 적어 반환한다. 문제가 부족하면 측정 중이라고 적는다. */
 function grade(item, left = false) {
   const box = make('span', '', 'grade'), need = state.review.limits.min_problems - item.tried;
   if (item.score === null) {
@@ -142,10 +143,44 @@ function grade(item, left = false) {
     return box;
   }
   const score = make('b', item.score, 'score');
-  score.append(make('small', '점'));
+  score.append(make('small', '/100'));
+  if (left) box.append(make('span', '이해도', 'muted small'));
   box.append(score, make('span', LEVELS[item.level][0], `level ${item.level}`));
   return box;
 }
+
+/** 이해도가 0~100 중 어디쯤이고 다음 단계가 어디인지 보여 주는 눈금을 반환한다. 측정 중이면 빈 목록이다. */
+function scale(item, names = false) {
+  if (item.score === null) return [];
+  const { limits } = state.review, marks = [limits.weak_rate, limits.practice_rate, limits.mastered_rate].map(full);
+  const box = make('span', '', 'scale'), bar = make('span', '', 'bar'), edges = [0, ...marks, 100];
+  box.setAttribute('aria-hidden', 'true');
+  bar.style.setProperty('--at', `${item.score}%`);
+  bar.append(...marks.map(mark => { const tick = make('i'); tick.style.left = `${mark}%`; return tick; }));
+  box.append(bar);
+  if (names) {
+    const row = make('span', '', 'marks-row');
+    row.append(...edges.map(mark => { const text = make('span', mark); text.style.left = `${mark}%`; return text; }));
+    box.append(row);
+  }
+  return [box];
+}
+
+/** 이 개념 때문에 틀린 문제 수와 오답률을 문장으로 반환한다. */
+function missed(item) {
+  if (!item.tried) return '아직 안 풀었어요';
+  return `${item.tried}문제 중 ${item.wrong}개 틀림${item.rate === null ? '' : ` · 오답률 ${percent(item.rate)}`}`;
+}
+
+/** 얼마나 올랐는지와 다음 목표를 짧게 적어 반환한다. 내려갔으면 숫자 대신 다시 볼 때라고 알린다. */
+function push(item) {
+  const { limits } = state.review, lines = [];
+  if (item.change > 0) lines.push(make('span', `▲ ${limits.trend_days}일 전보다 +${item.change}`, 'up small'));
+  else if (item.change <= -DROP) lines.push(make('span', '다시 볼 때가 됐어요', 'muted small'));
+  if (item.goal && item.score !== null) lines.push(make('span', `${item.goal.count}문제만 더 맞히면 ‘${LEVELS[item.goal.level][0]}’`, 'goal small'));
+  return lines;
+}
+
 /** 동그라미 모양을 정하는 이름을 반환한다. 풀어 보지 않은 개념은 점선으로 그린다. */
 const look = item => `${item.level}${seen(item) ? '' : ' NONE'}`;
 
@@ -289,15 +324,16 @@ function explain(link, spot, group) {
   box.style.top = `${spot.y + 16}px`;
 }
 
-/** 이렇게 판정한 까닭을 학생에게 할 말로 반환한다. */
+/** 이해도가 이렇게 나온 까닭을 학생에게 할 말로 반환한다. */
 function why(item) {
-  const { tried, wrong, near, far, reason, level } = item, { limits } = state.review;
-  const own = !tried ? '아직 풀어 보지 않은 개념이에요.' : wrong ? `${tried}문제 중 ${wrong}개를 틀렸어요.` : `${tried}문제를 ${tried > 1 ? '모두 ' : ''}맞혔어요.`;
-  if (reason === 'near') return `${own} 그런데 바로 이어진 개념에서 ${percent(near.rate)}를 틀렸어요.`;
-  if (reason === 'far') return `${own} 그런데 한 번 더 건너 이어진 개념에서 ${percent(far.rate)}를 틀렸어요.`;
-  if (reason === 'days') return `${own} 다른 날에도 맞히면 숙달이에요.`;
-  if (reason === 'count') return `${own} ${(level === 'MORE' ? limits.min_problems : limits.mastered_problems) - tried}문제를 더 풀면 ${level === 'MORE' ? '실력을 볼 수 있어요.' : '숙달인지 알 수 있어요.'}`;
-  return own;
+  const { tried, wrong, reason, level } = item, { limits } = state.review, others = item.evidence.filter(found => !found.direct).length;
+  const own = !tried ? '아직 풀어 보지 않은 개념이에요.' : wrong ? ''    // 틀린 수는 바로 위에 이미 적었다.
+    : others ? '이 개념 때문에 틀린 문제는 없어요.' : `${tried}문제를 ${tried > 1 ? '모두 ' : ''}맞혔어요.`;
+  const more = others ? ` 함께 나온 다른 개념에서 막힌 ${others}문제는 조금만 반영했어요.` : '';
+  if (reason === 'near') return `${own}${more} 바로 이어진 개념이 아직 약해서 이 개념도 함께 보면 좋아요.`;
+  if (reason === 'days') return `${own}${more} 다른 날에도 맞히면 ‘${LEVELS.MASTERED[0]}’가 돼요.`;
+  if (reason === 'count') return `${own}${more} ${(level === 'MORE' ? limits.min_problems : limits.mastered_problems) - tried}문제를 더 풀면 ${level === 'MORE' ? '이해도를 볼 수 있어요.' : `‘${LEVELS.MASTERED[0]}’에 도전할 수 있어요.`}`;
+  return (own + more).trim();
 }
 
 /** 푼 문제가 많을수록 차오르는 분석 정확도를 그려 반환한다. */
@@ -321,7 +357,7 @@ function fillCriteria() {
     return row;
   }));
   $('criteria-accuracy').textContent = `푼 문제가 많을수록 정확해져요. ${low}개부터 낮음, ${middle}개부터 보통, ${high}개부터 높음이에요.`;
-  $('criteria-retry').textContent = `혼자 힘으로 마지막에 낸 답으로 계산해요. ${retryRule(limits)}`;
+  $('criteria-retry').textContent = `혼자 힘으로 마지막에 낸 답만 세요. ${retryRule(limits)}`;
 }
 
 /** 틀린 문제를 언제 다시 풀면 맞은 것으로 세는지 알려 주는 문장을 반환한다. */
@@ -331,7 +367,9 @@ const retryRule = limits => `힌트나 풀이를 본 문제는 ${limits.retry_da
 function wrongRow(found) {
   const row = make('li');
   row.append(make('span', place(found), 'muted small'), make('span', found.text, 'math'));
+  if (found.hard) row.append(make('p', '어려운 문제에 도전했어요!', 'cheer small'));
   if (found.cause) row.append(make('p', '이 개념에서 헷갈린 것으로 보여요', 'muted small'));
+  else if (!found.direct) row.append(make('p', '함께 나온 다른 개념에서 막힌 문제예요', 'muted small'));
   return row;
 }
 
@@ -345,20 +383,21 @@ function meaning(item) {
   return [box];
 }
 
-/** 고른 개념의 뜻, 판정과 까닭, 분석 정확도, 틀린 문제, 먼저 볼 개념 하나를 적는다. */
+/** 고른 개념의 뜻, 이해도와 오답률, 까닭, 분석 정확도, 틀린 문제, 먼저 볼 개념 하나를 적는다. */
 function renderDetail() {
   const item = concept(chosen);
   const head = make('div', '', 'skill-head'), names = make('div');
   names.append(make('p', item.unit, 'muted small'), make('h2', item.name), grade(item, true));
   head.append(disc(item), names);
   const verdict = make('div');
-  verdict.append(make('p', why(item), 'strong'), make('p', LEVELS[item.level][2], 'cheer'));
+  verdict.append(...scale(item, true), make('p', missed(item), 'strong'), ...(why(item) ? [make('p', why(item))] : []), ...push(item), make('p', LEVELS[item.level][2], 'cheer'));
+  verdict.className = 'verdict-box';
   const parts = [head, ...meaning(item), verdict, accuracy(item)];
   const wrong = item.evidence.map(wrongRow);
   if (wrong.length) {
     const list = make('ul', '', 'evidence');
     list.append(...wrong.slice(0, 2));
-    parts.push(make('h3', `틀린 문제 ${wrong.length}개`), make('p', retryRule(state.review.limits), 'muted small'), list);
+    parts.push(make('h3', `다시 보면 좋은 문제 ${wrong.length}개`), make('p', retryRule(state.review.limits), 'muted small'), list);
     if (wrong.length > 2) {
       const more = make('details'), rest = make('ul', '', 'evidence');
       rest.append(...wrong.slice(2));

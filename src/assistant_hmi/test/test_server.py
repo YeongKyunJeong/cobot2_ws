@@ -338,8 +338,8 @@ def test_weakness_follows_the_web(env, problems):
         assert give(client, problem(problems, name), '99').json()['correct'] is False
         assert levels()[1]['tried_count'] == number
     found, body = levels()
-    assert found['transpose'] == ('WEAK', 3, 3) and body['focus'] == 'divide'
-    # 나눗셈과 이항이 똑같으면 교재에서 앞선 것이 먼저다.
+    assert found['transpose'] == ('WEAK', 3, 1) and body['focus'] == 'divide'
+    # 세 문제를 모두 틀렸지만 이항이 대표 개념인 것은 하나다. 나눗셈과 이항이 똑같으면 교재에서 앞선 것이 먼저다.
     assert found['equality_property'] == ('SUSPECT', 0, 0)         # 바로 이어진 이항에서 틀렸다.
     assert '이항하면' not in str(body)
     assert [(u['name'], u['tried'], u['wrong']) for u in body['units']] == [
@@ -357,6 +357,6 @@ def test_weakness_follows_the_web(env, problems):
     give(client, lcm, '1')                                        # 도움 받은 답은 세지 않는다.
     assert levels()[1]['tried_count'] == 6
     give(client, problem(problems, 'transpose'), '-4')            # 스스로 다시 풀면 줄어든다.
-    assert levels()[0]['transpose'] == ('WEAK', 3, 2)
+    assert levels()[0]['transpose'] == ('PRACTICE', 3, 0)
     login(client, prefix + 'b')
     assert levels()[1]['tried_count'] == 0

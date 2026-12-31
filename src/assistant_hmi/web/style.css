@@ -1,6 +1,6 @@
 /* 학생 웹의 모양. 표지의 색을 쓴다: 남색(글자와 가장 중요한 버튼), 파랑(누를 것과 지금 하는 일), 금색(펜이 그은 밑줄과 익힌 것), 빨간 색연필(채점).
    보는 사람의 눈에 맞춘 규칙
-   1. 색은 한 역할만 맡는다. 남색으로 채운 버튼은 한 화면에 하나, 빨강은 채점과 다시 볼 것에만 쓴다. (색·크기는 눈길을 먼저 끄는 특징)
+   1. 색은 한 역할만 맡는다. 남색으로 채운 버튼은 한 화면에 하나, 빨강은 채점과 헷갈리는 관계에만 쓴다. 키울 개념은 혼내는 것처럼 보이지 않게 파랑으로 쓴다. (색·크기는 눈길을 먼저 끄는 특징)
    2. 채점과 단계는 색만으로 구분하지 않고 모양과 글자를 함께 쓴다. (색각 이상)
    3. Day는 밝은 바탕에 어두운 글자를 쓰고(긍정 대비가 읽기에 유리), Night는 어두운 방에서 눈부시지 않게 뒤집는다. 색은 모두 아래 변수로만 바꾼다.
    4. 학습 중 화면은 책상에서 1m 떨어져 보므로 글자를 28px 이상으로 둔다. (시야각 약 22분)
@@ -160,7 +160,7 @@ aside { display: grid; gap: 14px; align-content: start; }
 .why { position: absolute; z-index: 2; width: min(100%, 320px); background: var(--paper); border: 1px solid var(--blue); border-radius: 10px; padding: 14px 18px; box-shadow: var(--shadow); }
 .tier { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px 16px; }
 .skill { display: grid; justify-items: center; align-content: start; gap: 2px; width: 172px; padding: 12px 8px; border-color: transparent; border-radius: 12px; background: var(--page); line-height: 1.4; }
-.skill b { margin-top: 8px; } .skill small { color: var(--muted); font-weight: 400; font-size: .88rem; text-wrap: balance; } .skill.weak small { color: var(--pencil); }
+.skill b { margin-top: 8px; } .skill small { color: var(--muted); font-weight: 400; font-size: .88rem; text-wrap: balance; } .skill.weak small { color: var(--blue-dark); }
 .skill:hover:enabled { background: var(--paper); border-color: var(--line); color: inherit; }
 .skill[aria-pressed=true] { background: var(--paper); border-color: var(--blue); box-shadow: var(--shadow); }
 .disc { position: relative; display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: var(--paper); font-family: "Liberation Serif", "Times New Roman", "Noto Serif CJK KR", serif; font-size: 1.55rem; font-weight: 400; white-space: nowrap; }
@@ -169,7 +169,7 @@ aside { display: grid; gap: 14px; align-content: start; }
 .NONE .disc { color: var(--muted); } .NONE .track { stroke: var(--edge); stroke-dasharray: 5 5; stroke-width: 1.5; }
 .GOOD .disc { background: var(--gold-soft); } .MASTERED .disc { background: var(--board); color: #f0cf8d; }
 #skill { display: grid; gap: 14px; } #skill h3 { margin-top: 10px; }
-.skill-head { display: flex; align-items: center; gap: 20px; } .skill-head h2 { font-size: 1.5rem; line-height: 1.35; } .stage { font-weight: 700; color: var(--gold-dark); } .stage.weak { color: var(--pencil); }
+.skill-head { display: flex; align-items: center; gap: 20px; } .skill-head h2 { font-size: 1.5rem; line-height: 1.35; } .stage { font-weight: 700; color: var(--gold-dark); } .stage.weak { color: var(--muted); }
 .meaning { display: grid; gap: 8px; } .example { background: var(--page); border-radius: var(--radius); padding: 10px 14px; } .example b { margin-right: 10px; color: var(--blue-dark); }
 .steps { display: flex; gap: 5px; margin-top: 6px; } .steps i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); } .steps .on { background: var(--gold); }
 .evidence li { padding: 12px 0; border-top: 1px solid var(--line); } .evidence .math { margin-left: 12px; font-size: 1.25em; }
@@ -197,7 +197,12 @@ dialog { border: 0; border-radius: 12px; padding: 30px; width: min(92vw, 440px);
 .grade { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .skill .grade { justify-content: center; gap: 0 7px; }
 .score { font-family: var(--serif); font-size: 1.7rem !important; line-height: 1.25; font-weight: 700; } .score small { font-size: .55em !important; margin-left: 1px; color: inherit !important; } .skill .score { font-size: 1.3rem !important; margin: 0; } .skill-head .score { font-size: 2.7rem !important; }
 .grade .level { font-size: .84rem; font-weight: 700; } .measuring { color: var(--muted); font-weight: 700; } .skill .measuring { font-size: .9rem; font-weight: 400; }
-.level { white-space: nowrap; color: var(--gold-dark); } .level.WEAK, .level.PRACTICE, .level.SUSPECT { color: var(--pencil); } .cheer { color: var(--gold-dark); }
+.level { white-space: nowrap; color: var(--gold-dark); } .level.WEAK, .level.PRACTICE, .level.SUSPECT { color: var(--blue-dark); }
+/* 이해도 눈금. 흰 틈은 단계가 바뀌는 곳이다. */
+.scale { display: block; margin: 4px 0; } .bar { position: relative; display: block; height: 8px; border-radius: 4px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--at) 100% no-repeat var(--line); overflow: hidden; }
+.words .bar i, .bar i { position: absolute; top: 0; width: 2px; height: 100%; margin: 0 0 0 -1px; border-radius: 0; background: var(--paper); }
+.marks-row { position: relative; display: block; height: 1.5em; margin-top: 2px; color: var(--muted); font-size: .8rem; } .marks-row span { position: absolute; transform: translateX(-50%); } .marks-row span:first-child { transform: none; } .marks-row span:last-child { transform: translateX(-100%); }
+.verdict-box { display: grid; gap: 6px; } .up { color: var(--gold-dark); font-weight: 700; } .goal { color: var(--blue-dark); font-weight: 700; } .cheer { color: var(--gold-dark); }
 #big { width: min(92vw, 900px); text-align: center; } #big .math { font-size: clamp(2.6rem, 10vw, 5.5rem); margin: 20px 0 34px; }
 #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--fill); color: #fff; padding: 12px 22px; border-radius: var(--radius); width: max-content; max-width: 90vw; z-index: 5; }
 

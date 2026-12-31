@@ -6,7 +6,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLineEdit,
                              QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
-from .operator_widgets import (AI, CHECKS, GRIPPER, INTENTS, MODES, OBJECTS, PHASES,
+from .operator_widgets import (AI, AI_PARTS, CHECKS, GRIPPER, INTENTS, MODES, OBJECTS, PHASES,
                                PROBLEM_PHASES, ROBOT, STEP_MARKS, UNKNOWN, VERDICTS, ChatView, card, clear,
                                event_row, fill, label, local_time, show, side_by_side, table)
 
@@ -111,6 +111,14 @@ class StatusPage(QWidget):
             box.addWidget(self.values[name])
             tiles.addWidget(self.tiles[name], 0, column)
             tiles.setColumnStretch(column, 1)
+        self.parts, self.part_values = QFrame(objectName='tile'), {}    # AI 기능별 상태. 팀과 연결했을 때만 보인다.
+        parts = QHBoxLayout(self.parts)
+        parts.setContentsMargins(14, 10, 14, 10)
+        parts.setSpacing(18)
+        for name, text in AI_PARTS.items():
+            self.part_values[name] = label('', 'value')
+            parts.addLayout(side_by_side(label(text, 'muted'), self.part_values[name], None), 1)
+        tiles.addWidget(self.parts, 1, 0, 1, 6)
 
         self.problem_number, self.problem = label('', 'muted'), label('', 'formula')
         self.problem.setWordWrap(True)
@@ -240,16 +248,37 @@ class StatusPage(QWidget):
             UNKNOWN if robot.get('gripper_state') == 'UNKNOWN' else ('없음', 'plain'),
             '카메라': UNKNOWN if ai.get('camera_ready') is None else
             ('준비됨', 'plain') if ai['camera_ready'] else ('사용 불가', 'bad'),
-            'AI': AI.get(ai.get('state'), UNKNOWN),
+            'AI': ai_tile(ai),
             '풀이 검산': CHECKS.get(task['check_state'], UNKNOWN) if task else ('-', 'plain'),
             '기록 저장': ('저장 실패', 'bad') if view and (view['db_down'] or view['rejected'])
             else ('정상', 'plain')}
+        self.parts.setVisible(bool(online and ai.get('parts')))
+        for name, part in ai.get('parts', {}).items():
+            # 켜지 않은 기능은 고장이 아닐 수 있어 색을 켜지 않는다.
+            show(self.part_values[name], ('꺼짐', 'plain') if part['state'] == 'OFFLINE'
+                 else AI.get(part['state'], (part['state'], 'plain')))
+            self.part_values[name].setToolTip(' '.join(filter(None, (part['code'], part['detail']))))
         for name, value in values.items():
             # 연결이 끊긴 원인은 위쪽 한 곳만 색으로 알린다. 모든 칸이 켜지면 원인을 찾기 어렵다.
             text, tone = value if online else (UNKNOWN[0], 'plain')
             show(self.values[name], (text, tone))
             if name in self.tiles:
                 set_tone(self.tiles[name], tone if tone in ('warn', 'bad') else 'plain')
+
+
+def ai_tile(ai):
+    """AI 칸에 보일 (글자, 색)을 반환한다. 이상, 준비 중, 일하는 중 순서로 하나를 고른다.
+
+    모의 실행은 상태가 하나뿐이라 그대로 보인다. 켜지 않은 기능은 고장이 아닐 수 있어 세지 않는다.
+    """
+    if not ai.get('parts'):
+        return AI.get(ai.get('state'), UNKNOWN)
+    states = [(AI_PARTS[name], *AI.get(part['state'], (part['state'], 'info')))
+              for name, part in ai['parts'].items() if part['state'] != 'OFFLINE']
+    for tone in ('bad', 'warn', 'info'):
+        if found := [(name, text) for name, text, color in states if color == tone]:
+            return f'{found[0][0]} {found[0][1]}', tone
+    return '대기', 'good'
 
 
 class EventsPage(QWidget):

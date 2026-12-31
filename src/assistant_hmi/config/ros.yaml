@@ -14,7 +14,8 @@ manager:
   recover_service: /assistant/task/recover   # 작업 관리자에 아직 없다. 없어도 켜진다.
   state_topic: /assistant/task/state
   robot_topic: /assistant/robot/state   # 로봇 서버(assistant_robot)가 보낸다.
-  ai_topic: /assistant/ai/state         # 아직 보내는 노드가 없다. 생기면 관리자 앱에 바로 보인다.
+  ai_topic: /assistant/ai/state         # 뒤에 ai_parts의 이름을 붙여 기능마다 하나씩 받는다. 1초마다 온다.
+  ai_parts: [interpret, solve, camera, voice, vision, grade]   # voice, vision, grade는 그 노드를 켰을 때만 온다.
   camera_topic: /camera/color/image_raw/compressed   # 관리자 앱의 카메라 화면을 열었을 때만 받는다.
   # 아래 셋은 관리자 앱의 카메라 화면에서 포인트클라우드를 그릴 때만 받는다. joint는 두산 드라이버가 보낸다.
   depth_topic: /camera/aligned_depth_to_color/image_raw

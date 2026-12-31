@@ -44,6 +44,7 @@ AI = {'OFFLINE': ('연결 안 됨', 'bad'), 'LOADING': ('준비 중', 'warn'), '
       'READING': ('교재 판독 중', 'info'), 'GRADING': ('채점 중', 'info'),
       'SPEAKING': ('음성 안내 중', 'info'), 'SOLVING': ('풀이 생성 중', 'info'),
       'CHECKING': ('결과 확인 중', 'info'), 'ERROR': ('오류', 'bad'), 'UNKNOWN': UNKNOWN}
+AI_PARTS = {'interpret': '요청 이해', 'solve': '풀이', 'camera': '카메라', 'voice': '음성', 'vision': '물건 인식', 'grade': '채점'}
 CHECKS = {'PASSED': ('통과', 'good'), 'FAILED': ('실패', 'bad'), 'UNKNOWN': ('확인 불가', 'warn'),
           '': ('아직 없음', 'plain')}
 OBJECTS = {**ITEM_NAMES, 'board_marker': '마카'}
