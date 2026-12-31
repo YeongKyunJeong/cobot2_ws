@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 import yaml
+from scipy.spatial.transform import Rotation
 
 from assistant_hmi import path_block
 from assistant_hmi.messages import student_message
@@ -31,6 +32,10 @@ def ended(detail, phase='FAILED', code='PLAN_FAILED'):
     ('판서 보드나 그 바로 옆에 새 물건(520, 100)이 있음. 치워 주세요', '지나갈 길이 막혔어요', True),
     ('물건을 가까이서 볼 자리가 모두 막힘: 가야 할 자리가 새 물건(300, 20)에 막힘. 치워 주세요', '지나갈 길이', True),
     ('놓을 곳에 물건이나 책이 있음 / 둘레 26 cm 안에서 대신 놓을 빈 자리도 못 찾음', '놓을 자리가 막혔어요', True),
+    ('놓을 곳에서 집게를 벌리면 새 물건에 닿음', '놓을 자리가 막혔어요', True),
+    ('손가락이 내려올 자리에 높이 62 mm인 물건이 있음. 물건을 옆이 빈 곳으로 옮겨 주세요', '펜 바로 옆에', True),
+    ('물건을 찾거나 재지 못했습니다. 손가락이 지나갈 자리에 물건이 있음: [801.0, -90.0, 280.0] mm 근처. 책 양옆을 비워 주세요', '바로 옆에', True),
+    ('이 자리의 펜은 집을 수 없음: 펜이 연필꽂이와 너무 가까움: 82 mm', '연필꽂이에 너무 붙어', True),
     ('곧게 가는 길이 cup에 막힘. 치워 주세요', '관리자에게', False)])
 def test_blocked_words(detail, words, clear):
     """막힌 까닭에 맞게 말하고, 원래 있는 물건이면 학생에게 치우라고 하지 않는다."""
@@ -101,7 +106,7 @@ def test_student_gets_the_photo_until_the_next_task(env):
     while not view['blocked']['photo'] and time.monotonic() < end:
         time.sleep(.02)
         view = client.get('/api/current').json()
-    assert view['blocked'] == {'place': False, 'photo': True} and '물건을 치우고' in view['message']
+    assert view['blocked'] == {'kind': 'PATH', 'item': '펜', 'photo': True} and '물건을 치우고' in view['message']
     photo = client.get(f'/api/tasks/{task}/blocked.jpg')
     assert photo.headers['content-type'] == 'image/jpeg' and read(photo.content) is not None
     login(client, prefix + 'b')
@@ -110,3 +115,46 @@ def test_student_gets_the_photo_until_the_next_task(env):
     client.post('/api/mock/scenario', json={'name': 'NORMAL'})
     ask(client, '펜 가져다줘')
     assert wait(client, 'SUCCEEDED')['blocked'] is None
+
+
+def test_photo_shows_what_is_beside(tmp_path):
+    """펜 옆에 손가락이 내려올 자리를 막은 물건에만 상자를 그린다. 반대쪽이나 먼 물건에는 그리지 않는다."""
+    pose = np.array(yaml.safe_load(path_block.POSES.read_text(encoding='utf-8'))['pen_desk_grasp']['tcp_base_mm_deg'], float)
+    pose[:2] += [30, -12]
+    close = Rotation.from_euler('ZYZ', pose[3:], degrees=True).as_matrix()[:2, 0]
+    close /= np.linalg.norm(close)
+    tcp = np.array([*pose[:2], pose[2] + 330, *pose[3:]])
+    camera, turn = path_block.camera_at(tcp)
+    down, right = np.indices((720, 1280))
+    rays = turn.apply(np.stack([(right - 640) / 910, (down - 360) / 910, np.ones(right.shape)], -1).reshape(-1, 3))
+    floor = pose[2] - 10
+    depth, image = (floor - camera[2]) / rays[:, 2], np.full((720 * 1280, 3), 200, np.uint8)
+    centers = pose[:2] + close * 58, pose[:2] + close * 160              # 막은 것과 멀리 있어 괜찮은 것
+    for center, gray in zip(centers, (60, 120)):
+        top = (floor + 50 - camera[2]) / rays[:, 2]
+        on = (np.abs((camera + rays * top[:, None])[:, :2] - center) < 14).all(1)
+        depth[on], image[on] = top[on], gray
+    np.savez(tmp_path / 'a.npz', depths=np.stack([depth.reshape(720, 1280)] * 3).astype(np.uint16), lens=LENS, tcp=tcp)
+    cv2.imwrite(str(tmp_path / 'a.png'), image.reshape(720, 1280, 3))
+    log = tmp_path / 'route_run.log'
+    log.write_text('12-31 10:00:09 잡는 자리: 저장한 곳에서 X +30.0, Y -12.0 mm, 회전 +0도\n', encoding='utf-8')
+    detail = '손가락이 내려올 자리에 높이 50 mm인 물건이 있음. 물건을 옆이 빈 곳으로 옮겨 주세요'
+    show = lambda text, item='pen': path_block.beside_photo(text, item, 0, {item: tmp_path}, log)
+    seen = read(show(detail))
+    assert seen.shape[1] < 500 and (abs(seen.astype(int) - 60) < 8).sum() > 500       # 막은 것이 확대된 사진에 있다.
+    book = '손가락이 지나갈 자리에 물건이 있음: [{:.1f}, {:.1f}, {:.1f}] mm 근처. 책 양옆을 비워 주세요'.format(*centers[0], floor + 50)
+    assert (abs(read(show(book, 'math_book')).astype(int) - 60) < 8).sum() > 500
+    log.unlink()
+    assert show(detail) is None                                         # 자리를 모르면 글로만 알린다.
+    assert read(show('펜이 연필꽂이와 너무 가까움: 82 mm')).shape == (720, 1280)
+    assert path_block.beside_photo(detail, 'pen', time.time() + 9, {'pen': tmp_path}, log) is None
+
+
+def test_student_is_told_what_is_beside(env):
+    """집을 물건의 옆이 막히면 무엇의 옆인지 알려 준다."""
+    client, _, prefix = env
+    login(client, prefix + 'a')
+    client.post('/api/mock/scenario', json={'name': 'GRASP_BLOCKED'})
+    ask(client, '펜 가져다줘')
+    view = wait(client, 'FAILED')
+    assert (view['blocked']['kind'], view['blocked']['item']) == ('BESIDE', '펜') and '바로 옆에' in view['message']

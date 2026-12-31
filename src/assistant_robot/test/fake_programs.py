@@ -1,7 +1,7 @@
 """실기 실행부 시험에서 로봇 프로그램의 main()만 대신하는 대체 장비. 실제 로봇, 그리퍼, 카메라에 접근하지 않는다.
 
 scripts/를 임시 폴더에 복사한 뒤 각 프로그램 끝에 이 파일의 main을 덮어쓴다(install). 옮기는 순서, Enter 확인,
-진행 보고는 복사한 실제 코드(pen_pick, book_pick, desk_vision, eraser_vision, board_write, assistant_grasp)가 그대로 한다.
+진행 보고는 복사한 실제 코드(pen_pick, book_pick, desk_vision, eraser_vision, board_write, board_cycle, assistant_grasp)가 그대로 한다.
 시험 상황은 환경변수 SCENE으로 고른다. 실제로 한 일은 calls.txt, 집게 상태는 hand.json에 남는다.
 """
 import fcntl
@@ -21,7 +21,7 @@ PROGRAMS = {
     'eraser_vision': 'main = fakes.eraser\nfind_eraser = fakes.look\nmeasure = fakes.measure\n',
     'book_vision': 'main = fakes.book\nshoot = fakes.look\nmeasure = decide = fakes.measure\n',
     'route_run': 'main = fakes.route\n',
-    'board_write': 'main = fakes.board\n',
+    'board_cycle': 'main = fakes.board\n',
     'recover_home': 'main = fakes.recover\n',
     'mode2': 'main = fakes.grasp\n'}
 NEEDED = ('cup_pen', 'find_eraser', 'measure', 'shoot', 'decide', 'main')
@@ -251,8 +251,10 @@ def grasp():
 
 def board():
     """판서. 실제 board_write.write와 pen_real.execute가 실측 설정으로 만든 경로를 그대로 따라간다."""
+    import board_cycle
     import board_write
     from assistant_robot import pen_real as pen
+    board_write.canceled = lambda: board_cycle.canceled()
     from assistant_robot.pen_path import generate, vector
     from assistant_robot.pen_route import pen_strokes
     lines = sys.argv[sys.argv.index('--') + 1:]

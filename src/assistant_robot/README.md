@@ -141,7 +141,7 @@ python3 scripts/recover_home.py plan   # 이동 없이 지금 자세에서 갈 �
 python3 scripts/board_write.py plan -- '2x=11-3' '2x=8' 'x=4'   # 이동 없이 글자, 보드 범위와 획 수만 확인
 ```
 
-- **풀이를 요청하기 전에 보드가 비었는지 눈으로 확인한다.** 카메라로 확인하지 않고 자동으로 지우지도 않으므로, 남은 글씨가 있으면 그 위에 겹쳐 쓴다.
+- **쓰기 전에 카메라로 보드를 확인한다.** 서버는 `board_write.py`를 감싼 [board_cycle.py](../../scripts/board_cycle.py)를 실행한다. 지금 자리에서 보드 위로 가서 찍고, 글씨가 없으면 바로 쓴다. 남아 있으면 보드 지우개를 찾아 지운 뒤 다시 찍어 확인하고 쓴다. 두 번 지워도 남으면 쓰지 않고 끝낸다. 그래서 판서에도 카메라가 켜져 있어야 한다. 확인만 해 보려면 `python3 scripts/board_cycle.py look`을 쓴다. **실물로는 아직 확인하지 않았다.**
 - 빈 줄, 쓸 수 없는 글자, 보드를 벗어나는 수식은 움직이기 전에 `EMPTY_BOARD_LINES`, `UNSUPPORTED_GLYPH`, `BOARD_BOUNDS_EXCEEDED`로 거절한다.
 - 피드백은 `GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING`이다. `WRITING_ANSWER`는 마지막 줄의 첫 획을 긋기 직전이며, 작업 관리자가 이때 해설을 읽게 한다. 시간으로 어림한 값이 아니다.
 - 쓰는 중에 취소하면 긋던 획까지만 쓰고, 마카를 돌려놓고 HOME까지 간 다음 `CANCELED`로 끝난다.
@@ -160,7 +160,7 @@ python3 scripts/board_write.py plan -- '2x=11-3' '2x=8' 'x=4'   # 이동 없이 
 | [board_check.py](assistant_robot/board_check.py) | 판서할 수식을 쓸 수 있는지 검사 |
 | [action_bridge.py](../../scripts/action_bridge.py) | 자식 안에서 진행 상황을 파이프로 보내고 취소를 Ctrl+C로 바꾼다 |
 
-실행할 프로그램은 [robot_mode.py](../../scripts/robot_mode.py)의 `TASKS`와 `command()`가 정한다. 판서만 `board_write.py`를 쓴다. `robot_mode.py`의 `write`는 취소를 받지 않고 진행을 알리지 않기 때문이다. 진행 상황은 [book_pick.py](../../scripts/book_pick.py)와 [pen_pick.py](../../scripts/pen_pick.py)의 `report()` 호출, 모드 2의 `Session`·`Worker` 함수에서 나온다. 화면의 글은 읽지 않는다. **이 함수들의 이름이나 순서를 바꾸면 `test_real_runner.py`를 함께 돌려 본다.**
+실행할 프로그램은 [robot_mode.py](../../scripts/robot_mode.py)의 `TASKS`와 `command()`가 정한다. 판서만 `board_cycle.py`를 쓴다. `robot_mode.py`의 `write`는 취소를 받지 않고 진행을 알리지 않기 때문이다. 진행 상황은 [book_pick.py](../../scripts/book_pick.py)와 [pen_pick.py](../../scripts/pen_pick.py)의 `report()` 호출, 모드 2의 `Session`·`Worker` 함수에서 나온다. 화면의 글은 읽지 않는다. **이 함수들의 이름이나 순서를 바꾸면 `test_real_runner.py`를 함께 돌려 본다.**
 
 - `OK`의 근거는 목표 자세 도달, 집게 열림, 이탈과 HOME 도착, 끝난 뒤 새로 읽은 정지·안전·집게 상태다. 종료 코드만으로 성공하지 않는다.
 - 모드 1의 지우개는 잡아도 RG2 신호가 없다. 들었는지 확인하지 못했다고 `detail`에 적고 보유 ID는 비워 둔다. 그래서 **헛집어도 끝까지 가면 `OK`가 나올 수 있다.** 놓인 지우개를 눈으로 확인한다.

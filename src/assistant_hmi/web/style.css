@@ -107,6 +107,8 @@ main { max-width: 1220px; margin: 0 auto; padding: 30px 20px 56px; }
 .running h1 { font-size: clamp(2.1rem, 5.4vw, 3.6rem); }
 .trouble h1 { color: var(--pencil); }
 .sheet-title { font-weight: 700; margin: 16px 0 10px; }
+.swap { justify-self: start; align-self: start; width: auto; margin: 14px 0 4px; } .swap[hidden] { display: none; }
+.sheet-pages { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; } .sheet-pages[hidden] { display: none; } .sheet-pages [aria-pressed=true] { background: var(--fill); border-color: var(--fill); color: #fff; }
 #stage .sheet li { font-size: 1.08rem; }
 .flow { display: flex; flex-wrap: wrap; gap: 8px 0; margin: 14px 0; font-size: 1.15rem; font-weight: 700; color: var(--faint); }
 .flow li:not(:last-child)::after { content: ""; display: inline-block; width: 34px; height: 1px; margin: 0 14px; background: var(--edge); vertical-align: .3em; }

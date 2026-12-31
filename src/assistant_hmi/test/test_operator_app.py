@@ -21,9 +21,11 @@ from PyQt5.QtGui import QImage  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
+from assistant_hmi import path_study  # noqa: E402
 from assistant_hmi.motion import Motion  # noqa: E402
 from assistant_hmi.operator_app import STYLE, OperatorWindow  # noqa: E402
 from assistant_hmi.operator_link import Api, StatusLink  # noqa: E402
+from assistant_hmi.operator_pages import ai_tile  # noqa: E402
 from assistant_hmi.plan_trace import PlanTrace  # noqa: E402
 from assistant_hmi.records import connect  # noqa: E402
 from assistant_hmi.server import create_app, load_yaml  # noqa: E402
@@ -254,7 +256,7 @@ def test_reset_student_password(desk, monkeypatch):
 
 def test_manual_control(desk, monkeypatch):
     """누르는 동안만 움직이고, 긴급 정지 뒤에는 확인하고 해제해야 다시 움직인다."""
-    app, window, client, _, _ = desk
+    app, window, client, _, (server, _) = desk
     page = window.manual
     monkeypatch.setattr(page, 'confirm', lambda *_: True)
     monkeypatch.setattr(QMessageBox, 'question', lambda *_: QMessageBox.Yes)
@@ -286,6 +288,17 @@ def test_manual_control(desk, monkeypatch):
     page.unlock.click()
     until(app, lambda: button.isEnabled() and not page.unlock.isVisible())
 
+    page.clear.click()
+    until(app, lambda: '이미 정상' in page.reason.text() and page.clear.isEnabled())
+    robot = server.config.app.state.service.manual.robot
+    robot.safety_state = 'PROTECTIVE_STOP'
+    page.clear.click()
+    until(app, lambda: '해제했습니다' in page.reason.text())
+    assert robot.safety_state == 'NORMAL'
+    shoot(window, 'manual_cleared')
+    page.tell('')
+    assert '해제했습니다' not in page.reason.text()
+
     page.method_buttons['TEACH'].click()
     until(app, lambda: window.view['manual']['method'] == 'TEACH' and page.guide.isEnabled())
     assert not button.isEnabled() and not page.home.isEnabled() and not page.open.isEnabled()
@@ -300,7 +313,14 @@ def test_manual_control(desk, monkeypatch):
     page.method_buttons['JOG'].click()
     until(app, lambda: button.isEnabled() and not page.guide.isVisible())
 
-    QTest.mousePress(page.home, Qt.LeftButton)
+    page.home.click()                    # 한 번 누르면 손을 떼도 가고, 다시 누르면 멈춘다.
+    until(app, lambda: window.view['manual']['moving'] == 'HOME' and '멈춤' in page.home.text())
+    assert page.home.isEnabled() and not button.isEnabled()
+    shoot(window, 'manual_homing')
+    page.home.click()
+    until(app, lambda: not window.view['manual']['moving'] and button.isEnabled())
+    assert '한 번 누르면' in page.home.text()
+    page.home.click()
     until(app, lambda: window.view['manual']['moving'] == 'HOME')
     window.buttons.button(0).click()
     until(app, lambda: not window.view['manual']['moving'])
@@ -328,6 +348,15 @@ def test_camera_page(desk, tmp_path):
     until(app, lambda: (page.scene.calc.playing() or [{}])[0].get('trees'))      # 이어서 가지를 뻗어 길을 찾는다.
     shoot(window, 'camera_route')
     trace.drop_before(time.time())
+    until(app, lambda: not page.scene.calc.order)
+    legs, motion = path_study.study('eraser', [[480, -210, 90, 80, 80, 180]]), server.config.app.state.motion
+    motion.studies = [(time.time_ns(), time.time(), {**legs[1], 'blind': False})]       # 길을 비교하는 과정이 끝까지 나온다.
+    until(app, lambda: (page.scene.calc.playing() or [0, 0])[1] > .35)
+    shoot(window, 'camera_study')
+    page.scene.calc.begin -= 4
+    until(app, lambda: (page.scene.calc.playing() or [0, 0])[1] > .8)
+    shoot(window, 'camera_study_best')
+    motion.studies = []
     until(app, lambda: not page.scene.calc.order)
     assert page.scene.calc.playing() is None
     page.picture_timer.stop()
@@ -388,3 +417,11 @@ def test_motion_page(desk, tmp_path):
     page.open_row(4, 0)
     until(app, lambda: window.camera.title.text() == '다가가기')
     assert window.camera.isVisible() and not window.camera.playing and not page.now_timer.isActive()
+
+
+@pytest.mark.parametrize('name, state, text, tone', [
+    ('grade', 'GRADING', '채점 중', 'info'), ('voice', 'SPEAKING', '음성 안내 중', 'info'), ('solve', 'SOLVING', '풀이 생성 중', 'info'),
+    ('grade', 'ERROR', '채점 오류', 'bad'), ('camera', 'LOADING', '카메라 준비 중', 'warn'), ('vision', 'NEW', '물건 인식 NEW', 'info')])
+def test_ai_tile_names_the_part_once(name, state, text, tone):
+    """일하는 중에는 기능 이름을 두 번 적지 않고, 이상이나 준비 중이면 어느 기능인지 적는다."""
+    assert ai_tile({'parts': {'interpret': {'state': 'READY'}, name: {'state': state}}}) == (text, tone)

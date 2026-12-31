@@ -2,7 +2,7 @@
 
 입력은 TaskState와 같은 이름의 dict, 출력은 문구와 목록이다. 통신이나 DB에는 접근하지 않는다.
 """
-from .path_block import can_clear, is_blocked, is_place
+from .path_block import can_clear, is_blocked, kind_of
 from .records import FINAL_PHASES
 from .recovery import is_recovered
 
@@ -30,6 +30,8 @@ BLOCKED = '로봇에 가까이 가지 말고 관리자에게 알려 주세요'
 NOT_WRITTEN = '풀이를 보드에 끝까지 쓰지 못했어요. 풀이는 화면에서 볼 수 있어요'
 PATH_BLOCKED = '로봇이 지나갈 길이 막혔어요. 물건을 치우고 다시 말해 주세요'
 PLACE_BLOCKED = '물건을 놓을 자리가 막혔어요. 자리를 치우고 다시 말해 주세요'
+BESIDE_BLOCKED = '바로 옆에 다른 물건이 있어 집지 못했어요. 치우고 다시 말해 주세요'
+CUP_BLOCKED = '펜이 연필꽂이에 너무 붙어 있어요. 조금 떼어 놓고 다시 말해 주세요'
 NO_WAY = '로봇이 지나갈 길을 찾지 못했어요. 관리자에게 알려 주세요'
 STEP_ASIDE = '촬영할게요. 책에서 손을 떼고 물러나 주세요'
 INTENT_MESSAGES = {
@@ -116,7 +118,8 @@ def student_message(state):
     if is_recovered(state):
         return '로봇이 다시 준비됐어요. 필요한 것을 다시 말해 주세요'
     if is_blocked(state):
-        return NO_WAY if not can_clear(state) else PLACE_BLOCKED if is_place(state) else PATH_BLOCKED
+        return NO_WAY if not can_clear(state) else {'PLACE': PLACE_BLOCKED, 'BESIDE': f'{item} {BESIDE_BLOCKED}', 'CUP': CUP_BLOCKED,
+                                                    'PATH': PATH_BLOCKED}[kind_of(state)]
     if is_in_place(state):
         return f"{item}{'은' if (ord(item[-1]) - 0xAC00) % 28 else '는'} 이미 제자리에 있어요"
     if code == 'NOT_FOUND' and not intent:

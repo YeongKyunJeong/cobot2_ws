@@ -184,7 +184,7 @@ def connect_vision(bridge, module):
 
 
 def connect_board(bridge, module):
-    """판서 프로그램(board_write)에 다리를 놓는다. 쓰는 중에 취소하면 남은 획을 버리고 마카를 돌려놓게 한다."""
+    """판서 프로그램(board_cycle, board_write)에 다리를 놓는다. 쓰는 중에 취소하면 남은 획을 버리고 마카를 돌려놓게 한다."""
     common = module.common
     common.report, common.ask = bridge.report, bridge.asking(common.ask)
     module.canceled = lambda: bridge.asked
@@ -299,7 +299,7 @@ def main():
     try:
         sys.argv = [program, *rest]
         module = importlib.import_module(Path(program).stem)
-        connect = {'mode2': connect_grasp, 'board_write': connect_board, 'recover_home': connect_recover}
+        connect = {'mode2': connect_grasp, 'board_write': connect_board, 'board_cycle': connect_board, 'recover_home': connect_recover}
         connect.get(module.__name__, connect_vision)(bridge, module)
         module.main()
         code = 0

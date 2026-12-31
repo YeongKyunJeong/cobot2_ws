@@ -308,7 +308,7 @@ def test_from_grading_to_board(study, mode, phase):
     stages = [s.stage for s in room.client.states if s.phase == 'EXECUTING' and s.intent == 'SOLVE']
     assert set(stages) == {'WRITE', 'WRITING', 'RETREATING'}
     if test.bench:
-        assert test.bench.programs == ['board_write.py cycle --auto -- 2x=11-3 2x=8 x=4']
+        assert test.bench.programs == ['board_cycle.py cycle --camera /camera/camera --auto -- 2x=11-3 2x=8 x=4']
 
 
 def test_failed_return_blocks(study):

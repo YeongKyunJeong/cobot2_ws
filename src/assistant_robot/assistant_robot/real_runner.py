@@ -1,7 +1,7 @@
 """실제 로봇으로 품목 하나를 옮기거나 판서하는 실행부. scripts/의 로봇 프로그램을 자식 프로세스로 한 번 실행한다.
 
 입력: Job과 취소 요청, 자식(scripts/action_bridge.py)이 파이프로 보내는 진행 상황, DeviceWatch의 장비 값.
-출력: 진행 단계, Status, Result. 어떤 프로그램을 실행할지는 scripts/robot_mode.py가 정한다. 판서는 scripts/board_write.py, 복구는 scripts/recover_home.py다.
+출력: 진행 단계, Status, Result. 어떤 프로그램을 실행할지는 scripts/robot_mode.py가 정한다. 판서는 scripts/board_cycle.py, 복구는 scripts/recover_home.py다.
 화면 출력이나 종료 코드만으로 성공을 정하지 않는다. 실패해도 다른 방식으로 다시 시도하지 않는다.
 """
 import importlib.util
@@ -18,7 +18,7 @@ from .robot_runner import OPERATIONS, RECOVERING, WRITING, Result, Status
 
 MODES = {'vision': 1, 'grasp': 2}  # control_mode: robot_mode.py의 모드 번호
 OPEN_MM = 90.  # 이보다 넓고 잡음 신호가 없으면 열림. 모드 1 프로그램이 시작 전에 요구하는 폭
-PROGRAMS = ('robot_mode.py', 'action_bridge.py', 'board_write.py', 'recover_home.py')
+PROGRAMS = ('robot_mode.py', 'action_bridge.py', 'board_cycle.py', 'recover_home.py')
 
 
 def lock_owner(path):
@@ -217,7 +217,7 @@ class RealRunner:
         head = [str(self.python), str(self.root / 'scripts/action_bridge.py')]
         auto = mode == 1 and not self.settings.get('ask', True)  # Enter 없이 이어서 움직인다
         if job.operation == 'WRITE':  # robot_mode.py의 write는 취소와 진행 보고가 없으므로 따로 만든 프로그램을 쓴다
-            return head, [job.task_id, job.step_id, 'board_write.py', 'cycle',
+            return head, [job.task_id, job.step_id, 'board_cycle.py', 'cycle', '--camera', self.settings['camera'],
                           *(['--auto'] if auto else []), '--', *job.lines]
         if job.operation == 'RECOVER':
             return head, [job.task_id, job.step_id, 'recover_home.py', 'run']

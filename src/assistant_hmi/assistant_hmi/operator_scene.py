@@ -209,13 +209,13 @@ class SceneView(QWidget):
 
     def _caption(self, painter, text):
         """지금 무엇을 계산하는지 왼쪽 위에 적는다."""
-        box = QRectF(painter.fontMetrics().boundingRect(text)).adjusted(-10, -6, 10, 6)
+        box = QRectF(painter.fontMetrics().boundingRect(self.rect(), Qt.AlignLeft, text)).adjusted(-10, -6, 10, 6)
         box.moveTo(10, 10)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor('#0b1738'))
         painter.drawRoundedRect(box, 4, 4)
         painter.setPen(QColor('#ffffff'))
-        painter.drawText(box, Qt.AlignCenter, text)
+        painter.drawText(box.adjusted(10, 6, 0, 0), Qt.AlignLeft, text)
 
     def _cloud(self):
         """점들을 먼 것부터 찍은 그림을 반환한다. 방향과 크기가 그대로면 앞의 그림을 쓴다."""

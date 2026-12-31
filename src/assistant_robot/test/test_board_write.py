@@ -43,7 +43,7 @@ def test_whole_cycle(stage, lines):  # noqa: F811
     result = write(test, lines, on_stage=on_stage)
     assert (result.code, result.stopped) == ('OK', True), (result, test.log)
     assert test.stages == STAGES and '눈으로 확인' in result.detail
-    assert test.programs == [' '.join(('board_write.py cycle --auto --', *lines))]
+    assert test.programs == [' '.join(('board_cycle.py cycle --camera /camera/camera --auto --', *lines))]
     landed, total = test.calls[-1].split()[1::2]
     assert landed == total and [c for c in test.calls if c in ('open', 'close')] == [
         'open', 'close', 'open']

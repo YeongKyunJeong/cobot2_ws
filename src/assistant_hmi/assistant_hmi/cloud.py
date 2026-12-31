@@ -3,6 +3,7 @@
 입력은 D435i의 깊이·컬러와 찍을 때의 관절 각도, 출력은 관리자 앱이 그릴 점들이다. 새 사진에서 비어 보이는 곳의
 옛 점과 로봇이 집어 간 물건의 점은 지워, 이미 없는 것이 남아 보이지 않게 한다. 길이는 mm, 각도는 도다.
 """
+import threading
 from collections import namedtuple
 
 import numpy as np
@@ -14,6 +15,8 @@ STEP = 4                                   # 사진에서 이만큼 건너뛰며
 GRAIN = 5.0                                # 합친 점들의 간격
 FAR = 650                                  # 이보다 먼 깊이는 오차가 커서 쓰지 않는다. 모드 2의 스캔과 같다.
 SAME = 15                                  # 새 사진과 이만큼 안에서 같으면 같은 면으로 본다.
+LIVE_FAR, LIVE_SAME = 1000, 40             # 실시간으로 쌓을 때의 먼 깊이와, 새로 본 면 뒤로 이만큼까지의 옛 점은 갈아 끼운다.
+STILL = 0.3                                # 앞의 깊이와 관절 차이가 이 각도(도) 안이면 멈춰서 찍은 것으로 본다.
 LOW, HIGH = np.array([-150, -680, -30]), np.array([950, 330, 480])      # 책상 둘레만 그린다.
 POINT = np.dtype([('spot', '<i2', 3), ('color', 'u1', 3)])              # 앱에 보내는 점 하나
 HOME = [0, 0, 90, 0, 90, 0]
@@ -59,7 +62,7 @@ def shoot(at, depths, image, lens, joints, guess, far=FAR):
     return Shot(at, points[keep], image[v[keep], u[keep]], depth, lens, camera)
 
 
-def still_there(points, newer):
+def still_there(points, newer, same=SAME):
     """옛 점들 가운데 새 사진에 가려 보이지 않던 점만 True다. 비었거나 새 점이 있는 곳은 False다."""
     local = (points - newer.camera[:3, 3]) @ newer.camera[:3, :3]
     z = np.maximum(local[:, 2], 1e-6)
@@ -69,7 +72,7 @@ def still_there(points, newer):
     inside = (local[:, 2] > 0) & (column >= 0) & (column < width) & (row >= 0) & (row < height)
     seen = np.zeros(len(points), np.float32)
     seen[inside] = newer.depth[row[inside].astype(int), column[inside].astype(int)]
-    return (seen == 0) | (local[:, 2] > seen + SAME)
+    return (seen == 0) | (local[:, 2] > seen + same)
 
 
 def merge(shots, taken=()):
@@ -80,8 +83,44 @@ def merge(shots, taken=()):
         points, colors = points[keep], colors[keep]
         if not kind:
             points, colors = np.concatenate([points, one.points]), np.concatenate([colors, one.colors])
-    _, keep = np.unique((points[::-1] // GRAIN).astype(int), axis=0, return_index=True)
+    return thin(points, colors)
+
+
+def thin(points, colors):
+    """GRAIN 크기의 칸마다 가장 나중에 더한 점 하나만 남긴다."""
+    column, row, height = ((points[::-1] - LOW) // GRAIN).astype(np.int64).T
+    _, keep = np.unique((column * 4096 + row) * 4096 + height, return_index=True)
     return points[::-1][keep], colors[::-1][keep]
+
+
+class LiveCloud:
+    """카메라가 본 곳을 모두 쌓아 둔다. 다시 본 곳만 새 점으로 갈아 끼우고, 나머지는 마지막으로 본 모습으로 남긴다.
+
+    팔이 움직이는 동안의 깊이는 자세와 때가 어긋나므로 화면에만 얹고 쌓지 않는다. 멈추면 그 장면이 쌓인다.
+    """
+
+    def __init__(self):
+        """본 것이 없는 채로 시작한다."""
+        self.points, self.colors = np.zeros((0, 3)), np.zeros((0, 3), np.uint8)
+        self.number, self.joints, self.data = None, None, b''
+        self.lock = threading.Lock()
+
+    def add(self, number, joints, make):
+        """깊이 한 장을 더해 지금까지 본 모든 점을 앱에 보낼 바이트로 반환한다. make는 그 장을 Shot으로 바꾸는 함수다.
+
+        같은 번호를 다시 물으면 앞의 답을 준다. joints(도)를 모르면 어디서 본 것인지 알 수 없어 그 장만 반환한다.
+        """
+        with self.lock:
+            if number != self.number:
+                shot, before = make(), self.joints
+                if joints is None:
+                    return pack(*thin(shot.points, shot.colors))
+                keep = still_there(self.points, shot, LIVE_SAME)
+                points, colors = thin(np.concatenate([self.points[keep], shot.points]), np.concatenate([self.colors[keep], shot.colors]))
+                if before is not None and np.abs(np.subtract(joints, before)).max() < STILL:
+                    self.points, self.colors = points, colors
+                self.number, self.joints, self.data = number, joints, pack(points, colors)
+            return self.data
 
 
 def inside_box(points, pose, size):

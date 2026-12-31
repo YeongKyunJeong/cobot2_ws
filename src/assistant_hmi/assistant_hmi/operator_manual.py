@@ -1,4 +1,4 @@
-"""관리자 앱의 로봇 조작 화면. 누르고 있는 동안만 움직이는 버튼과 정지 해제를 그린다.
+"""관리자 앱의 로봇 조작 화면. 누르고 있는 동안만 움직이는 버튼, 한 번 누르는 홈, 정지 해제를 그린다.
 
 입력은 백엔드의 상태, 출력은 백엔드에 보내는 요청이다. 허용 여부와 속도는 백엔드가 정한다.
 """
@@ -12,9 +12,11 @@ from PyQt5.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
 from .operator_pages import set_tone
 from .operator_widgets import GRIPPER, OBJECTS, UNKNOWN, card, label, show, side_by_side
 
+NOTE_MS = 8000    # 안전모드 해제의 결과를 화면 위에 남겨 두는 시간
 SIGNAL_MS = 100   # 누르고 있다는 신호를 보내는 간격. 백엔드의 hold_timeout_seconds보다 충분히 짧다.
 METHODS = {'JOG': '버튼 조작', 'TEACH': '직접교시'}
-SPEEDS = {'SLOW': '천천히', 'NORMAL': '보통'}
+HOME = ('한 번 누르면 홈으로', '가는 중 · 누르면 멈춤')     # 서 있을 때, 홈으로 가는 동안
+SPEEDS = {'SLOW': '천천히', 'NORMAL': '보통', 'FAST': '빠르게'}
 MOVES = (('위치', ('X', 'Y', 'Z', 'RX', 'RY', 'RZ')), ('관절', ('J1', 'J2', 'J3', 'J4', 'J5', 'J6')))
 HINTS = {'X': '앞뒤', 'Y': '좌우', 'Z': '위아래', 'RX': '기울기', 'RY': '기울기', 'RZ': '회전'}
 # 누르고 있는데 로봇이 스스로 멈췄을 때 알릴 이유
@@ -72,10 +74,16 @@ class ManualPage(QWidget):
         self.power.clicked.connect(self.toggle)
         self.unlock = QPushButton('정지 해제', objectName='cancel')
         self.unlock.clicked.connect(self.ask_unlock)
+        self.clearing = False       # 안전모드 해제의 답을 기다리는 중인지
+        self.note, self.note_timer = '', QTimer(self)      # 상태가 새로 와도 잠시 남겨 둘 안내
+        self.note_timer.setSingleShot(True)
+        self.note_timer.timeout.connect(lambda: self.tell(''))
+        self.clear = QPushButton('안전모드 해제', objectName='cancel')
+        self.clear.clicked.connect(self.ask_clear)
         self.banner = QFrame(objectName='banner')
         banner = QVBoxLayout(self.banner)
         banner.setContentsMargins(24, 18, 24, 18)
-        banner.addLayout(side_by_side(self.title, None, self.unlock, self.power))
+        banner.addLayout(side_by_side(self.title, None, self.clear, self.unlock, self.power))
         banner.addWidget(self.reason)
 
         methods, self.method_buttons = self._choices(METHODS, 'JOG', self.choose_method)
@@ -89,7 +97,10 @@ class ManualPage(QWidget):
         moves.setSpacing(12)
         for title, axes in MOVES:
             moves.addWidget(card(label(title, 'heading'), self._axes(axes)), 3)
-        self.home = self._hold('누르는 동안 홈으로', 'HOME')
+        self.home = QPushButton(HOME[0], objectName='hold')
+        self.home.setFocusPolicy(Qt.NoFocus)
+        self.home.clicked.connect(self.toggle_home)
+        self.holds.append(self.home)
         self.home.setMinimumHeight(64)
         home_note = label('팔이 홈보다 낮으면 홈 높이까지 먼저 올라갑니다.', 'muted')
         home_note.setWordWrap(True)
@@ -209,10 +220,11 @@ class ManualPage(QWidget):
         teach = manual['method'] == 'TEACH'
         title, reason, tone = self._situation(manual, robot, busy, unsure)
         self.title.setText(title)
-        self.reason.setText(reason)
+        self.reason.setText(self.note or reason)
         set_tone(self.banner, tone)
         self.power.setText('수동 모드 끄기' if manual['on'] else '수동 모드 켜기')
         self.power.setEnabled(bool(online and manual['available'] and (manual['on'] or not busy)))
+        self.clear.setEnabled(bool(online and manual['available'] and not manual['moving'] and not self.clearing))
         self.unlock.setVisible(bool(online and manual['locked']))
         self.unlock.setEnabled(bool((manual['on'] or busy) and robot.get('safety_state')
                                     not in ('EMERGENCY_STOP', 'UNKNOWN')))
@@ -226,9 +238,10 @@ class ManualPage(QWidget):
         for name, button in self.method_buttons.items():
             button.setChecked(name == manual['method'])
             button.setEnabled(bool(ready and not manual['moving'] and not manual['guided']))
+        self.home.setText(HOME[self.held is self.home])
         self.speed_row.setVisible(not teach)
         self.guide.setVisible(bool(teach and manual['can_pretend']))
-        self.how.setText('로봇을 잡은 사람만 움직입니다' if teach else '버튼을 누르고 있는 동안만 움직입니다')
+        self.how.setText('로봇을 잡은 사람만 움직입니다' if teach else '이동 버튼은 누르고 있는 동안만 움직입니다')
         for axis, value in self.values.items():
             known = online and axis in manual['position']
             unit = 'mm' if axis in ('X', 'Y', 'Z') else '°'
@@ -280,6 +293,14 @@ class ManualPage(QWidget):
         self.signal()
         self.timer.start(SIGNAL_MS)
 
+    def toggle_home(self):
+        """한 번 누르면 홈까지 가고, 가는 중에 누르면 멈춘다. 앱이 꺼지면 신호가 끊겨 로봇도 멈춘다."""
+        if self.held is self.home:
+            self.let_go()
+        else:
+            self.press(self.home, 'HOME', 1)
+            self.home.setText(HOME[1])
+
     def signal(self):
         """누르고 있다고 알린다. 앞선 답이 늦으면 보내지 않아 백엔드가 스스로 멈추게 한다."""
         if self.waiting:
@@ -303,6 +324,7 @@ class ManualPage(QWidget):
         if self.motion:
             self.send('release', {'motion_id': self.motion['motion_id']})
         self.motion, self.held = None, None
+        self.home.setText(HOME[0])
 
     def hideEvent(self, event):
         """다른 화면으로 옮기면 누르고 있던 조작을 끝낸다."""
@@ -328,6 +350,27 @@ class ManualPage(QWidget):
         """현장을 확인한 뒤 정지를 해제한다. 해제해도 로봇은 움직이지 않는다."""
         if self.confirm('정지 해제', '해제해도 로봇은 저절로 움직이지 않습니다.', '정지 해제'):
             self.send('unlock', {})
+
+    def ask_clear(self):
+        """현장을 확인한 뒤 제어기의 안전모드를 풀고 결과를 적는다."""
+        if not self.confirm('안전모드 해제', '안전 정지, 서보 꺼짐, 복구 모드를 풉니다. 이동 명령은 보내지 않지만, '
+                            '서보가 켜질 때 팔이 조금 움찔할 수 있습니다.', '안전모드 해제'):
+            return
+
+        def answered(_, error):
+            """풀렸는지, 풀리지 않았으면 왜인지 알린다."""
+            self.clearing = False
+            self.tell(error or '안전모드를 해제했습니다. 로봇은 그 자리에 있습니다.')
+            self.note_timer.start(NOTE_MS)
+        self.clearing = True
+        self.note_timer.stop()
+        self.tell('안전모드를 해제하고 있습니다. 몇 초 걸릴 수 있습니다.')
+        self.api.post('robot/clear', answered)
+
+    def tell(self, note):
+        """화면 위에 안내를 남긴다. 비우면 지금 상태의 설명으로 돌아간다."""
+        self.note = note
+        self.update_view(self.view, self.online)
 
     def ask_open(self):
         """잡은 물건이 떨어질 수 있으면 한 번 더 묻고 그리퍼를 연다."""

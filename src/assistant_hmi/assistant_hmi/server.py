@@ -259,7 +259,8 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     @app.post('/api/mock/scenario', summary='3. 재현할 상황 고르기 (시험용)')
     async def choose_scenario(body: Scenario, student: Student):
         """NORMAL 정상, ASK 번호 재질문, PAGE_UNREADABLE 촬영 실패, CHECK_FAILED 검산 실패,
-        ROBOT_STOP 로봇 정지, RECOVER_FAIL 로봇 정지 뒤 복구도 실패, PATH_BLOCKED 지나갈 길이 막힘."""
+        ROBOT_STOP 로봇 정지, RECOVER_FAIL 로봇 정지 뒤 복구도 실패, PATH_BLOCKED 지나갈 길이 막힘,
+        GRASP_BLOCKED 집을 물건의 옆이 막힘."""
         if not app.state.service.manager.can_choose_scenario:
             raise HTTPException(409, '가짜 작업 관리자에서만 고를 수 있어요')
         app.state.service.manager.scenario = body.name

@@ -18,6 +18,8 @@ let socket = null;
 let unsent = null;     // 응답을 받지 못한 요청. 다시 보낼 때 같은 번호를 쓴다.
 let sending = false;
 let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
+let chosenPage = { session: null, name: '' };  // 공부를 마친 뒤 고른 쪽
+let sheetTask = '';    // 풀이 대신 채점 결과를 펴 둔 풀이 작업. 새 풀이를 부탁하면 다시 풀이가 보인다.
 let blockedTask = '';  // 물건을 치워 달라는 창을 이미 띄운 작업
 let drawnChat = '';    // 마지막으로 그린 대화. 새 줄이 있을 때만 다시 그린다.
 let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
@@ -136,10 +138,21 @@ function pagesOf(rows, other) {
   return pages.length ? `${pages.join(', ')}쪽` : other;
 }
 
+/** 풀이를 보다가 돌아갈 채점 결과를 고른다. 풀이한 문제의 쪽을 마지막으로 채점한 것이며, 없으면 가장 최근에 채점한 쪽이다. */
+function gradedBefore(view) {
+  const graded = state.attempts.filter(item => !item.question);
+  const last = graded.find(item => view.page && item.page === view.page) ?? graded[0];
+  return last ? graded.filter(item => item.submitted_at === last.submitted_at) : [];
+}
+
 /** 답안지에 보여 줄 제목과 문항을 고른다. 채점한 결과가 없으면 지난번에 푼 페이지를 쓴다. */
 function sheetContent(view) {
   if (['GRADE', 'HINT'].includes(view.intent) && view.finished && view.grades.length) {
     return [pagesOf(view.grades, '채점 결과'), view.grades.map(grade => ({ ...grade, number: grade.problem_number, text: grade.problem_text }))];
+  }
+  if (view.intent === 'SOLVE' && sheetTask === view.task_id && !view.prompt) {
+    const rows = gradedBefore(view);
+    return [`${pagesOf(rows, '')} 채점 결과`.trim(), rows];
   }
   const last = state.attempts.find(item => !item.question);
   if (view.intent === 'CLEANUP' && view.finished) {
@@ -151,6 +164,31 @@ function sheetContent(view) {
   if (view.task_id || view.desk_busy || !last) return ['', []];
   const rows = state.attempts.filter(item => item.submitted_at === last.submitted_at);
   return [`지난번에 푼 ${pagesOf(rows, '문제')}`, rows];
+}
+
+/** 공부를 마친 뒤 여러 쪽을 풀었으면 고른 쪽의 문항만 남기고, 제목에 그 쪽에서 맞힌 수를 붙인다. 처음에는 첫 쪽을 보인다. */
+function onePage(view, title, rows) {
+  const name = row => (row.page ? `${row.page}쪽` : '그 밖의 문제'), pages = [...new Set(rows.map(name))];
+  if (chosenPage.session !== view.session_id || !['전체', ...pages].includes(chosenPage.name)) chosenPage = { session: view.session_id, name: pages[0] };
+  renderPages(pages.length > 1 ? ['전체', ...pages] : []);
+  if (pages.length < 2) return [title, rows];
+  const shown = chosenPage.name === '전체' ? rows : rows.filter(row => name(row) === chosenPage.name);
+  const right = shown.filter(row => row.grade_state === 'CORRECT').length;
+  return [`${title} · ${chosenPage.name} ${shown.length}문제 중 ${right}문제 맞힘`, shown];
+}
+
+/** 쪽을 고르는 버튼을 그린다. 고를 것이 없으면 숨긴다. */
+function renderPages(names) {
+  const box = $('sheet-pages');
+  box.hidden = !names.length;
+  if ([...box.children].map(button => button.textContent).join() !== names.join()) {
+    box.replaceChildren(...names.map(name => {
+      const button = make('button', name, 'tag');
+      button.onclick = () => { chosenPage.name = name; render(); };
+      return button;
+    }));
+  }
+  [...box.children].forEach(button => button.setAttribute('aria-pressed', String(button.textContent === chosenPage.name)));
 }
 
 /** 지금 하기 알맞은 말의 묶음을 고른다. 추천일 뿐이며 다른 말도 언제든 할 수 있다. */
@@ -210,7 +248,9 @@ function renderStage(view) {
     return row;
   }));
 
-  const [sheetTitle, found] = sheetContent(view);
+  const sheet = sheetContent(view);
+  if (view.intent !== 'CLEANUP') renderPages([]);
+  const [sheetTitle, found] = view.intent === 'CLEANUP' ? onePage(view, ...sheet) : sheet;
   // 두 쪽을 함께 풀었으면 같은 번호가 헷갈리지 않게 문항마다 쪽수를 붙인다.
   const mixed = new Set(found.map(row => row.page)).size > 1;
   const rows = found.map(row => ({ ...row, pageNote: mixed && row.page ? `${row.page}쪽` : '' }));
@@ -223,7 +263,12 @@ function renderStage(view) {
     drawnSheet = content;
   }
 
-  $('solution').hidden = !solving || !view.problem_text || !!view.prompt || view.phase === 'CANCELED';
+  // 풀이와 채점 결과를 오간다. 화면만 바꾸며 로봇이 하던 일은 그대로 이어진다.
+  const showing = solving && rows.length > 0;
+  $('swap').hidden = !solving || !!view.prompt || !gradedBefore(view).length;
+  $('swap').textContent = !showing ? '← 채점 결과로 돌아가기' : view.problem_number ? `${view.problem_number}번 풀이 보기 →` : '풀이로 돌아가기 →';
+  $('swap').onclick = () => { sheetTask = showing ? '' : view.task_id; render(); };
+  $('solution').hidden = !solving || showing || !view.problem_text || !!view.prompt || view.phase === 'CANCELED';
   if (!$('solution').hidden) renderSolution(view);
 
   $('stop').hidden = !view.can_cancel;
@@ -235,14 +280,23 @@ function renderStage(view) {
   $('summary').hidden = view.intent !== 'CLEANUP' || !view.finished || !rows.length;
 }
 
-/** 로봇의 길이 막히면 물건을 치워 달라는 창을 작업마다 한 번 띄운다. 새 작업이 시작되면 닫는다. */
+const RED_BOX = ' 사진에서 빨간 선으로 두른 물건을 옮겨 주세요.';
+/** 막힌 곳마다 창의 제목, 까닭, 사진이 있을 때 덧붙일 말. */
+const BLOCKS = {
+  PATH: () => ({ title: '물건을 치워 주세요', why: '로봇이 지나갈 길이 막혀서 멈췄어요.', what: RED_BOX }),
+  PLACE: () => ({ title: '물건을 놓을 자리를 비워 주세요', why: '놓을 자리에 다른 물건이 있어서 로봇이 멈췄어요.', what: '' }),
+  BESIDE: item => ({ title: `${item} 옆을 비워 주세요`, why: `${item} 바로 옆에 다른 물건이 있어서 로봇이 집지 못했어요.`, what: RED_BOX }),
+  CUP: () => ({ title: '펜을 조금 옮겨 주세요', why: '펜이 연필꽂이에 너무 붙어 있어서 로봇이 집지 못했어요. 연필꽂이에서 조금 떼어 놓아 주세요.', what: '' }),
+};
+
+/** 로봇의 길이나 집을 물건의 옆이 막히면 물건을 치워 달라는 창을 작업마다 한 번 띄운다. 새 작업이 시작되면 닫는다. */
 function renderBlocked(view) {
   const box = $('blocked'), { blocked, task_id } = view;
   if (!blocked) { if (box.open) box.close(); return; }
-  $('blocked-title').textContent = blocked.place ? '물건을 놓을 자리를 비워 주세요' : '물건을 치워 주세요';
+  const { title, why, what } = BLOCKS[blocked.kind](blocked.item);
+  $('blocked-title').textContent = title;
   $('blocked-figure').hidden = !blocked.photo;
-  $('blocked-text').textContent = (blocked.place ? '놓을 자리에 다른 물건이 있어서 로봇이 멈췄어요.' : '로봇이 지나갈 길이 막혀서 멈췄어요.')
-    + (blocked.photo && !blocked.place ? ' 사진에서 빨간 선으로 두른 물건을 옮겨 주세요.' : '');
+  $('blocked-text').textContent = why + (blocked.photo ? what : '');
   $('blocked-caption').textContent = view.mode === 'MOCK' ? '모의 실행이라 그린 그림이에요' : '로봇이 방금 본 책상이에요';
   const photo = `/api/tasks/${task_id}/blocked.jpg`;
   if (blocked.photo && $('blocked-photo').getAttribute('src') !== photo) $('blocked-photo').src = photo;

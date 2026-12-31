@@ -14,8 +14,8 @@ from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
 
 from .chat import ChatLog
 from .devices import Devices
-from .messages import is_filming, is_retreating, item_statuses, student_message
-from .path_block import can_clear, is_place, sample_photo, take_photo
+from .messages import ITEM_NAMES, is_filming, is_retreating, item_statuses, student_message
+from .path_block import can_clear, kind_of, sample_photo, take_photo
 from .records import FINAL_PHASES
 from .textbook import page_of, save_grades, save_hint
 
@@ -66,7 +66,7 @@ class LearningService:
         self.last_phase = 'INTERPRETING'
         self.left = ''              # 로그아웃하기 전에 끝난 작업. 다시 로그인한 화면에는 보이지 않는다.
         self.started = 0.           # 현재 작업을 처음 안 시각(초). 이보다 오래된 사진은 쓰지 않는다.
-        self.block = None           # 길이 막혀 끝난 작업의 {task_id, place, photo(JPEG 또는 None)}
+        self.block = None           # 길이 막혀 끝난 작업의 {task_id, kind, item, photo(JPEG 또는 None)}
         self.finding = None         # 막은 물건의 사진을 찾는 작업
         self.chat = ChatLog()       # 이번 세션의 대화와 진행
         self.screens = {}
@@ -221,7 +221,7 @@ class LearningService:
         self._save(task_id, self.store.save_state, state)
         self._keep_results(state)
         if can_clear(state) and not self.block:
-            self.block = {'task_id': task_id, 'place': is_place(state), 'photo': None}
+            self.block = {'task_id': task_id, 'kind': kind_of(state), 'item': state['current_object_id'], 'photo': None}
             self.finding = asyncio.create_task(self._find_photo(self.block, state['detail']))
         if state['intent'] == 'CLEANUP' and state['phase'] == 'SUCCEEDED':
             self._save(task_id, self.store.end_session, self.session_id, state['stamp'])
@@ -233,7 +233,7 @@ class LearningService:
         """길을 막은 물건의 사진을 찾아 화면에 알린다. 다음 작업이 사진을 덮어쓰기 전에 가져 둔다."""
         try:
             block['photo'] = await (asyncio.to_thread(sample_photo) if self.manager.mode == 'MOCK'
-                                    else asyncio.to_thread(take_photo, detail, self.started))
+                                    else asyncio.to_thread(take_photo, detail, self.started, item=block['item']))
         except Exception:
             logging.exception('길을 막은 물건의 사진을 만들지 못했습니다')
         self.notify()
@@ -309,7 +309,8 @@ class LearningService:
             'explanation': state['explanation'] if checked else '',
             'answer': state['answer'] if checked else '',
             'board_lines': state['board_lines'] if checked else [],
-            'blocked': self.block and {'place': self.block['place'], 'photo': bool(self.block['photo'])},
+            'blocked': self.block and {
+                'kind': self.block['kind'], 'item': ITEM_NAMES.get(self.block['item'], '물건'), 'photo': bool(self.block['photo'])},
             'items': item_statuses(state), 'has_book': 'math_book' in state['completed_ids'],
             'chat': self.chat.for_student(), 'voice': self._voice(student_id),
             'storage': self._storage(task_id)}

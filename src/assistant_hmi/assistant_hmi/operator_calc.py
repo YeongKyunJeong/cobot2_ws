@@ -6,19 +6,22 @@
 import time
 
 import numpy as np
-from PyQt5.QtCore import QLineF, QPointF, Qt
-from PyQt5.QtGui import QColor, QPen
+from PyQt5.QtCore import QLineF, QPointF, QRectF, Qt
+from PyQt5.QtGui import QColor, QPen, QPolygonF
 
 GREY, BAD, SKIP, GOOD = '#8c9ab3', '#d8392f', '#2a78d6', '#008300'      # 안 닿음, 부딪힘, 건너뜀, 가능
 STATES = (GREY, BAD, SKIP, GOOD)
 NAMES = ('팔이 안 닿음', '부딪힘', '건너뜀', '가능')
-GRASPS, ROUTE, AGAIN, STRAIGHT = 6.0, 1.8, 1.0, 0.6      # 후보 고르기, 길 찾기, 다른 길 더 찾기, 곧장 가는 길을 보여 주는 시간(초)
+GRASPS, ROUTE, AGAIN, STRAIGHT = 6.0, 2.5, 2.0, 0.6      # 후보 고르기, 길 찾기, 다른 길 더 찾기, 곧장 가는 길을 보여 주는 시간(초)
+WAY, PICKED = 1.5, 3.0                                   # 비교하는 길 하나, 고른 길을 보여 주는 시간(초)
 
 
 def seconds(item):
     """계산 하나를 보여 줄 시간을 반환한다."""
     if item['kind'] == 'grasps':
         return GRASPS
+    if item['kind'] == 'study':
+        return len(item['ways']) * WAY + PICKED
     return STRAIGHT if not item['trees'] else ROUTE if item.get('turn', 1) == 1 else AGAIN
 
 
@@ -64,7 +67,7 @@ class CalcShow:
 
 def draw(painter, flat, item, share):
     """계산 하나의 지금 단계를 그리고 설명 문장을 반환한다. flat은 입체의 점을 화면의 점으로 바꾸는 함수다."""
-    return (draw_grasps if item['kind'] == 'grasps' else draw_route)(painter, flat, item, share)
+    return {'grasps': draw_grasps, 'study': draw_study, 'route': draw_route}[item['kind']](painter, flat, item, share)
 
 
 def dots(painter, spots, color, size=4):
@@ -121,5 +124,51 @@ def draw_route(painter, flat, item, share):
     path = flat(item['path'])
     segments(painter, list(zip(path, path[1:])), GOOD, 4)
     if item.get('others'):
-        return f"찾은 길 {len(item['others']) + 1}개 가운데 팔이 가장 적게 도는 길을 골랐습니다"
+        return f"찾은 길 {len(item['others']) + 1}개({', '.join(f'{one}도' for one in item.get('degrees', ()))}) 가운데 팔이 가장 적게 도는 길을 골랐습니다"
     return '길을 찾았습니다' if item['trees'] else '막힌 것이 없어 바로 갑니다'
+
+
+def mark(painter, flat, way, number, color):
+    """길 위에 번호를 적는다. 서로 겹치지 않게 번호마다 조금씩 다른 곳에 적는다."""
+    spot = QPointF(*flat([way['path'][int(len(way['path']) * (.5, .38, .66, .8, .22)[(number - 1) % 5])]])[0])
+    painter.setPen(QPen(QColor('#ffffff'), 2))
+    painter.setBrush(QColor(color))
+    painter.drawEllipse(spot, 11, 11)
+    painter.drawText(QRectF(spot.x() - 11, spot.y() - 11, 22, 22), Qt.AlignCenter, str(number))
+
+
+def line_of(painter, flat, way, color, wide, style=Qt.SolidLine):
+    """길 하나를 손끝이 지나는 선으로 긋는다."""
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(QColor(color), wide, style, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawPolyline(QPolygonF([QPointF(*spot) for spot in flat(way['path'])]))
+
+
+def draw_study(painter, flat, item, share):
+    """길을 하나씩 따라가며 부딪히는지 재고, 다 재면 고른 길을 굵게 보인다. 앞에서 잰 길은 옅게 남긴다."""
+    ways, passed = item['ways'], share * seconds(item) / WAY
+    now, best = int(passed), item['best']
+    if now < len(ways):
+        way, part = ways[now], passed - now
+        for number, other in enumerate(ways[:now]):
+            line_of(painter, flat, other, BAD if other['why'] else GREY, 2, Qt.DashLine if other['why'] else Qt.SolidLine)
+            mark(painter, flat, other, number + 1, BAD if other['why'] else GREY)
+        for tree in way['trees']:
+            segments(painter, flat(tree[:int(len(tree) * min(1, part * 2)) + 1]) if tree else [], '#eda100', 2)
+        shown = int(len(way['dots']) * min(1, part * 1.25)) + 1
+        spots, good = flat(way['dots'][:shown]), np.array(way['good'][:shown])
+        dots(painter, spots[good], GOOD, 6)
+        dots(painter, spots[~good], BAD, 9)
+        done, title = now + (part > .8), f"{item['title']} · 갈 수 있는 길 {len(ways)}개를 비교하는 중"
+    else:
+        colored = [(number, way, GOOD if number == best else BAD if way['why'] else GREY) for number, way in enumerate(ways)]
+        colored.sort(key=lambda one: one[0] == best)                   # 고른 길을 맨 위에 그린다.
+        for number, way, color in colored:
+            line_of(painter, flat, way, color, 5 if number == best else 2, Qt.DashLine if way['why'] else Qt.SolidLine)
+        for number, way, color in colored:
+            mark(painter, flat, way, number + 1, color)
+        done = len(ways)
+        title = f"{item['title']} · " + ('막히지 않은 길을 찾지 못했습니다' if best is None else f'{best + 1}번이 팔이 가장 적게 도는 길입니다')
+    rows = [f"{number}. {way['name']}   " + (way['why'] or f"관절 {way['turned']}도 · 물건까지 {way['near']}mm") + (
+        '   ← 고름' if now >= len(ways) and number - 1 == best else '') for number, way in enumerate(ways[:done], 1)]
+    return '\n'.join([title, *rows, *(['새로 놓인 물건은 빼고 계산했습니다'] if item['blind'] else [])])
