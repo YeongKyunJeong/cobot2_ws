@@ -18,7 +18,7 @@ HISTORY = 20    # 잠깐 바빠도 짧게 지나간 상태를 놓치지 않게 �
 NO_ROBOT = {'state': 'UNKNOWN', 'safety_state': 'UNKNOWN', 'gripper_state': 'UNKNOWN',
             'held_object_id': '', 'driver_connected': False, 'gripper_connected': False,
             'can_execute': False, 'motion_inhibited': False}
-NO_AI = {'state': 'UNKNOWN', 'camera_ready': None, 'detector_ready': None, 'solver_ready': None}
+NO_AI = {'state': 'UNKNOWN', 'camera_ready': None, 'parts': {}}
 
 
 def to_dict(message):
@@ -68,18 +68,22 @@ class RosTaskManager:
         for kind, topic, receive in (
                 (TaskState, 'state_topic', self._on_task),
                 (RobotState, 'robot_topic', lambda state: self._on_equipment('robot', state)),
-                (AiState, 'ai_topic', lambda state: self._on_equipment('ai', state)),
                 (InputState, 'input_topic', self._on_voice)):
             self.node.create_subscription(
                 kind, settings[topic], lambda message, receive=receive: self._pass(receive, message),
                 latest_only(HISTORY))
+        self.ai_parts = [f'ai/{part}' for part in settings['ai_parts']]
+        for part in settings['ai_parts']:
+            self.node.create_subscription(
+                AiState, f"{settings['ai_topic']}/{part}", lambda message, name=f'ai/{part}': self._pass(
+                    lambda state: self._on_equipment(name, state), message), latest_only(HISTORY))
         from action_msgs.msg import GoalStatusArray
         self.node.create_subscription(GoalStatusArray, settings['speak_topic'],
                                       lambda message: self._pass(self._on_speak, message, convert=False), latest_only())
         self.speaking = False       # 음성 노드가 말하는 중인지. 이때는 마이크가 꺼져 있다.
         self.state = None           # 마지막으로 받은 작업 상태
-        self.heard = {}             # 'task', 'robot', 'ai', 'voice'를 마지막으로 받은 시각
-        self.latest = {}            # 'robot', 'ai', 'voice'의 마지막 상태
+        self.heard = {}             # 'task', 'robot', 'ai/기능', 'voice'를 마지막으로 받은 시각
+        self.latest = {}            # 'robot', 'ai/기능', 'voice'의 마지막 상태
         self.robot_at = None        # 로봇 상태를 마지막으로 받은 시각
         self.recovering = False     # 접수된 복구의 결과를 기다리는 중인지
         self.sensors = Sensors(self.node, settings)    # 카메라와 로봇이 보내는 값
@@ -145,7 +149,16 @@ class RosTaskManager:
     def equipment(self):
         """로봇과 AI의 상태를 반환한다. 최근에 받지 못했으면 모름으로 표시한다."""
         return {'robot': self.latest['robot'] if self._fresh('robot') else NO_ROBOT,
-                'ai': self.latest['ai'] if self._fresh('ai') else NO_AI}
+                'ai': self._ai()}
+
+    def _ai(self):
+        """AI 기능마다의 상태와, 카메라가 준비됐는지를 반환한다. 최근에 오지 않은 기능은 OFFLINE이다."""
+        parts = {name.removeprefix('ai/'): {key: self.latest[name][key] for key in ('state', 'code', 'detail')}
+                 if self._fresh(name) else {'state': 'OFFLINE', 'code': '', 'detail': ''} for name in self.ai_parts}
+        if all(part['state'] == 'OFFLINE' for part in parts.values()):
+            return NO_AI
+        return {'state': '', 'parts': parts,
+                'camera_ready': self.latest['ai/camera']['camera_ready'] if self._fresh('ai/camera') else None}
 
     @property
     def voice(self):
@@ -280,7 +293,7 @@ class RosTaskManager:
         """상태가 끊기거나 다시 오면 화면을 갱신한다."""
         shown = None
         while True:
-            now = [self._fresh(name) for name in ('task', 'robot', 'ai', 'voice')]
+            now = [self._fresh(name) for name in ('task', 'robot', 'voice', *self.ai_parts)]
             if now != shown:
                 shown = now
                 self.service.notify()

@@ -1,67 +1,103 @@
-"""학생이 스스로 낸 답과 개념 관계를 모아 개념마다 실력을 판정한다.
+"""학생이 스스로 낸 답과 개념 관계를 모아 개념마다 이해도를 계산하고 판정한다.
 
-입력은 개념 그래프와 DB에서 조회한 문제별 결과다. 출력은 개념별 판정·까닭·분석 정확도, 지금 볼 개념
+입력은 개념 그래프와 DB에서 조회한 문제별 결과다. 출력은 개념별 이해도·판정·까닭·다음 목표, 지금 볼 개념
 하나, 최근 푼 쪽, 단원별 오답률이다. DB나 로봇에는 접근하지 않고 AI도 쓰지 않는다.
+
+문제 하나의 무게 = 관련 점수 × 난이도 × 날짜. 약한 정도 = 틀린 문제의 무게 합 ÷ 푼 문제 전체의 무게 합이고
+이해도는 100 × (1 - 약한 정도)다. 값은 config/analysis.yaml에 있다.
 """
+from datetime import date, timedelta
 
 # 화면에서 먼저 볼 순서. 취약, 연습 필요, 의심, 더 풀어 보기, 양호, 숙달이다.
 LEVELS = ('WEAK', 'PRACTICE', 'SUSPECT', 'MORE', 'GOOD', 'MASTERED')
+STEPS = ('WEAK', 'PRACTICE', 'GOOD', 'MASTERED')    # 이해도가 오르는 순서
 # 이어진 개념으로 세는 관계. 반대와 함께 씀은 틀린 원인으로 보기 어려워 뺀다.
 LINKED = ('PREREQUISITE_OF', 'CONFUSED_WITH', 'SAME_PRINCIPLE')
+GOAL_LIMIT = 5     # 다음 단계까지 이보다 많이 맞혀야 하면 목표로 보이지 않는다.
 
 
 def analyze(graph, results, limits):
-    """개념별 판정과 최근 푼 쪽을 반환한다. results는 get_problem_results의 결과다.
-
-    같은 문제는 한 개념에 한 번만 센다. AI가 틀린 원인으로 짚은 개념도 그 문제를 틀린 것으로 센다.
-    """
+    """개념별 판정과 최근 푼 쪽을 반환한다. results는 get_problem_results의 결과다."""
+    concepts = [concept['id'] for concept in graph['concepts']]
     prefix = graph['id'] + ':'
-    solved = {concept['id']: {} for concept in graph['concepts']}
-    days = {key: set() for key in solved}
-    evidence = {key: [] for key in solved}
 
     def known(ids):
         """DB의 개념 ID 중 현재 그래프에 있는 것만 짧은 ID로 반환한다."""
-        return [key for key in (item.removeprefix(prefix) for item in ids) if key in solved]
+        return [key for key in (item.removeprefix(prefix) for item in ids) if key in concepts]
 
-    answers = []
-    for row in results:
-        concepts, causes = known(row['concepts']), known(row['causes'])
-        answers.append((concepts, row['correct']))
-        for concept in {*concepts, *causes}:
-            solved[concept][row['problem_id']] = row['correct']
-            days[concept].update(day for day in row['days'] if day)
-            if not row['correct']:
-                evidence[concept].append({
-                    **{key: row[key] for key in ('problem_id', 'page', 'number', 'question', 'text')},
-                    'cause': concept in causes})
+    near = _neighbors(concepts, graph['edges'])
+    last = max((_day(row) for row in results), default=date.min)
+    solved = _weigh(concepts, results, known, last, limits)
+    before = {}
+    if results:     # 마지막으로 공부한 날에서 trend_days일 전까지의 답만으로 다시 계산한다.
+        then = last - timedelta(days=limits['trend_days'])
+        past = [row for row in (_as_of(row, then) for row in results) if row]
+        old = _weigh(concepts, past, known, then, limits)
+        before = {key: _judge(old, near[key], key, limits)['score'] for key in concepts}
     units = {unit['id']: unit['name'] for unit in graph['units']}
-    near = _neighbors(solved, graph['edges'])
     judged = []
     for concept in graph['concepts']:
         key = concept['id']
-        far = set().union(*(near[other] for other in near[key])) - near[key] - {key}
-        own = _rate(solved[key], limits)
-        close = _rate(_problems(solved, near[key], solved[key]), limits)
-        distant = _rate(_problems(solved, far, {
-            **solved[key], **_problems(solved, near[key], {})}), limits)
-        level, reason = _judge(own, close, distant, len(days[key]), limits)
+        found = _judge(solved, near[key], key, limits)
+        was, now = before.get(key), found['score']
         judged.append({
-            'id': key, 'name': concept['name'], 'unit': units[concept['unit']], **own,
-            'level': level, 'reason': reason, 'score': _score(own, level, limits), 'near': close, 'far': distant,
-            'accuracy': sum(own['tried'] >= count for count in limits['accuracy_problems']),
-            'evidence': sorted(evidence[key], key=lambda item: not item['cause'])})
+            'id': key, 'name': concept['name'], 'unit': units[concept['unit']], **found,
+            'change': now - was if None not in (was, now) else None,
+            'goal': _goal(solved, near[key], key, found['level'], limits),
+            'accuracy': sum(found['tried'] >= count for count in limits['accuracy_problems']),
+            'evidence': sorted(({**{name: row[name] for name in ('problem_id', 'page', 'number', 'question', 'text')},
+                                 'cause': item['cause'], 'direct': item['direct'], 'hard': item['hard']}
+                                for row, item in ((item['row'], item) for item in solved[key].values())
+                                if not item['correct']), key=lambda item: (not item['cause'], not item['direct']))})
     # 정렬해도 순서가 같으면 교재에서 먼저 나오는 개념이 앞에 남는다.
     judged.sort(key=lambda item: (LEVELS.index(item['level']), not item['tried'],
-                                  -(item['rate'] or 0), -item['wrong']))
+                                  item['score'] if item['score'] is not None else 0, -item['wrong']))
     _add_before(judged, graph['edges'])
+    answers = [(known(row['concepts']), row['correct']) for row in results]
     return {'limits': limits, 'tried_count': len(results), 'concepts': judged,
             'focus': _focus(judged), 'recent': _recent(results, known),
-            'unknown_count': sum(not concepts for concepts, _ in answers),
+            'unknown_count': sum(not names for names, _ in answers),
             'shelves': [{'name': unit['name'], 'concepts': [
                 item['id'] for item in graph['concepts'] if item['unit'] == unit['id']]}
                 for unit in graph['units']],
             'units': _unit_rates(graph, answers), 'edges': graph['edges']}
+
+
+def _day(row):
+    """문제를 푼 한국 날짜를 반환한다."""
+    return date.fromisoformat(row['solved_at'][:10])
+
+
+def _as_of(row, day):
+    """day까지 낸 답 중 마지막 것으로 바꾼 결과를 반환한다. 그때까지 풀지 않았으면 None이다."""
+    if _day(row) <= day:
+        return row
+    past = max((old for old in row.get('past', ()) if _day(old) <= day), key=lambda old: old['solved_at'], default=None)
+    return past and {**row, **past, 'days': [text for text in row['days'] if text and date.fromisoformat(text) <= day]}
+
+
+def _weigh(concepts, results, known, last, limits):
+    """개념마다 관련된 문제의 결과와 무게를 {개념: {문제 번호: 값}}으로 모은다.
+
+    맞힌 문제는 대표 개념(첫 번째)을 가장 크게 센다. 틀린 문제는 AI가 짚은 원인 개념을 크게 세고 나머지는
+    작게 센다. 원인을 모르면 대표 개념을 원인으로 본다. 대표가 아닌 원인은 맞혔을 때 받는 점수도 작으므로
+    대표보다 작게 센다. direct는 이 개념 때문에 틀렸는지이며, 화면의 오답률은 이것만 센다.
+    """
+    solved = {key: {} for key in concepts}
+    for row in results:
+        names, causes = known(row['concepts']), known(row['causes'])
+        blamed = names[:1] if row['correct'] else causes or names[:1]
+        kind = row.get('difficulty') or 'MID'
+        ago = (last - _day(row)).days
+        shared = (limits['right_difficulty' if row['correct'] else 'wrong_difficulty'][kind]
+                  * max(limits['oldest_weight'], 1 - limits['day_slope'] * ago))
+        for key in {*names, *causes}:
+            points = 'side_points' if key not in blamed else 'main_points' if key in names[:1] else 'cause_points'
+            solved[key][row['problem_id']] = {
+                'row': row, 'correct': row['correct'], 'cause': key in causes,
+                'direct': not row['correct'] and key in blamed, 'hard': kind == 'HIGH',
+                'weight': limits[points] * shared}
+    return solved
 
 
 def _neighbors(keys, edges):
@@ -74,56 +110,62 @@ def _neighbors(keys, edges):
     return near
 
 
-def _problems(solved, concepts, skip):
-    """여러 개념의 문제를 겹치지 않게 모은다. 이미 센 문제(skip)는 뺀다."""
-    return {problem: correct for concept in concepts
-            for problem, correct in solved[concept].items() if problem not in skip}
-
-
-def _rate(problems, limits):
-    """푼 수, 틀린 수, 오답률을 반환한다. 문제가 min_problems보다 적으면 오답률은 None이다."""
-    tried, wrong = len(problems), sum(not correct for correct in problems.values())
-    return {'tried': tried, 'wrong': wrong,
-            'rate': wrong / tried if tried >= limits['min_problems'] else None}
-
-
-def _judge(own, near, far, days, limits):
-    """판정과, 그렇게 정한 까닭(own, near, far, count, days)을 반환한다.
-
-    이 개념, 한 칸(near), 두 칸(far) 떨어진 개념 순으로 약하게 반영한다. 오답률을 모르는 쪽은 건너뛴다.
-    """
-    weak, practice = limits['weak_rate'], limits['practice_rate']
-    around, away = near['rate'] or 0, far['rate'] or 0
-    if own['rate'] is None:
-        if around >= practice or away >= practice:
-            return 'SUSPECT', 'near' if around >= practice else 'far'
-        if own['tried'] >= limits['suspect_problems'] and own['wrong'] / own['tried'] >= weak:
-            return 'SUSPECT', 'own'
-        return 'MORE', 'count'
-    for level, reason, found in (
-            ('WEAK', 'own', own['rate'] >= weak), ('PRACTICE', 'own', own['rate'] >= practice),
-            ('PRACTICE', 'near', around >= weak), ('GOOD', 'own', own['rate'] > limits['mastered_rate']),
-            ('GOOD', 'near', around >= practice), ('GOOD', 'far', away >= weak),
-            ('GOOD', 'count', own['tried'] < limits['mastered_problems']),
-            ('GOOD', 'days', days < limits['mastered_days'])):
-        if found:
-            return level, reason
-    return 'MASTERED', 'own'
-
-
-def _score(own, level, limits):
-    """맞힌 비율을 100점 만점으로 바꿔 반환한다. 문제가 부족하면 None(측정 중)이다.
-
-    점수와 판정이 어긋나 보이지 않게 판정마다 정해진 범위 안에 둔다. 이어진 개념이 약하거나 아직 적게
-    풀어 판정이 낮아졌으면 다 맞혔어도 그 판정의 가장 높은 점수까지만 준다.
-    """
-    if own['rate'] is None:
+def _weakness(items, limits):
+    """약한 정도(0~1)를 반환한다. 문제가 min_problems보다 적으면 None이다."""
+    if len(items) < limits['min_problems']:
         return None
-    weak, practice, mastered = (round(100 * (1 - limits[name]))
-                                for name in ('weak_rate', 'practice_rate', 'mastered_rate'))
-    low, high = {'WEAK': (0, weak), 'PRACTICE': (weak + 1, practice),
-                 'GOOD': (practice + 1, mastered - 1), 'MASTERED': (mastered, 100)}[level]
-    return min(max(round(100 * (1 - own['rate'])), low), high)
+    return sum(item['weight'] for item in items if not item['correct']) / sum(item['weight'] for item in items)
+
+
+def _judge(solved, near, key, limits, extra=0):
+    """개념 하나의 푼 수, 오답률, 이해도, 판정과 그 까닭(own, near, count, days)을 반환한다.
+
+    바로 이어진 개념이 더 약하면 그 차이의 link_share만큼만 이해도를 낮춘다. 더 잘해도 올리지는 않는다.
+    extra는 다음 목표를 찾을 때 앞으로 맞혔다고 가정하는, 이 개념이 대표인 보통 문제의 수다.
+    """
+    own = solved[key]
+    items = [*own.values(), *[{'correct': True, 'weight': limits['main_points'], 'direct': False}] * extra]
+    linked = {problem: item for other in near for problem, item in solved[other].items() if problem not in own}
+    around = _weakness(list(linked.values()), limits)
+    tried, wrong = len(items), sum(item['direct'] for item in items)
+    result = {'tried': tried, 'wrong': wrong, 'rate': wrong / tried if tried >= limits['min_problems'] else None,
+              'near': around, 'score': None}
+    alone = _weakness(items, limits)
+    if alone is None:
+        if (around or 0) >= limits['practice_rate']:
+            return {**result, 'level': 'SUSPECT', 'reason': 'near'}
+        half = tried >= limits['suspect_problems'] and wrong / tried >= limits['weak_rate']
+        return {**result, 'level': 'SUSPECT' if half else 'MORE', 'reason': 'own' if half else 'count'}
+    weak = alone + limits['link_share'] * max(0, (around or 0) - alone)
+    level = _level(weak, limits)
+    reason = 'own' if level == _level(alone, limits) else 'near'
+    days = len({day for item in own.values() if item['correct'] for day in item['row']['days'] if day}) + bool(extra)
+    if level == 'MASTERED' and (tried < limits['mastered_problems'] or days < limits['mastered_days']):
+        level, reason = 'GOOD', 'count' if tried < limits['mastered_problems'] else 'days'
+    return {**result, 'level': level, 'reason': reason, 'score': _score(weak, level, limits)}
+
+
+def _level(weak, limits):
+    """약한 정도를 네 단계로 나눈다."""
+    return next((level for level, rate in (('WEAK', 'weak_rate'), ('PRACTICE', 'practice_rate'))
+                 if weak >= limits[rate] - 1e-9), 'GOOD' if weak > limits['mastered_rate'] + 1e-9 else 'MASTERED')
+
+
+def _score(weak, level, limits):
+    """약한 정도를 100점 만점의 이해도로 바꾼다. 단계마다 정해진 범위 안에 두어 이름과 어긋나 보이지 않게 한다."""
+    low, middle, high = (round(100 * (1 - limits[name])) for name in ('weak_rate', 'practice_rate', 'mastered_rate'))
+    least, most = {'WEAK': (0, low), 'PRACTICE': (low + 1, middle), 'GOOD': (middle + 1, high - 1),
+                   'MASTERED': (high, 100)}[level]
+    return min(max(round(100 * (1 - weak)), least), most)
+
+
+def _goal(solved, near, key, level, limits):
+    """다음 단계가 되려면 몇 문제를 더 맞히면 되는지 {count, level}로 반환한다. 너무 멀거나 숙달이면 None이다."""
+    for count in range(1, GOAL_LIMIT + 1):
+        next_level = _judge(solved, near, key, limits, count)['level']
+        if next_level in STEPS and (level not in STEPS or STEPS.index(next_level) > STEPS.index(level)):
+            return {'count': count, 'level': next_level}
+    return None
 
 
 def _add_before(judged, edges):

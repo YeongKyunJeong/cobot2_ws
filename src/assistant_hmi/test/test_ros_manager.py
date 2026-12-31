@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from assistant_hmi.messages import item_names
 from assistant_hmi.mock_manager import STATE_FIELDS
+from assistant_hmi.operator_pages import ai_tile
 from assistant_hmi.recovery import conditions
 from assistant_hmi.ros_manager import RosTaskManager, to_dict
 from assistant_hmi.ros_node import choose_options, latest_only, open_node, read_config, ros_environment
@@ -339,3 +340,26 @@ def test_real_is_default():
     for wrong in (['--mock', '--test'], ['--mock', '--team'], ['--book-test', '--team'], ['--manager']):
         with pytest.raises(SystemExit):
             choose_options(wrong)
+
+
+def test_ai_parts_have_their_own_state(store, course):
+    """AI 기능 여섯 개를 따로 받는다. 오지 않은 기능은 꺼짐이고, 카메라 준비는 camera 토픽만 따른다."""
+    node = open_node('fake_ai', read_config([]))
+    try:
+        with backend(store, course) as client:
+            manager = client.app.state.service.manager
+            assert manager.equipment['ai'] == {'state': 'UNKNOWN', 'camera_ready': None, 'parts': {}}
+            out = {part: node.create_publisher(messages.AiState, f'/assistant/ai/state/{part}', latest_only())
+                   for part in ('interpret', 'camera', 'grade')}
+            out['interpret'].publish(messages.AiState(state='READY', camera_ready=False))
+            out['camera'].publish(messages.AiState(state='READY', camera_ready=True))
+            out['grade'].publish(messages.AiState(state='ERROR', code='MODEL_MISSING', detail='모델 없음'))
+            until(lambda: sum(part['state'] != 'OFFLINE' for part in manager.equipment['ai']['parts'].values()) == 3)
+            ai = manager.equipment['ai']
+            assert ai['camera_ready'] is True and ai['parts']['solve']['state'] == 'OFFLINE'
+            assert ai['parts']['grade'] == {'state': 'ERROR', 'code': 'MODEL_MISSING', 'detail': '모델 없음'}
+            assert ai_tile(ai) == ('채점 오류', 'bad')
+            until(lambda: manager.equipment['ai']['parts'] == {})     # 3초 동안 오지 않으면 꺼진 것으로 본다.
+    finally:
+        node.destroy_node()
+        node.context.try_shutdown()

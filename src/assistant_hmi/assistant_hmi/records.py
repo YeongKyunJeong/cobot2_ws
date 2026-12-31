@@ -350,16 +350,20 @@ class RecordStore:
         다만 데모 기록은 언제나 센다.
 
         빈칸과 확인 필요는 세지 않는다. days는 맞힌 날짜들, causes는 틀린 원인으로 본 개념, solved_at은
-        마지막으로 푼 한국 시각이다.
+        마지막으로 푼 한국 시각이다. past는 그 전에 낸 답들의 correct, solved_at, causes다.
         """
         return self._read('''
             MATCH (:Student {student_id: $id})-[:SUBMITTED]->(a:Attempt {help_used: false})
                   -[:ON]->(p:Problem)
             WHERE a.correct IS NOT NULL AND (coalesce(a.mode, 'MOCK') = $mode OR a.attempt_id STARTS WITH 'demo-')
             WITH p, a ORDER BY a.submitted_at DESC
-            WITH p, head(collect(a)) AS a, collect(DISTINCT CASE WHEN a.correct THEN toString(
+            WITH p, head(collect(a)) AS a, tail(collect(a)) AS older, collect(DISTINCT CASE WHEN a.correct THEN toString(
                  date(datetime({datetime: a.submitted_at, timezone: 'Asia/Seoul'}))) END) AS days
             RETURN p.problem_id AS problem_id, a.correct AS correct, days, p.page AS page,
+                   coalesce(p.difficulty, '') AS difficulty,
+                   [x IN older | {correct: x.correct,
+                       solved_at: toString(datetime({datetime: x.submitted_at, timezone: 'Asia/Seoul'})),
+                       causes: CASE WHEN x.correct THEN [] ELSE [(x)-[:CAUSED_BY]->(k) | k.concept_id] END}] AS past,
                    toString(datetime({datetime: a.submitted_at, timezone: 'Asia/Seoul'}))
                        AS solved_at,
                    p.number AS number, p.question AS question, p.text AS text,

@@ -1,10 +1,11 @@
 # 데모용 학습 기록. AI가 채점해 보냈다고 가정한 값이며 python -m assistant_hmi.demo_data 로 넣고 지운다.
 # 문제는 직접 만들었고 교재에서 옮기지 않았다. 쪽수도 임의로 정했다.
+# 두 달(2026-10-28~12-27) 동안 이틀에 한 번쯤 단원 순서대로 공부하고, 가끔 복습하거나 틀린 문제를 며칠 뒤 다시 푼 학생이다.
 # 맞힌 문제: [번호, 문제, 답, [개념]]
 # 틀린 문제: 뒤에 {cause, feedback, hint}를 붙이고 답에는 학생이 잘못 쓴 답을 적는다. again은 다시 풀어 맞힌 답,
 # hinted는 그 전에 힌트를 받았다는 뜻, blank는 풀지 않았다는 뜻이다.
 pages:
-  - at: 2026-12-14 17:10
+  - at: 2026-10-28 17:10
     page: 10
     problems:
       - ['1', '51은 소수인가, 합성수인가?', 합성수, [prime, divisor_multiple]]
@@ -12,7 +13,7 @@ pages:
       - ['3', '60을 소인수분해하기', 2² × 3 × 5, [prime_factorization, power]]
       - ['4', '18의 약수를 모두 구하기', '1, 2, 3, 6, 9, 18', [divisor_multiple]]
       - ['5', '2⁴의 값', '8', [power], {cause: power, feedback: '거듭제곱의 뜻을 다시 떠올려 볼까요?', hint: '2를 몇 번 곱하라는 뜻인지 곱셈으로 풀어 써 보세요.', again: '16'}]
-  - at: 2026-12-15 17:20
+  - at: 2026-10-30 17:20
     page: 14
     problems:
       - ['1', '84를 소인수분해하기', 2² × 3 × 7, [prime_factorization, prime]]
@@ -21,106 +22,7 @@ pages:
       - ['4', '12와 15의 최소공배수', '3', [lcm, prime_factorization], {cause: lcm, feedback: '공약수와 공배수 중 무엇을 묻는지 다시 볼까요?', hint: '두 수를 소인수분해한 다음 나온 소인수를 모두 살펴보세요.', again: '60', hinted: true}]
       - ['5', '1부터 20까지의 소수의 개수', 8개, [prime]]
       - ['6', '8과 12의 최소공배수', '24', [lcm]]
-  - at: 2026-12-16 17:05
-    page: 24
-    problems:
-      - ['1', '해저 200 m를 부호로 나타내기', '-200 m', [signed_number]]
-      - ['2', '-3, 0, 4/2, -1/2 중 정수가 아닌 수', '-1/2', [number_types, signed_number]]
-      - ['3', '수직선에서 -4와 2 사이의 거리', '6', [number_line, absolute_value]]
-      - ['4', '|-7| + |3|', '10', [absolute_value]]
-      - ['5', '-5, -2, 0, 3 중 가장 작은 수', '-2', [compare, number_line], {cause: compare, feedback: '음수끼리의 크기를 다시 비교해 볼까요?', hint: '네 수를 수직선에 찍고 가장 왼쪽에 있는 수를 찾아보세요.', again: '-5'}]
-      - ['6', '절댓값이 4인 수를 모두 구하기', '4, -4', [absolute_value, signed_number]]
-  - at: 2026-12-17 17:30
-    page: 30
-    problems:
-      - ['1', '(-7) + 4', '-3', [add, absolute_value]]
-      - ['2', '(-1/2) + 1/3', '-1/5', [add, fraction_add], {cause: fraction_add, feedback: '분모가 다른 분수를 더하는 방법을 다시 볼까요?', hint: '두 분수의 분모를 먼저 같게 만들어 보세요.'}]
-      - ['3', '3 - (-5)', '8', [subtract, signed_number]]
-      - ['4', '-6 - 9', '-15', [subtract, add]]
-      - ['5', '(-13) + 28 + (-7)', '8', [calculation_laws, add]]
-      - ['6', '-4 - (-1)', '-3', [subtract]]
-  - at: 2026-12-18 17:15
-    page: 36
-    problems:
-      - ['1', '(-4) × (-6)', '24', [multiply]]
-      - ['2', '-3²', '9', [signed_power, power], {cause: signed_power, feedback: '제곱이 어디까지 붙는지 다시 볼까요?', hint: '괄호가 없으면 제곱은 바로 앞의 수에만 붙어요.'}]
-      - ['3', '(-2/3) ÷ 4/9', '-3/2', [divide, fraction_mul]]
-      - ['4', '17 × 36 + 17 × 64', '1700', [distributive]]
-      - ['5', '10 - (-2)³ ÷ 4', '8', [mixed_calculation, signed_power], {cause: signed_power, feedback: '음수의 거듭제곱에서 부호를 다시 확인해 볼까요?', hint: '-2를 세 번 곱하면 부호가 어떻게 되는지부터 정해 보세요.'}]
-      - ['6', '5/6 × (-3/10)', '-1/4', [multiply, fraction_mul]]
-  - at: 2026-12-20 15:00
-    page: 40
-    problems:
-      - ['1', '(-3) + (-8)', '-11', [add, signed_number]]
-      - ['2', '|-5| - |-2|', '3', [absolute_value, subtract]]
-      - ['3', '(-2) × 3 × (-5)', '30', [multiply, calculation_laws]]
-      - ['4', '48과 60의 최대공약수', '12', [gcd, prime_factorization]]
-      - ['5', '90을 소인수분해하기', 2 × 3² × 5, [prime_factorization, prime]]
-      - ['6', '7 - 12', '-5', [subtract, add]]
-  - at: 2026-12-21 17:25
-    page: 52
-    problems:
-      - ['1', '한 개에 500원인 지우개 a개의 값', 500a원, [variable, omit_sign]]
-      - ['2', 'x × (-3) × y를 간단히 나타내기', -3xy, [omit_sign]]
-      - ['3', 'x = -2일 때 3x + 10의 값', '4', [substitute, multiply]]
-      - ['4', '5 - 4x에서 x의 계수', '4', [linear_expression], {cause: linear_expression, feedback: '계수에 부호까지 들어 있는지 볼까요?', hint: '5 - 4x를 덧셈으로 고쳐 쓰면 x 앞에 무엇이 남나요?', again: '-4', hinted: true}]
-      - ['5', '시속 x km로 3시간 동안 간 거리', 3x km, [variable, ratio]]
-      - ['6', 'a = 3일 때 a² - 1의 값', '8', [substitute, power]]
-  - at: 2026-12-22 17:10
-    page: 58
-    problems:
-      - ['1', '3x + 2 + 4x', 7x + 2, [like_terms]]
-      - ['2', '-2(3x - 4)', '-6x - 8', [expression_multiply, distributive], {cause: distributive, feedback: '괄호 안의 두 번째 항을 다시 볼까요?', hint: '괄호 앞의 -2를 두 항에 각각 곱해 보세요.', again: '-6x + 8', hinted: true}]
-      - ['3', '(5x - 1) - (2x - 3)', 3x - 4, [expression_add, like_terms], {cause: distributive, feedback: '뒤쪽 괄호를 풀 때 부호를 다시 볼까요?', hint: '괄호 앞의 빼기는 괄호 안의 모든 항에 영향을 줘요.'}]
-      - ['4', '(6x - 9) ÷ 3', 2x - 3, [expression_multiply, divide]]
-      - ['5', '7y - 2y', 5y, [like_terms]]
-      - ['6', '2(x + 1) + 3x', 5x + 2, [expression_add, like_terms]]
-  - at: 2026-12-23 17:20
-    page: 70
-    problems:
-      - ['1', 'x + 1 = 5와 2x = 6 중 해가 x = 3인 방정식', 2x = 6, [equation_meaning, substitute]]
-      - ['2', 'x + 7 = 3', x = 10, [transpose, solve_equation], {cause: transpose, feedback: '7을 옮길 때를 다시 볼까요?', hint: '양변에서 7을 빼면 오른쪽이 어떻게 되는지 써 보세요.', again: 'x = -4', hinted: true}]
-      - ['3', '5x = 20', x = 4, [equality_property, solve_equation]]
-      - ['4', '3x - 2 = 2x + 7', x = 5, [transpose, solve_equation], {cause: transpose, feedback: '-2를 옮긴 뒤의 부호를 다시 볼까요?', hint: '항이 등호를 넘어가면 부호가 어떻게 되나요?'}]
-      - ['5', 'x - 4 = 9', x = 13, [equality_property]]
-      - ['6', '4x + 1 = 2x - 5', x = -2, [transpose, solve_equation], {cause: transpose, feedback: '수를 오른쪽으로 모으는 줄을 다시 볼까요?', hint: '왼쪽의 1을 없애려면 양변에 무엇을 해야 할까요?'}]
-  - at: 2026-12-24 16:40
-    page: 74
-    problems:
-      - ['1', '6 - x = 2x', x = 2, [transpose, solve_equation]]
-      - ['2', '2(x - 3) = x + 1', x = 4, [solve_complex, expression_multiply], {cause: distributive, feedback: '괄호를 푼 첫 줄을 다시 볼까요?', hint: '2를 x에만 곱했는지 -3에도 곱했는지 확인해 보세요.'}]
-      - ['3', 'x/2 + 1/3 = 1', x = -1/3, [solve_complex, lcm], {cause: solve_complex, feedback: '분모를 없앤 줄의 오른쪽을 다시 볼까요?', hint: '분모의 최소공배수를 양변의 모든 항에 곱해 보세요.'}]
-      - ['4', '5x - 8 = 2x + 4', x = -4/3, [transpose, solve_equation], {cause: transpose, feedback: '-8이 등호를 넘어갈 때를 다시 볼까요?', hint: '양변에 같은 수를 더해 왼쪽의 -8을 없애 보세요.'}]
-      - ['5', '어떤 수의 3배에 5를 더하면 20일 때 그 수', '5', [word_problem, solve_equation]]
-      - ['6', '연속하는 두 자연수의 합이 27일 때 작은 수', '13', [word_problem, variable]]
-      - ['7', '0.3x + 1 = 0.1x + 2', x = 15, [solve_complex, transpose], {cause: transpose, feedback: '정수로 고친 다음 줄을 다시 볼까요?', hint: '양변에 10을 곱한 식에서 항을 하나씩 옮겨 보세요.'}]
-    solution: {number: '3', answer: x = 4/3, explanation: "양변에 6을 곱하면 3x + 2 = 6\n양변에서 2를 빼면 3x = 4\n양변을 3으로 나누면 x = 4/3", board_lines: [3x + 2 = 6, 3x = 4, x = 4/3]}
-  - at: 2026-12-26 14:30
-    page: 92
-    problems:
-      - ['1', '점 (-3, 2)가 있는 사분면', 제4사분면, [quadrant, coordinate], {cause: quadrant, feedback: 'x좌표와 y좌표의 부호를 하나씩 볼까요?', hint: '원점에서 왼쪽으로 3칸 간 다음 위로 갈지 아래로 갈지 정해 보세요.', again: '제2사분면'}]
-      - ['2', '원점의 좌표', '(0, 0)', [coordinate]]
-      - ['3', 'x축 위에 있고 x좌표가 5인 점의 좌표', '(5, 0)', [coordinate]]
-      - ['4', '시간과 거리의 그래프에서 멈춰 있던 구간', 2분부터 5분까지, [read_graph]]
-      - ['5', '점 (4, -1)이 있는 사분면', 제4사분면, [quadrant, coordinate]]
-  - at: 2026-12-27 15:10
-    page: 98
-    problems:
-      - ['1', 'y가 x에 정비례하고 x = 2일 때 y = 6인 식', y = 3x, [direct_proportion, ratio]]
-      - ['2', 'y = 2x의 그래프가 점 (3, a)를 지날 때 a의 값', '6', [direct_graph, substitute]]
-      - ['3', 'y가 x에 반비례하고 x = 3일 때 y = 4인 식', y = 4/3x, [inverse_proportion], {cause: inverse_proportion, feedback: '정비례와 반비례의 식 모양을 비교해 볼까요?', hint: '반비례에서는 x와 y를 곱한 값이 늘 같아요.'}]
-      - ['4', 'y = 8/x에서 x = -2일 때 y의 값', '-4', [inverse_graph, substitute]]
-      - ['5', 'y = -3x의 그래프가 지나는 사분면', '', [direct_graph, quadrant], {blank: true, feedback: '아직 풀지 않았어요. 점 하나부터 찍어 볼까요?', hint: 'x에 1을 넣어 지나는 점을 하나 찾아보세요.'}]
-  - at: 2026-12-14 19:00
-    page: 18
-    problems:
-      - ['1', '1부터 10까지의 소수', '2, 3, 5, 7', [prime, divisor_multiple]]
-      - ['2', '3² × 5의 약수의 개수', '6개', [divisor_count, power]]
-      - ['3', '50을 소인수분해하기', '2 × 5²', [prime_factorization, power]]
-      - ['4', '2³ × 3의 약수의 개수', '4개', [divisor_count, power], {cause: divisor_count, feedback: '지수를 어떻게 쓰는지 다시 볼까요?', hint: '각 지수에 1을 더한 다음 어떻게 해야 할까요?', again: '8개'}]
-      - ['5', '30의 약수를 모두 구하기', '1, 2, 3, 5, 6, 10, 15, 30', [divisor_multiple]]
-      - ['6', '39는 소수인가, 합성수인가?', '소수', [prime, divisor_multiple], {cause: prime, feedback: '다른 수로 나누어지는지 더 확인해 볼까요?', hint: '39를 3으로 나누어 보세요.', again: '합성수'}]
-  - at: 2026-12-15 19:10
+  - at: 2026-11-02 17:15
     page: 16
     problems:
       - ['1', '18과 30의 최대공약수', '6', [gcd, prime_factorization]]
@@ -129,7 +31,39 @@ pages:
       - ['4', '6과 10의 최소공배수', '30', [lcm]]
       - ['5', '45의 약수의 개수', '6개', [divisor_count, prime_factorization]]
       - ['6', '100의 약수의 개수', '9개', [divisor_count]]
-  - at: 2026-12-16 19:00
+  - at: 2026-11-04 17:30
+    page: 18
+    problems:
+      - ['1', '1부터 10까지의 소수', '2, 3, 5, 7', [prime, divisor_multiple]]
+      - ['2', '3² × 5의 약수의 개수', '6개', [divisor_count, power]]
+      - ['3', '50을 소인수분해하기', '2 × 5²', [prime_factorization, power]]
+      - ['4', '2³ × 3의 약수의 개수', '4개', [divisor_count, power], {cause: divisor_count, feedback: '지수를 어떻게 쓰는지 다시 볼까요?', hint: '각 지수에 1을 더한 다음 어떻게 해야 할까요?', again: '8개'}]
+      - ['5', '30의 약수를 모두 구하기', '1, 2, 3, 5, 6, 10, 15, 30', [divisor_multiple]]
+      - ['6', '39는 소수인가, 합성수인가?', '소수', [prime, divisor_multiple], {cause: prime, feedback: '다른 수로 나누어지는지 더 확인해 볼까요?', hint: '39를 3으로 나누어 보세요.', again: '합성수'}]
+  - at: 2026-11-06 17:10
+    page: 20
+    problems:
+      - ['1', '28과 42의 최대공약수', '14', [gcd, prime_factorization]]
+      - ['2', '9와 12의 최소공배수', '36', [lcm, prime_factorization]]
+      - ['3', '3³의 값', '9', [power], {cause: power, feedback: '3을 몇 번 곱했는지 다시 볼까요?', hint: '3 × 3에 3을 한 번 더 곱해 보세요.', again: '27'}]
+      - ['4', '77은 소수인가, 합성수인가?', '합성수', [prime, divisor_multiple]]
+      - ['5', '2² × 3 × 5의 약수의 개수', '12개', [divisor_count, power]]
+      - ['6', '10과 14의 최소공배수', '140', [lcm, prime_factorization], {cause: lcm, feedback: '두 수를 그대로 곱하지 않았는지 볼까요?', hint: '공통인 소인수 2는 한 번만 곱하면 돼요.', again: '70'}]
+      - ['7', '120을 소인수분해하기', '2³ × 3 × 5', [prime_factorization, power]]
+  - at: 2026-11-08 15:00    # 틀렸던 문제를 며칠 뒤 다시 풀었다.
+    page: 16
+    problems:
+      - ['2', '2² × 3과 2 × 3²의 최소공배수', '36', [lcm, power]]
+  - at: 2026-11-09 17:05
+    page: 24
+    problems:
+      - ['1', '해저 200 m를 부호로 나타내기', '-200 m', [signed_number]]
+      - ['2', '-3, 0, 4/2, -1/2 중 정수가 아닌 수', '-1/2', [number_types, signed_number]]
+      - ['3', '수직선에서 -4와 2 사이의 거리', '6', [number_line, absolute_value]]
+      - ['4', '|-7| + |3|', '10', [absolute_value]]
+      - ['5', '-5, -2, 0, 3 중 가장 작은 수', '-2', [compare, number_line], {cause: compare, feedback: '음수끼리의 크기를 다시 비교해 볼까요?', hint: '네 수를 수직선에 찍고 가장 왼쪽에 있는 수를 찾아보세요.', again: '-5'}]
+      - ['6', '절댓값이 4인 수를 모두 구하기', '4, -4', [absolute_value, signed_number]]
+  - at: 2026-11-11 17:20
     page: 26
     problems:
       - ['1', '-7, 0, 1.5, 3 중 정수의 개수', '3개', [number_types]]
@@ -140,7 +74,16 @@ pages:
       - ['6', '영상 5도와 영하 3도의 차', '8도', [signed_number, subtract]]
       - ['7', '2/3, -0.7, 0 중 음의 유리수', '-0.7', [number_types, signed_number]]
       - ['8', '-6, 1, -2 중 가장 큰 수', '1', [compare]]
-  - at: 2026-12-17 19:20
+  - at: 2026-11-13 17:30
+    page: 30
+    problems:
+      - ['1', '(-7) + 4', '-3', [add, absolute_value]]
+      - ['2', '(-1/2) + 1/3', '-1/5', [add, fraction_add], {cause: fraction_add, feedback: '분모가 다른 분수를 더하는 방법을 다시 볼까요?', hint: '두 분수의 분모를 먼저 같게 만들어 보세요.'}]
+      - ['3', '3 - (-5)', '8', [subtract, signed_number]]
+      - ['4', '-6 - 9', '-15', [subtract, add]]
+      - ['5', '(-13) + 28 + (-7)', '8', [calculation_laws, add]]
+      - ['6', '-4 - (-1)', '-3', [subtract]]
+  - at: 2026-11-15 15:10
     page: 32
     problems:
       - ['1', '1/2 + (-3/4)', '-1/4', [add, fraction_add]]
@@ -148,7 +91,16 @@ pages:
       - ['3', '(-9) + 13 + (-1)', '3', [add]]
       - ['4', '(-5/6) + 1/3', '-1/2', [add, fraction_add]]
       - ['5', '2 - 9 + 4', '-3', [subtract, add]]
-  - at: 2026-12-18 19:00
+  - at: 2026-11-17 17:15
+    page: 36
+    problems:
+      - ['1', '(-4) × (-6)', '24', [multiply]]
+      - ['2', '-3²', '9', [signed_power, power], {cause: signed_power, feedback: '제곱이 어디까지 붙는지 다시 볼까요?', hint: '괄호가 없으면 제곱은 바로 앞의 수에만 붙어요.'}]
+      - ['3', '(-2/3) ÷ 4/9', '-3/2', [divide, fraction_mul]]
+      - ['4', '17 × 36 + 17 × 64', '1700', [distributive]]
+      - ['5', '10 - (-2)³ ÷ 4', '8', [mixed_calculation, signed_power], {cause: signed_power, feedback: '음수의 거듭제곱에서 부호를 다시 확인해 볼까요?', hint: '-2를 세 번 곱하면 부호가 어떻게 되는지부터 정해 보세요.'}]
+      - ['6', '5/6 × (-3/10)', '-1/4', [multiply, fraction_mul]]
+  - at: 2026-11-19 17:25
     page: 38
     problems:
       - ['1', '(-2)⁴', '-16', [signed_power, power], {cause: signed_power, feedback: '음수를 짝수 번 곱하면 부호가 어떻게 되나요?', hint: '-2를 두 개씩 묶어서 곱해 보세요.', again: '16', hinted: true}]
@@ -161,7 +113,36 @@ pages:
       - ['8', '{4 - (-2)²} × 5', '0', [mixed_calculation, signed_power]]
       - ['9', '(-6) × (1/2 + 1/3)', '-8/3', [distributive, mixed_calculation], {cause: distributive, feedback: '괄호 안의 두 번째 수를 다시 볼까요?', hint: '-6을 괄호 안의 두 수에 모두 곱했나요?'}]
       - ['10', '99 × 7 + 7', '700', [distributive]]
-  - at: 2026-12-21 19:00
+  - at: 2026-11-21 15:00
+    page: 40
+    problems:
+      - ['1', '(-3) + (-8)', '-11', [add, signed_number]]
+      - ['2', '|-5| - |-2|', '3', [absolute_value, subtract]]
+      - ['3', '(-2) × 3 × (-5)', '30', [multiply, calculation_laws]]
+      - ['4', '48과 60의 최대공약수', '12', [gcd, prime_factorization]]
+      - ['5', '90을 소인수분해하기', 2 × 3² × 5, [prime_factorization, prime]]
+      - ['6', '7 - 12', '-5', [subtract, add]]
+  - at: 2026-11-23 17:20
+    page: 42
+    problems:
+      - ['1', '(-3/4) + 1/2', '-1/4', [add, fraction_add]]
+      - ['2', '(-2)³ + 5', '-3', [signed_power, add]]
+      - ['3', '-4²', '16', [signed_power, power], {cause: signed_power, feedback: '제곱이 어디까지 붙는지 다시 볼까요?', hint: '괄호가 없으면 제곱은 4에만 붙어요.', again: '-16', hinted: true}]
+      - ['4', '8 - 12 ÷ (-4)', '11', [mixed_calculation, divide]]
+      - ['5', '25 × (-4) × 3', '-300', [multiply, calculation_laws]]
+      - ['6', '(-12) × (3/4 - 1/6)', '-11', [distributive, fraction_mul], {cause: distributive, feedback: '두 번째 곱의 부호를 다시 볼까요?', hint: '-12를 -1/6에 곱하면 부호가 어떻게 되나요?'}]
+      - ['7', '-3/5과 -2/3 중 큰 수', '-3/5', [compare, fraction_add]]
+      - ['8', '|-3| - |5|', '-2', [absolute_value, subtract]]
+  - at: 2026-11-25 17:25
+    page: 52
+    problems:
+      - ['1', '한 개에 500원인 지우개 a개의 값', 500a원, [variable, omit_sign]]
+      - ['2', 'x × (-3) × y를 간단히 나타내기', -3xy, [omit_sign]]
+      - ['3', 'x = -2일 때 3x + 10의 값', '4', [substitute, multiply]]
+      - ['4', '5 - 4x에서 x의 계수', '4', [linear_expression], {cause: linear_expression, feedback: '계수에 부호까지 들어 있는지 볼까요?', hint: '5 - 4x를 덧셈으로 고쳐 쓰면 x 앞에 무엇이 남나요?', again: '-4', hinted: true}]
+      - ['5', '시속 x km로 3시간 동안 간 거리', 3x km, [variable, ratio]]
+      - ['6', 'a = 3일 때 a² - 1의 값', '8', [substitute, power]]
+  - at: 2026-11-27 17:10
     page: 54
     problems:
       - ['1', 'a × a × b × 2를 간단히 나타내기', '2a²b', [omit_sign, power]]
@@ -171,7 +152,16 @@ pages:
       - ['5', 'x² + 1은 일차식인가?', '일차식이 아니다', [linear_expression]]
       - ['6', '-x/2 + 1에서 x의 계수', '1/2', [linear_expression, omit_sign], {cause: linear_expression, feedback: '계수에 부호까지 넣었는지 볼까요?', hint: '-x/2를 수와 x의 곱으로 나타내 보세요.'}]
       - ['7', 'a원의 10%', '10a원', [ratio, variable], {cause: ratio, feedback: '10%를 분수로 나타내면 얼마인지 볼까요?', hint: '전체를 100으로 볼 때 10은 얼마만큼인가요?', again: 'a/10원'}]
-  - at: 2026-12-22 19:20
+  - at: 2026-11-30 17:10
+    page: 58
+    problems:
+      - ['1', '3x + 2 + 4x', 7x + 2, [like_terms]]
+      - ['2', '-2(3x - 4)', '-6x - 8', [expression_multiply, distributive], {cause: distributive, feedback: '괄호 안의 두 번째 항을 다시 볼까요?', hint: '괄호 앞의 -2를 두 항에 각각 곱해 보세요.', again: '-6x + 8', hinted: true}]
+      - ['3', '(5x - 1) - (2x - 3)', 3x - 4, [expression_add, like_terms], {cause: distributive, feedback: '뒤쪽 괄호를 풀 때 부호를 다시 볼까요?', hint: '괄호 앞의 빼기는 괄호 안의 모든 항에 영향을 줘요.'}]
+      - ['4', '(6x - 9) ÷ 3', 2x - 3, [expression_multiply, divide]]
+      - ['5', '7y - 2y', 5y, [like_terms]]
+      - ['6', '2(x + 1) + 3x', 5x + 2, [expression_add, like_terms]]
+  - at: 2026-12-02 17:20
     page: 60
     problems:
       - ['1', '4x - 1 - x + 5', '3x + 4', [like_terms]]
@@ -181,7 +171,42 @@ pages:
       - ['5', '(8x + 4) ÷ (-4)', '-2x - 1', [expression_multiply, divide]]
       - ['6', '3x, 3x², 3 중 2x와 동류항인 것', '3x', [like_terms, linear_expression]]
       - ['7', '2y - (4 - y)', '3y - 4', [expression_add, like_terms]]
-  - at: 2026-12-23 19:30
+  - at: 2026-12-04 17:15
+    page: 62
+    problems:
+      - ['1', '3(2x - 5)', '6x - 15', [expression_multiply, distributive]]
+      - ['2', '-(4x - 7)', '-4x - 7', [expression_multiply, distributive], {cause: distributive, feedback: '괄호 안의 두 번째 항을 다시 볼까요?', hint: '괄호 앞의 빼기는 -1을 곱하는 것과 같아요.', again: '-4x + 7'}]
+      - ['3', 'x = -3일 때 x² - 2x의 값', '15', [substitute, signed_power]]
+      - ['4', '(2x + 5) + (x - 8)', '3x - 3', [expression_add, like_terms]]
+      - ['5', '한 변이 a cm인 정사각형의 둘레', '4a cm', [variable, omit_sign]]
+      - ['6', '3(x + 2) - 2(x - 1)', 'x + 4', [expression_add, expression_multiply], {cause: distributive, feedback: '두 번째 괄호를 푼 줄을 다시 볼까요?', hint: '-2를 -1에 곱하면 부호가 어떻게 되나요?'}]
+      - ['7', '6 - x에서 x의 계수', '-1', [linear_expression, omit_sign]]
+  - at: 2026-12-05 14:20
+    page: 38
+    problems:
+      - ['1', '(-2)⁴', '16', [signed_power, power]]
+      - ['9', '(-6) × (1/2 + 1/3)', '-5', [distributive, mixed_calculation]]
+  - at: 2026-12-06 15:00    # 지금까지 배운 단원의 복습
+    page: 66
+    problems:
+      - ['1', '15와 20의 최소공배수', '60', [lcm, prime_factorization]]
+      - ['2', '56을 소인수분해하기', '2³ × 7', [prime_factorization, power]]
+      - ['3', '(-2)⁵', '-32', [signed_power, power]]
+      - ['4', '5/8 - 3/4', '-1/8', [subtract, fraction_add]]
+      - ['5', '(-3)² - 10 ÷ 2', '4', [mixed_calculation, signed_power]]
+      - ['6', '12 × (1/3 - 1/4)', '1', [distributive, fraction_mul]]
+      - ['7', '2a - 5 + 3a + 1', '5a - 4', [like_terms]]
+      - ['8', '36의 약수의 개수', '9개', [divisor_count, prime_factorization]]
+  - at: 2026-12-08 17:20
+    page: 70
+    problems:
+      - ['1', 'x + 1 = 5와 2x = 6 중 해가 x = 3인 방정식', 2x = 6, [equation_meaning, substitute]]
+      - ['2', 'x + 7 = 3', x = 10, [transpose, solve_equation], {cause: transpose, feedback: '7을 옮길 때를 다시 볼까요?', hint: '양변에서 7을 빼면 오른쪽이 어떻게 되는지 써 보세요.', again: 'x = -4', hinted: true}]
+      - ['3', '5x = 20', x = 4, [equality_property, solve_equation]]
+      - ['4', '3x - 2 = 2x + 7', x = 5, [transpose, solve_equation], {cause: transpose, feedback: '-2를 옮긴 뒤의 부호를 다시 볼까요?', hint: '항이 등호를 넘어가면 부호가 어떻게 되나요?'}]
+      - ['5', 'x - 4 = 9', x = 13, [equality_property]]
+      - ['6', '4x + 1 = 2x - 5', x = -2, [transpose, solve_equation], {cause: transpose, feedback: '수를 오른쪽으로 모으는 줄을 다시 볼까요?', hint: '왼쪽의 1을 없애려면 양변에 무엇을 해야 할까요?'}]
+  - at: 2026-12-10 17:30
     page: 72
     problems:
       - ['1', '2x + 3 = 3 + 2x는 방정식인가, 항등식인가?', '항등식', [equation_meaning]]
@@ -190,21 +215,73 @@ pages:
       - ['4', 'x/3 = -2', 'x = -6', [equality_property, solve_equation]]
       - ['5', 'a = b일 때 a - 5 = b - □에 알맞은 수', '5', [equality_property]]
       - ['6', '-2x = 10', 'x = 5', [equality_property, divide], {cause: equality_property, feedback: '나누는 수의 부호를 다시 볼까요?', hint: '양변을 -2로 나누면 오른쪽은 어떻게 되나요?'}]
-  - at: 2026-12-25 14:00
+  - at: 2026-12-12 14:40
+    page: 74
+    problems:
+      - ['1', '6 - x = 2x', x = 2, [transpose, solve_equation]]
+      - ['2', '2(x - 3) = x + 1', x = 4, [solve_complex, expression_multiply], {cause: distributive, feedback: '괄호를 푼 첫 줄을 다시 볼까요?', hint: '2를 x에만 곱했는지 -3에도 곱했는지 확인해 보세요.'}]
+      - ['3', 'x/2 + 1/3 = 1', x = -1/3, [solve_complex, lcm], {cause: solve_complex, feedback: '분모를 없앤 줄의 오른쪽을 다시 볼까요?', hint: '분모의 최소공배수를 양변의 모든 항에 곱해 보세요.'}]
+      - ['4', '5x - 8 = 2x + 4', x = -4/3, [transpose, solve_equation], {cause: transpose, feedback: '-8이 등호를 넘어갈 때를 다시 볼까요?', hint: '양변에 같은 수를 더해 왼쪽의 -8을 없애 보세요.'}]
+      - ['5', '어떤 수의 3배에 5를 더하면 20일 때 그 수', '5', [word_problem, solve_equation]]
+      - ['6', '연속하는 두 자연수의 합이 27일 때 작은 수', '13', [word_problem, variable]]
+      - ['7', '0.3x + 1 = 0.1x + 2', x = 15, [solve_complex, transpose], {cause: transpose, feedback: '정수로 고친 다음 줄을 다시 볼까요?', hint: '양변에 10을 곱한 식에서 항을 하나씩 옮겨 보세요.'}]
+    solution: {number: '3', answer: x = 4/3, explanation: "양변에 6을 곱하면 3x + 2 = 6\n양변에서 2를 빼면 3x = 4\n양변을 3으로 나누면 x = 4/3", board_lines: [3x + 2 = 6, 3x = 4, x = 4/3]}
+  - at: 2026-12-14 17:15
     page: 76
     problems:
       - ['1', '7x = 4x - 9', 'x = -3', [transpose, solve_equation]]
       - ['2', '3 - 2x = 9', 'x = 3', [transpose, solve_equation], {cause: transpose, feedback: '3을 옮긴 다음 줄의 부호를 다시 볼까요?', hint: '양변에서 3을 빼면 왼쪽에는 무엇이 남나요?'}]
       - ['3', '4(x + 1) = 2x', 'x = -2', [solve_complex, expression_multiply]]
       - ['4', '0.5x - 1 = 2', 'x = 6', [solve_complex]]
-  - at: 2026-12-26 17:00
+  - at: 2026-12-16 17:20
+    page: 78
+    problems:
+      - ['1', 'x + 9 = 4', 'x = -5', [transpose, solve_equation]]
+      - ['2', '5x - 3 = 3x + 7', 'x = 5', [transpose, solve_equation]]
+      - ['3', '2 - 3x = x + 10', 'x = -3', [transpose, solve_equation], {cause: transpose, feedback: '2를 옮긴 다음 줄의 부호를 다시 볼까요?', hint: '양변에서 2를 빼면 오른쪽에는 무엇이 남나요?', again: 'x = -2'}]
+      - ['4', '3(x - 2) = x + 4', 'x = 5', [solve_complex, expression_multiply]]
+      - ['5', 'x/4 - 1 = x/2', 'x = -1', [solve_complex, lcm], {cause: solve_complex, feedback: '분모를 없앤 줄의 -1을 다시 볼까요?', hint: '분모의 최소공배수는 수만 있는 항에도 곱해야 해요.'}]
+      - ['6', '6x = -18', 'x = -3', [equality_property, solve_equation]]
+      - ['7', '어떤 수에서 4를 뺀 수의 2배가 14일 때 그 수', '11', [word_problem, solve_complex]]
+  - at: 2026-12-18 17:10
+    page: 80
+    problems:
+      - ['1', '9 - 2x = 3', 'x = 3', [transpose, solve_equation]]
+      - ['2', '7x + 5 = 4x - 1', 'x = -2', [transpose, solve_equation]]
+      - ['3', '-(x - 6) = 2x', 'x = 2', [solve_complex, distributive]]
+      - ['4', '0.2x - 0.5 = 0.7', 'x = 6', [solve_complex, transpose]]
+      - ['5', '한 권에 800원인 공책 x권과 500원짜리 지우개 하나의 값이 2900원일 때 x', '3', [word_problem, variable]]
+      - ['6', '형이 12살, 동생이 8살일 때 두 사람의 나이의 합이 40살이 되는 것은 몇 년 뒤인가?', '20년 뒤', [word_problem, solve_equation], {cause: word_problem, feedback: 'x년 뒤에는 두 사람이 모두 나이를 먹는지 볼까요?', hint: 'x년 뒤 형의 나이와 동생의 나이를 각각 식으로 써 보세요.', again: '10년 뒤'}]
+  - at: 2026-12-19 15:00
+    page: 74
+    problems:
+      - ['2', '2(x - 3) = x + 1', 'x = 7', [solve_complex, expression_multiply]]
+      - ['4', '5x - 8 = 2x + 4', 'x = 4', [transpose, solve_equation]]
+      - ['7', '0.3x + 1 = 0.1x + 2', 'x = 5', [solve_complex, transpose]]
+  - at: 2026-12-20 14:30
+    page: 92
+    problems:
+      - ['1', '점 (-3, 2)가 있는 사분면', 제4사분면, [quadrant, coordinate], {cause: quadrant, feedback: 'x좌표와 y좌표의 부호를 하나씩 볼까요?', hint: '원점에서 왼쪽으로 3칸 간 다음 위로 갈지 아래로 갈지 정해 보세요.', again: '제2사분면'}]
+      - ['2', '원점의 좌표', '(0, 0)', [coordinate]]
+      - ['3', 'x축 위에 있고 x좌표가 5인 점의 좌표', '(5, 0)', [coordinate]]
+      - ['4', '시간과 거리의 그래프에서 멈춰 있던 구간', 2분부터 5분까지, [read_graph]]
+      - ['5', '점 (4, -1)이 있는 사분면', 제4사분면, [quadrant, coordinate]]
+  - at: 2026-12-21 17:00
     page: 94
     problems:
       - ['1', '점 (0, -4)는 어느 축 위에 있는가?', 'y축', [coordinate]]
       - ['2', '점 (-2, -5)가 있는 사분면', '제3사분면', [quadrant, coordinate]]
       - ['3', '점 (a, b)가 제2사분면에 있을 때 a의 부호', '음수', [quadrant, signed_number]]
       - ['4', '점 (3, 2)와 x축에 대하여 대칭인 점', '(3, -2)', [coordinate]]
-  - at: 2026-12-27 17:30
+  - at: 2026-12-23 17:10
+    page: 98
+    problems:
+      - ['1', 'y가 x에 정비례하고 x = 2일 때 y = 6인 식', y = 3x, [direct_proportion, ratio]]
+      - ['2', 'y = 2x의 그래프가 점 (3, a)를 지날 때 a의 값', '6', [direct_graph, substitute]]
+      - ['3', 'y가 x에 반비례하고 x = 3일 때 y = 4인 식', y = 4/3x, [inverse_proportion], {cause: inverse_proportion, feedback: '정비례와 반비례의 식 모양을 비교해 볼까요?', hint: '반비례에서는 x와 y를 곱한 값이 늘 같아요.'}]
+      - ['4', 'y = 8/x에서 x = -2일 때 y의 값', '-4', [inverse_graph, substitute]]
+      - ['5', 'y = -3x의 그래프가 지나는 사분면', '', [direct_graph, quadrant], {blank: true, feedback: '아직 풀지 않았어요. 점 하나부터 찍어 볼까요?', hint: 'x에 1을 넣어 지나는 점을 하나 찾아보세요.'}]
+  - at: 2026-12-24 16:30
     page: 100
     problems:
       - ['1', 'y = 5x에서 x = -2일 때 y의 값', '-10', [direct_proportion, substitute]]
@@ -216,3 +293,23 @@ pages:
       - ['7', 'y = x/2의 그래프에서 x = 4일 때 y의 값', '2', [direct_graph, substitute]]
       - ['8', 'y = 10/x의 그래프가 지나는 사분면', '제1사분면, 제3사분면', [inverse_graph, quadrant]]
       - ['9', 'y = a/x의 그래프가 점 (2, -3)을 지날 때 a의 값', '-3/2', [inverse_graph, substitute], {cause: inverse_graph, feedback: 'a를 구하는 마지막 계산을 다시 볼까요?', hint: '반비례에서는 x와 y를 곱한 값이 a예요.'}]
+  - at: 2026-12-26 14:30
+    page: 102
+    problems:
+      - ['1', 'y가 x에 반비례하고 x = 2일 때 y = -5인 식', 'y = -10/x', [inverse_proportion]]
+      - ['2', '시속 60 km로 x시간 동안 간 거리 y km의 식', 'y = 60x', [direct_proportion, variable]]
+      - ['3', '물 30 L를 1분에 x L씩 채울 때 걸리는 시간 y분의 식', 'y = 30x', [inverse_proportion, variable], {cause: inverse_proportion, feedback: '1분에 채우는 양이 늘면 시간이 어떻게 되는지 볼까요?', hint: '채우는 양과 시간을 곱하면 늘 전체 물의 양이에요.', again: 'y = 30/x'}]
+      - ['4', 'y = ax의 그래프가 점 (2, -6)을 지날 때 a의 값', '-3', [direct_graph, substitute]]
+      - ['5', 'y = -4/x의 그래프가 지나는 사분면', '제2사분면, 제4사분면', [inverse_graph, quadrant]]
+      - ['6', '점 (-1, 4)와 y축에 대하여 대칭인 점', '(1, 4)', [coordinate]]
+      - ['7', '시간에 따른 물의 높이 그래프에서 가장 빨리 차는 구간', '가장 가파른 구간', [read_graph]]
+  - at: 2026-12-27 15:10    # 전체 복습
+    page: 104
+    problems:
+      - ['1', '4x - 7 = x + 8', 'x = 5', [transpose, solve_equation]]
+      - ['2', '2(3x - 1) - 3(x - 2)', '3x + 4', [expression_add, distributive]]
+      - ['3', '(-1/3)²', '1/9', [signed_power, power]]
+      - ['4', '-4(2x - 3)', '-8x + 12', [distributive, expression_multiply]]
+      - ['5', '(x + 1)/2 = 3', 'x = 5', [solve_complex]]
+      - ['6', '91은 소수인가, 합성수인가?', '소수', [prime, divisor_multiple], {cause: prime, feedback: '더 큰 소수로도 나누어 보았나요?', hint: '7로 나누어떨어지는지 확인해 보세요.', again: '합성수'}]
+      - ['7', '7 - 3x = 2x - 8', 'x = 1/5', [transpose, solve_equation], {cause: transpose, feedback: '7과 -8을 모은 줄을 다시 볼까요?', hint: 'x가 있는 항을 오른쪽으로 모으면 왼쪽에는 무엇이 남나요?'}]

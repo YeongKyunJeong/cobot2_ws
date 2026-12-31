@@ -103,6 +103,9 @@ def save_grades(store, state, concept_prefix, retry_days):
                        'submitted_at': state['stamp'], 'mode': owner['mode'],
                        'observation_id': state['observation_id'],
                        'candidate_id': grade['candidate_id']}).consume()
+            if difficulty := grade.get('difficulty'):    # 팀 메시지에 난이도가 생기기 전에는 없다.
+                tx.run('MATCH (p:Problem {problem_id: $id}) SET p.difficulty = $difficulty',
+                       id=problem_id, difficulty=difficulty if difficulty in ('LOW', 'MID', 'HIGH') else '').consume()
             _link_concepts(tx, problem_id, [concept_prefix + key for key in grade['concept_ids']])
         return len(places)
     return store._write(work)

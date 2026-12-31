@@ -116,7 +116,7 @@
       <section id="review" hidden>
         <div><h1 id="review-title"></h1><p id="review-basis" class="muted"></p></div>
         <div id="views" class="tags" role="group" aria-label="목차">
-          <button class="tag" data-view="weak">취약점</button><button class="tag" data-view="recent">최근 푼 파트</button><button class="tag" data-view="unit">단원별</button><button id="criteria-open" class="link" aria-haspopup="dialog">기준 보기</button></div>
+          <button class="tag" data-view="weak">키울 개념</button><button class="tag" data-view="recent">최근 푼 파트</button><button class="tag" data-view="unit">단원별</button><button id="criteria-open" class="link" aria-haspopup="dialog">기준 보기</button></div>
         <div id="picks" class="picks"></div>
         <div id="map-head" class="title-row"><div><h2 id="map-name"></h2><p class="muted small">동그라미를 누르면 개념의 뜻이, 선을 누르면 어떤 관계인지 나와요.</p></div>
           <button id="map-back">← 목록</button></div>
@@ -180,7 +180,8 @@
   <dialog id="criteria" aria-labelledby="criteria-title">
     <div class="title-row"><h2 id="criteria-title">이렇게 나눠요</h2><button id="criteria-close">닫기</button></div>
     <table><thead><tr><th scope="col">이름</th><th scope="col">기준</th><th scope="col">응원</th></tr></thead><tbody id="criteria-rows"></tbody></table>
-    <h3>이어진 개념</h3><p>다 맞혔어도 관계도에서 이어진 개념을 많이 틀리면 한두 단계 낮추고, 점수도 그 단계까지만 줘요. 멀리 이어질수록 조금만 반영해요.</p>
+    <h3>이해도</h3><p>100이 가장 높아요. 이 개념이 중심인 문제와 최근에 푼 문제를 더 크게 세요. 어려운 문제는 맞히면 더 크게, 틀리면 덜 세요. 바로 이어진 개념이 더 약하면 조금만 낮춰요.</p>
+    <h3>오답률</h3><p>푼 문제 중에서 이 개념 때문에 틀린 문제의 비율이에요. 함께 나온 다른 개념에서 막힌 문제는 넣지 않아요.</p>
     <h3>분석 정확도</h3><p id="criteria-accuracy"></p>
     <h3>틀린 문제에서 벗어나기</h3><p id="criteria-retry"></p>
   </dialog>
