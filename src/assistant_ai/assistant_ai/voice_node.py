@@ -1,6 +1,6 @@
 """음성 입력과 출력을 ROS에 연결하는 노드. 마이크, 스피커, GPU를 사용하며 로봇을 움직이지 않는다.
 
-입력: 마이크, task/state, ai/speak 목표. 출력: task/submit·task/answer 요청, input/state, 스피커.
+입력: 마이크, task/state, ai/speak 목표. 출력: task/submit·task/answer 요청, input/state, ai/state/voice, 스피커.
 음성을 저장하거나 외부로 보내지 않는다. 호출어 뒤에 한 말을 규칙이 모를 때만 받아쓴 글자를 LLM에 보낸다.
 로그에는 제출한 명령과 대답만 남긴다. 시험할 때 log_heard를 켜면 들은 말을 모두 글자로 남긴다.
 """
@@ -21,7 +21,6 @@ from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile
 
 from .clock import answer_time
 from .intent import KEYWORDS, ask_number, ask_page, choose, interpret
@@ -29,9 +28,8 @@ from .llm import Guesser
 from .reading import to_speech
 from .speaker import Ahead, Voice, play, read_sound
 from .speech import load_model, loudness, split_speech, transcribe
+from .status import LATCHED, Status
 from .voice import Dialog
-
-LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 class Utterance:
@@ -53,6 +51,7 @@ class VoiceNode(Node):
     def __init__(self):
         """설정과 모델을 읽고 통신을 연다. 누락된 설정이 있으면 예외가 난다."""
         super().__init__('input_adapter', automatically_declare_parameters_from_overrides=True)
+        self.status = Status(self, 'voice')
         self.config = {name: self.get_parameter(name).value for name in (
             'sample_rate', 'block_seconds', 'end_silence_seconds', 'speech_threshold',
             'speech_pad_seconds', 'max_seconds', 'microphone', 'wake_word', 'idle_phases',
@@ -279,20 +278,24 @@ class VoiceNode(Node):
     def speak(self, job):
         """jobs에서 꺼낸 안내 음성, 확인 질문, ai/speak 문장을 재생한다. 마이크를 멈춘 상태에서 호출한다."""
         if isinstance(job, str):
-            if job in self.phrases:
-                play(*read_sound(self.sounds / f'{job}.wav'))
-            else:
-                play(self.voice.say(job), self.voice.rate)
+            with self.status.doing('SPEAKING'):
+                if job in self.phrases:
+                    play(*read_sound(self.sounds / f'{job}.wav'))
+                else:
+                    play(self.voice.say(job), self.voice.rate)
             return
         goal = job.goal
+        self.status.show(state='SPEAKING', task_id=goal.request.task_id, step_id=goal.request.step_id)
         try:
             goal.publish_feedback(Speak.Feedback(stage='SYNTHESIZING'))
             audio = self.ahead.get(goal.request.text)
             goal.publish_feedback(Speak.Feedback(stage='PLAYING'))
             finished = play(audio, self.voice.rate, lambda: goal.is_cancel_requested)
             job.code = 'OK' if finished else 'CANCELED'
+            self.status.show()
         except Exception as error:  # 한 문장을 못 읽어도 음성 입력은 계속한다
             job.code, job.detail = 'AUDIO_ERROR', str(error)
+            self.status.show(state='ERROR', code=job.code, detail=job.detail)  # 다음 말하기가 될 때까지 알린다
             self.get_logger().error(f'음성 재생 실패: {error}')
         finally:
             job.done.set()
@@ -304,6 +307,7 @@ class VoiceNode(Node):
         with sd.InputStream(samplerate=rate, channels=1, dtype='float32',
                             blocksize=int(rate * self.config['block_seconds']),
                             device=self.config['microphone'] or None) as stream:
+            self.status.ready()
             self.get_logger().info(f'"{self.config["wake_word"]}"을 기다립니다.')
             while rclpy.ok():
                 if self.jobs.empty():

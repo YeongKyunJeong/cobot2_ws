@@ -84,7 +84,8 @@ def ask(folder, monkeypatch):
     reader = FakeReader()
     node = grade_node.GradeNode(reader, context=context, namespace='assistant', parameter_overrides=[
         Parameter('scan_folder', value=str(folder)), Parameter('grade_action', value='ai/grade'),
-        Parameter('scan_topics', value=['robot/page_scan']), Parameter('scan_idle_seconds', value=5.0)])
+        Parameter('scan_topics', value=['robot/page_scan']), Parameter('scan_idle_seconds', value=5.0),
+        Parameter('ai_state_topic', value='ai/state'), Parameter('state_period_seconds', value=0.1)])
     client = ActionClient(node, GradePage, 'ai/grade')
     executor = MultiThreadedExecutor(4, context=context)
     executor.add_node(node)
@@ -162,6 +163,19 @@ def test_finds_during_scan(ask, monkeypatch):
     start(ask.node, column=2, part='a')  # 같은 촬영의 다음 단
     assert ask.node.finder is first
     assert ask(f'left/{SCAN}')[1].code == 'OK' and len(names) == 3
+
+
+def test_status(ask, monkeypatch):
+    """촬영을 따라가며 찾을 때는 READING, 채점할 때는 GRADING, 끝나면 READY로 알리는지 확인한다."""
+    states = []
+    monkeypatch.setattr(ask.node.status.publisher, 'publish', lambda message: states.append((message.state, message.observation_id)))
+    monkeypatch.setattr(grade_node.PageGrader, 'add', lambda self, image, name: None)
+    monkeypatch.setattr(grade_node.PageGrader, 'grade', lambda self, page: [self.read(None, 12)] and GRADED)
+    start(ask.node)
+    assert ('READING', '') in states and not ('READY', '') in states[states.index(('READING', '')):]
+    assert ask(f'left/{SCAN}')[1].code == 'OK'
+    order = list(dict.fromkeys(states[states.index(('READING', '')):]))
+    assert order == [('READING', ''), ('GRADING', f'left/{SCAN}'), ('READY', '')] and states[-1] == ('READY', '')
 
 
 def test_ignored_signals(ask):

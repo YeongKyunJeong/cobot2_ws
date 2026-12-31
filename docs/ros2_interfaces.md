@@ -115,6 +115,8 @@ string code
 string detail
 ```
 
+`/assistant/ai/state/` 아래에 `interpret`, `solve`, `camera`, `voice`, `vision`, `grade`로 나눠 보낸다. 준비 여부 칸은 그 기능의 토픽에서만 채우고 나머지는 false로 둔다. `camera_ready`는 `camera`와 `vision`, `detector_ready`는 `vision`, `solver_ready`는 `solve`와 `grade`에서 읽는다. `candidate_count`는 아직 채우지 않는다.
+
 카메라 장애와 풀이 API 장애를 구분한다. 검출 결과가 0개여도 모델은 정상일 수 있다. `solver_ready`는 풀이 기능의 준비 상태이며 해당 문항의 검산 성공을 보장하지 않는다.
 
 ### msg/InputState.msg

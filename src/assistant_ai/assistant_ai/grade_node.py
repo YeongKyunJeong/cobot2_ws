@@ -1,7 +1,7 @@
 """로봇이 찍은 한 쪽의 사진을 읽고 채점해 ai/grade 요청에 답하는 노드. GPU를 사용하며 로봇을 움직이지 않는다.
 
 입력: ai/grade 목표(사진 묶음의 이름), scan_topics의 촬영 신호, scan_folder의 사진.
-출력: 문항별 채점 결과(책에 인쇄된 쪽 번호 포함)와 학생에게 들려줄 요약 문장. 사진을 외부로 보내지 않는다.
+출력: 문항별 채점 결과(책에 인쇄된 쪽 번호 포함)와 학생에게 들려줄 요약 문장, 지금 상태(ai/state/grade). 사진을 외부로 보내지 않는다.
 촬영이 시작됐다는 신호를 받으면 찍는 동안 문제를 미리 찾는다. 신호를 못 받아도 요청 뒤에 찾으므로 결과는 같다.
 """
 import json
@@ -28,6 +28,7 @@ from .ocr import Reader
 from .page_finder import PageFinder
 from .page_grader import SIDES, PageGrader
 from .report import feedback, summarize
+from .status import Status
 
 MARKS = {'O': '○', 'X': '×'}
 SCAN_NAME = re.compile(rf'({"|".join(SIDES)})/(\d{{8}}_\d{{6}})')  # 'left/20261230_180541' 꼴
@@ -61,6 +62,7 @@ class GradeNode(Node):
     def __init__(self, reader=None, **options):
         """설정과 모델을 읽고 액션을 연다. reader와 options는 시험에서만 준다."""
         super().__init__('grade_worker', automatically_declare_parameters_from_overrides=True, **options)
+        self.status = Status(self, 'grade')
         share = Path(get_package_share_directory('assistant_ai'))
         self.config = yaml.safe_load((share / 'vision/problems.yaml').read_text())
         self.folder = Path(self.get_parameter('scan_folder').value).resolve()
@@ -74,7 +76,13 @@ class GradeNode(Node):
             callback_group=ReentrantCallbackGroup(), cancel_callback=lambda goal: CancelResponse.ACCEPT)
         for topic in self.get_parameter('scan_topics').value:
             self.create_subscription(String, topic, self.on_scan, 10)
+        self.status.ready(self.look)
         self.get_logger().info(f'채점 요청을 받을 준비가 됐습니다. 사진 폴더: {self.folder}')
+
+    def look(self):
+        """상태를 보낼 때마다 호출된다. 채점하지 않을 때, 촬영을 따라가며 문제를 찾는 중이면 READING이다."""
+        thread = self.finder and self.finder.thread
+        return {'state': 'READING' if thread and thread.is_alive() else 'READY', 'solver_ready': True}
 
     def read(self, image, length):
         """사진 한 조각을 읽는다. 채점하던 요청이 취소됐으면 Canceled를 낸다."""
@@ -100,6 +108,7 @@ class GradeNode(Node):
             self.finder.stopping.set()
         self.finder = self.make_finder(name, side)
         self.finder.start(self.get_parameter('scan_idle_seconds').value)
+        self.status.publish()
         self.get_logger().info(f'{name} 촬영이 시작돼 문제를 미리 찾습니다.')
 
     def on_grade(self, handle):
@@ -113,7 +122,7 @@ class GradeNode(Node):
             if not photos:
                 result.code, result.detail = 'STALE_OBSERVATION', f'촬영한 사진이 없습니다: {name}'
             else:
-                with self.working:
+                with self.working, self.status.doing('GRADING', handle.request, observation_id=name):
                     graded, page = self.grade(handle, finder, side, photos)
                 result.results = make_results(name, graded, page)
                 result.detail = summarize({number: grade for number, (_, grade) in graded.items()})
