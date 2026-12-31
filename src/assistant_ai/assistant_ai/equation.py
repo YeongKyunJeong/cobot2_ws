@@ -241,7 +241,7 @@ def find_constants(text):
         if 'x' not in ''.join(value) or any(len(letter) != 1 for letter in letters) or letters[0] == letters[1] or any(key.count('x') > 1 for key in value):
             return {}
         return {letter: root(part, letter) for letter, part in sorted(zip(letters, parts))}
-    except ValueError:
+    except (ValueError, ZeroDivisionError):
         return {}
 
 

@@ -153,6 +153,18 @@ def test_solve_question_and_connection_loss(desk):
     shoot(window, 'lost')
 
 
+def test_robot_waits_for_enter(desk):
+    """로봇 서버가 로봇 PC에서 Enter를 기다리면 관리자가 할 일로 바로 보인다."""
+    app, window, *_ = desk
+    until(app, lambda: window.online)
+    page, view = window.status, window.view
+    robot = {**view['equipment']['robot'], 'detail': '로봇 PC에서 Enter 확인을 기다립니다: 집게를 엽니다'}
+    page.update_view({**view, 'equipment': {**view['equipment'], 'robot': robot}}, True)
+    assert '확인을 기다리는 중' in page.title.text() and '집게를 엽니다' in page.notice.text()
+    page.update_view(view, True)
+    assert 'Enter' not in page.notice.text()
+
+
 def test_robot_stop_recovery_and_diagnosis(desk, monkeypatch):
     """막힌 조건을 보여 주고, 복구가 실패하면 보류를 유지하며, 끝난 뒤에도 원인을 찾을 수 있다."""
     app, window, client, _, _ = desk

@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHe
                              QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout)
 
 from .messages import ITEM_NAMES
+from .path_block import NO_PATH, is_blocked
 
 UNKNOWN = ('확인 불가', 'warn')
 FAR = 5.0      # 계획한 길에서 이만큼(mm) 벗어나면 알린다. 지난 실기에서는 2mm를 넘지 않았다.
@@ -50,8 +51,12 @@ CHECKS = {'PASSED': ('통과', 'good'), 'FAILED': ('실패', 'bad'), 'UNKNOWN': 
 OBJECTS = {**ITEM_NAMES, 'board_marker': '마카'}
 STAGES = {'WRITING': '판서', 'VIEWING': '촬영 자세로 이동', 'RETREATING': '물러나기',
           'INTERPRET': '요청 확인', 'READ_PAGE': '페이지 읽기', 'SELECT_INTENT': '도움 종류 묻기',
-          'SELECT_PROBLEM': '문항 묻기', 'CONFIRM_PROBLEM': '문항 확인', 'SOLVE': '풀이 생성',
+          'SELECT_PROBLEM': '문항 묻기', 'SELECT_PAGE': '쪽 묻기',
+          'CONFIRM_GRADE': '채점할지 묻기', 'SPEAKING': '음성 안내', 'GRADE': '채점',
+          'CONFIRM_PROBLEM': '문항 확인', 'SOLVE': '풀이 생성',
           'WRITE': '판서', 'VIEW': '관측 자세로 이동', 'LOCATE': '물건 찾기', 'INVENTORY': '자리 확인',
+          'FETCH_ITEM': '가져오기 시작', 'RETURN_ITEM': '정리 시작', 'OBSERVING': '물건 보기', 'GRASPING': '집기',
+          'MOVING': '옮기는 중', 'PLACING': '내려놓기', 'VERIFYING': '놓은 것 확인',
           'VERIFY': '놓인 위치 확인', 'TRANSFER': '옮기기', 'SELECT_ITEM': '물건 고르기 묻기',
           'RECOVER_OPEN': '복구 · 그리퍼 열기', 'RECOVER_HOME': '복구 · 홈 복귀', 'RECOVERED': '복구 완료',
           'CLOSE_BOOK': '책 닫기 안내', 'WAIT_ROBOT_READY': '안전 확인 대기'}
@@ -214,6 +219,6 @@ def event_row(event):
     """이력 한 건을 표의 (시각, 단계, 내용) 형식으로 바꾼다."""
     note = ' · '.join(part for part in (
         OBJECTS.get(event['current_object_id'], event['current_object_id']),
-        STAGES.get(event['stage'], event['stage']), event['detail']) if part)
+        STAGES.get(event['stage'], event['stage']), NO_PATH if is_blocked(event) else '', event['detail']) if part)
     return [local_time(event['at']), PHASES.get(event['phase'], (event['phase'], 'plain')),
             note or '-']

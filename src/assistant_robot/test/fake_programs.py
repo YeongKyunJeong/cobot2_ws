@@ -22,6 +22,7 @@ PROGRAMS = {
     'book_vision': 'main = fakes.book\nshoot = fakes.look\nmeasure = decide = fakes.measure\n',
     'route_run': 'main = fakes.route\n',
     'board_write': 'main = fakes.board\n',
+    'recover_home': 'main = fakes.recover\n',
     'mode2': 'main = fakes.grasp\n'}
 NEEDED = ('cup_pen', 'find_eraser', 'measure', 'shoot', 'decide', 'main')
 
@@ -122,14 +123,15 @@ def look(arm, measure_now):
     measure_now()
 
 
-def run(work, thin=False):
-    """실제 프로그램의 main처럼 잠금을 잡고 work(arm, hand)를 한 뒤 예외를 종료 코드로 바꾼다."""
+def run(work, thin=False, keep=False):
+    """실제 프로그램의 main처럼 잠금을 잡고 work(arm, hand)를 한 뒤 예외를 종료 코드로 바꾼다. keep이면 집게를 연 채 시작하지 않는다."""
     note('argv', Path(sys.argv[0]).name, *sys.argv[1:])
     if SCENE == 'does_nothing':
         return
     with open('build/pen_real.lock', 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        set_hand(96., False)
+        if not keep:
+            set_hand(96., False)
         try:
             work(Arm(), Hand(thin))
         except (KeyboardInterrupt, EOFError):
@@ -315,3 +317,37 @@ def board():
         board_write.write(arm, hand, cfg, home, generate(cfg, home, lines), np.zeros(6))
         note('landed', arm.landed, 'of', total)
     run(work)
+
+
+def recover():
+    """복구. 실제 recover_home.recover가 여는 순서와 길을 정한다. 집게는 멈췄을 때 그대로다."""
+    import recover_home
+    config = Path(__file__).resolve().parents[1] / 'config'
+    home, poses = (recover_home.yaml.safe_load((config / name).read_text())
+                   for name in ('m0609_home.yaml', 'taught_poses.yaml'))
+    pose = poses['pen_carry']
+
+    class Body(Arm):
+        """펜을 옮기던 자리에 선 팔."""
+
+        def call(self, *_):
+            """지금 관절을 반환한다."""
+            return SimpleNamespace(pos=pose['joints_deg'])
+
+        def pose(self):
+            """지금 TCP를 반환한다."""
+            return np.array(pose['tcp_base_mm_deg'], float)
+
+        def check_home(self, _):
+            """HOME인지 본 것을 남긴다."""
+            note('home')
+
+    class Grip(Hand):
+        """잡은 채 멈춘 집게. stuck이면 열리지 않는다."""
+
+        def command(self, held, close_only=False):
+            """연다."""
+            if SCENE == 'stuck':
+                raise RuntimeError('RG2 grip/release not confirmed')
+            super().command(held)
+    run(lambda arm, hand: recover_home.recover(Body(), Grip(), home), keep=True)

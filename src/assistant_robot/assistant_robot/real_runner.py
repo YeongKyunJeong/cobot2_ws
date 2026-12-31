@@ -1,7 +1,7 @@
 """실제 로봇으로 품목 하나를 옮기거나 판서하는 실행부. scripts/의 로봇 프로그램을 자식 프로세스로 한 번 실행한다.
 
 입력: Job과 취소 요청, 자식(scripts/action_bridge.py)이 파이프로 보내는 진행 상황, DeviceWatch의 장비 값.
-출력: 진행 단계, Status, Result. 어떤 프로그램을 실행할지는 scripts/robot_mode.py가 정한다. 판서는 scripts/board_write.py다.
+출력: 진행 단계, Status, Result. 어떤 프로그램을 실행할지는 scripts/robot_mode.py가 정한다. 판서는 scripts/board_write.py, 복구는 scripts/recover_home.py다.
 화면 출력이나 종료 코드만으로 성공을 정하지 않는다. 실패해도 다른 방식으로 다시 시도하지 않는다.
 """
 import importlib.util
@@ -14,11 +14,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .device_watch import MOVING, STATES, DeviceWatch
-from .robot_runner import OPERATIONS, WRITING, Result, Status
+from .robot_runner import OPERATIONS, RECOVERING, WRITING, Result, Status
 
 MODES = {'vision': 1, 'grasp': 2}  # control_mode: robot_mode.py의 모드 번호
 OPEN_MM = 90.  # 이보다 넓고 잡음 신호가 없으면 열림. 모드 1 프로그램이 시작 전에 요구하는 폭
-PROGRAMS = ('robot_mode.py', 'action_bridge.py', 'board_write.py')
+PROGRAMS = ('robot_mode.py', 'action_bridge.py', 'board_write.py', 'recover_home.py')
 
 
 def lock_owner(path):
@@ -50,6 +50,7 @@ class Trip:
     job: object
     hand: str = 'OPEN'  # RobotState의 그리퍼 상태 이름
     began: bool = False  # 움직이기 시작했는지
+    homing: bool = False  # 그리퍼를 연 뒤 홈으로 가기 시작했는지. 복구에서만 쓴다
     wrote: bool = False  # 답까지 쓰기 시작했는지. 판서에서만 쓴다
     held: bool = False  # 물건을 들고 있다고 알렸는지
     grasped: bool = False  # 한 번이라도 들었는지
@@ -107,7 +108,7 @@ class RealRunner:
 
     def task(self, job):
         """Job에 해당하는 robot_mode.py의 작업 이름을 반환한다. 예: pen_fetch, write"""
-        if job.operation == 'WRITE':
+        if job.operation in ('WRITE', 'RECOVER'):
             return OPERATIONS[job.operation]
         thing = {'math_book': 'book'}.get(job.class_id, job.class_id)
         return f'{thing}_{OPERATIONS[job.operation]}'
@@ -116,6 +117,8 @@ class RealRunner:
         """이 제어 방식에 없는 작업이면 사유를, 있으면 빈 문자열을 반환한다."""
         if self.missing:
             return ''  # 준비가 안 된 것과 지원하지 않는 것을 구분한다
+        if job.operation == 'RECOVER':
+            return ''
         task = self.programs.TASKS.get(self.task(job))
         return '' if task and (MODES[self.mode] == 1 or task[3]) else '지원하지 않는 동작입니다.'
 
@@ -177,16 +180,18 @@ class RealRunner:
             return Result('RETURN_MODE_MISMATCH', reason, stopped=True)
         if canceled():
             return Result('CANCELED', stopped=True)
-        self.trip = trip = Trip(job)
+        recovering = job.operation == 'RECOVER'
+        self.trip = trip = Trip(job, 'UNKNOWN' if recovering else 'OPEN')
         self.devices.hold(True)
         try:
             self.follow(self.command(task, mode, job), trip, on_stage, canceled)
-            if trip.placed and job.operation != 'WRITE':
+            if trip.placed and job.operation in ('FETCH_ITEM', 'RETURN_ITEM'):
                 self.programs.remember(task, mode)
         finally:
             self.devices.hold(False)
             self.opened = trip.width
-            self.held_id = job.object_id if trip.held else ''
+            if not recovering or trip.width is not None:  # 복구에서 열지 못했으면 들고 있던 물건을 잊지 않는다
+                self.held_id = job.object_id if trip.held else ''
             reading = self.devices.settled()
             now = self.rest(reading)
             self.trip = None
@@ -212,6 +217,8 @@ class RealRunner:
         head = [str(self.python), str(self.root / 'scripts/action_bridge.py')]
         if job.operation == 'WRITE':  # robot_mode.py의 write는 Enter 없이 쓰므로 확인과 취소를 받는 프로그램을 쓴다
             return head, [job.task_id, job.step_id, 'board_write.py', 'cycle', '--', *job.lines]
+        if job.operation == 'RECOVER':
+            return head, [job.task_id, job.step_id, 'recover_home.py', 'run']
         _, program, *rest = self.programs.command(task, mode)
         return (head,
                 [job.task_id, job.step_id, program, *rest, '--camera', self.settings['camera']])
@@ -269,6 +276,7 @@ class RealRunner:
         elif kind == 'stage':
             trip.began = True
             trip.wrote = trip.wrote or event['name'] == WRITING[-1]
+            trip.homing = trip.homing or event['name'] == RECOVERING[-1]
             trip.left = trip.left or trip.placed and event['name'] == 'RETREATING'
             self.log.info(f'단계 {event["name"]}')
             on_stage(event['name'])
@@ -308,6 +316,8 @@ class RealRunner:
         problem = now.problem()
         if problem and problem[0] in ('DRIVER_LOST', 'SAFETY_STOP', 'GRIP_UNCERTAIN'):
             return problem[0], f'{problem[1]} {trip.why}'.strip()
+        if trip.job.operation == 'RECOVER' and trip.homing and end.get('code') == 0:
+            return 'OK', '그리퍼 열림, 홈 도착과 정지를 확인했습니다.'
         if trip.placed and trip.left and end.get('code') == 0:
             proof = f'목표 자세 도달, 집게 {trip.width} mm로 열림, 이탈과 HOME 도착을 확인했습니다.'
             if trip.job.operation == 'WRITE' and not canceled:

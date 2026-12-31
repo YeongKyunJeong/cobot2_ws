@@ -1,6 +1,6 @@
 """작업 관리자 ROS 2 노드. 로봇, 카메라, 외부 API에 직접 접근하지 않는다.
 
-입력: task/submit·task/answer·task/cancel 서비스, 로봇 상태.
+입력: task/submit·task/answer·task/cancel·task/recover 서비스, 로봇 상태.
 출력: task/state 토픽, 혼합 모드의 AI 액션, 교재 시험의 관측·동작 액션, 로봇 연동의 동작 액션과 페이지 촬영 요청.
 콜백은 한 스레드에서 차례로 처리하며 사용자 대답이나 하위 작업을 기다리지 않는다.
 """
@@ -8,7 +8,7 @@ import rclpy
 from assistant_interfaces.action import (ExecuteMotion, GradePage, InterpretRequest, Observe,
                                          SolveProblem, Speak)
 from assistant_interfaces.msg import TaskState
-from assistant_interfaces.srv import AnswerPrompt, CancelTask, SubmitTask
+from assistant_interfaces.srv import AnswerPrompt, CancelTask, RecoverTask, SubmitTask
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
@@ -45,6 +45,8 @@ class TaskManager(Node):
         self.create_service(SubmitTask, self.value('submit_service'), self.on_submit)
         self.create_service(AnswerPrompt, self.value('answer_service'), self.on_answer)
         self.create_service(CancelTask, self.value('cancel_service'), self.on_cancel)
+        if self.value('robot_mode') in ('sim', 'real'):  # 복구할 로봇이 없으면 화면에 미연결로 보이게 한다
+            self.create_service(RecoverTask, self.value('recover_service'), self.on_recover)
         self.create_timer(self.value('state_period_seconds'), self.on_timer)
         self.publish(self.logic.state)
 
@@ -124,6 +126,7 @@ class TaskManager(Node):
         self.items = DeliveryFlow(config, robot)
         workers['move'] = ItemWorker(
             None, execute, robot, '모의 로봇' if mode == 'sim' else '로봇', self.on_motion)
+        workers['recover'] = workers['move']
         self.watched.append(workers['move'])
         if speak:
             workers.update(self.grade_workers(ai, mode, robot), write=workers['move'])
@@ -253,6 +256,11 @@ class TaskManager(Node):
     def on_cancel(self, request, response):
         """task/cancel 콜백. 취소를 접수했는지 바로 반환한다."""
         response.accepted, response.code, response.detail = self.logic.cancel(request.task_id)
+        return response
+
+    def on_recover(self, request, response):
+        """task/recover 콜백. 관리자의 복구 요청을 접수했는지 바로 반환한다."""
+        response.accepted, response.code, response.detail = self.logic.recover(request.task_id)
         return response
 
 

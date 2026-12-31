@@ -12,12 +12,13 @@ const ITEM_STATUS = { DONE: '완료', ACTIVE: '진행 중', WAITING: '대기', S
 // 요청 종류마다 학생에게 보여 줄 단계와, 각 단계에 해당하는 phase.
 const FLOWS = {
   GRADE: [['물러나기', 'EXECUTING'], ['촬영', 'OBSERVING'], ['채점', 'GRADING'], ['로봇 물러나기', 'RETREATING']],
-  SOLVE: [['문제 확인', 'OBSERVING', 'WAITING_USER'], ['풀이 만들기', 'SOLVING'], ['아크릴판에 쓰기', 'EXECUTING'], ['확인', 'VERIFYING']] };
+  SOLVE: [['문제 확인', 'OBSERVING', 'WAITING_USER'], ['풀이 만들기', 'SOLVING'], ['아크릴판에 쓰기', 'EXECUTING'], ['마무리', 'VERIFYING', 'RETREATING']] };
 
 let socket = null;
 let unsent = null;     // 응답을 받지 못한 요청. 다시 보낼 때 같은 번호를 쓴다.
 let sending = false;
 let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
+let blockedTask = '';  // 물건을 치워 달라는 창을 이미 띄운 작업
 let drawnChat = '';    // 마지막으로 그린 대화. 새 줄이 있을 때만 다시 그린다.
 let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
 
@@ -118,10 +119,12 @@ function headline(view) {
   if (view.prompt) return ['', ''];
   if (view.phase === 'BLOCKED') return [view.message, '작업이 멈췄어요. 로봇은 저절로 다시 움직이지 않아요.'];
   if (view.phase === 'CANCELING') return [view.message, '물건을 안전하게 내려놓는 동안 로봇이 움직일 수 있어요.'];
-  if (view.intent === 'GRADE' && view.phase === 'SUCCEEDED') {
+  if (view.intent === 'GRADE' && view.phase === 'SUCCEEDED' && view.grades.length) {
     const right = view.grades.filter(grade => grade.grade_state === 'CORRECT').length;
+    const unread = view.grades.filter(grade => grade.grade_state === 'UNCERTAIN').length;
     return [`${view.grades.length}문제 중 ${right}문제를 맞혔어요`, right === view.grades.length
-      ? '모두 맞혔어요. 다음 페이지로 가 볼까요?' : '다시 풀어 보고, 막히면 힌트를 부탁하세요.'];
+      ? '모두 맞혔어요. 다음 페이지로 가 볼까요?' : unread
+        ? `글씨를 읽지 못한 문제가 ${unread}개 있어요. 답을 또렷하게 쓰고 다시 채점해 주세요.` : '다시 풀어 보고, 막히면 힌트를 부탁하세요.'];
   }
   if (view.phase === 'SUCCEEDED' && (view.intent === 'PREPARE' || (view.intent === 'FETCH' && view.has_book))) return [view.message, '책을 펴고 한 페이지를 풀어 보세요.'];
   return [view.message, ''];
@@ -163,7 +166,7 @@ function renderStage(view) {
 
   const flow = running ? FLOWS[view.intent] ?? [] : [];
   // 풀이가 나오기 전의 로봇 동작은 판서가 아니라 촬영 자세로 가는 것이다.
-  const phase = solving && view.phase === 'EXECUTING' && !view.check_state ? 'OBSERVING' : view.retreating ? 'RETREATING' : view.phase;
+  const phase = view.filming || solving && view.phase === 'EXECUTING' && !view.check_state ? 'OBSERVING' : view.retreating ? 'RETREATING' : view.phase;
   const now = flow.findIndex(step => step.includes(phase));
   $('flow').hidden = !flow.length || now < 0;
   $('flow').replaceChildren(...flow.map(([name], index) => {
@@ -221,6 +224,23 @@ function renderStage(view) {
   $('summary').hidden = view.intent !== 'CLEANUP' || !view.finished || !rows.length;
 }
 
+/** 로봇의 길이 막히면 물건을 치워 달라는 창을 작업마다 한 번 띄운다. 새 작업이 시작되면 닫는다. */
+function renderBlocked(view) {
+  const box = $('blocked'), { blocked, task_id } = view;
+  if (!blocked) { if (box.open) box.close(); return; }
+  $('blocked-title').textContent = blocked.place ? '물건을 놓을 자리를 비워 주세요' : '물건을 치워 주세요';
+  $('blocked-figure').hidden = !blocked.photo;
+  $('blocked-text').textContent = (blocked.place ? '놓을 자리에 다른 물건이 있어서 로봇이 멈췄어요.' : '로봇이 지나갈 길이 막혀서 멈췄어요.')
+    + (blocked.photo && !blocked.place ? ' 사진에서 빨간 선으로 두른 물건을 옮겨 주세요.' : '');
+  $('blocked-caption').textContent = view.mode === 'MOCK' ? '모의 실행이라 그린 그림이에요' : '로봇이 방금 본 책상이에요';
+  const photo = `/api/tasks/${task_id}/blocked.jpg`;
+  if (blocked.photo && $('blocked-photo').getAttribute('src') !== photo) $('blocked-photo').src = photo;
+  if (blockedTask === task_id) return;
+  blockedTask = task_id;
+  box.returnValue = '';
+  if (!box.open) box.showModal();
+}
+
 /** 읽은 문제와 검산을 통과한 단계별 해설을 표시한다. */
 function renderSolution(view) {
   $('number').textContent = place({ page: view.page, number: view.problem_number });
@@ -274,7 +294,7 @@ function render() {
   $('ask').hidden = !view || busy;
   showVoice(online ? view?.voice : null);
   showDevices(online ? view?.devices : null);
-  if (view) { renderStage(view); renderChat(view.chat ?? []); }
+  if (view) { renderStage(view); renderChat(view.chat ?? []); renderBlocked(view); }
   if (page === 'records') renderRecords();
 }
 
@@ -295,6 +315,7 @@ $('voice').onsubmit = event => {
 };
 $('cancel').onclick = () => attempt(() => api(`tasks/${state.view.task_id}/cancel`, {}));
 $('scenario').onchange = event => attempt(() => api('mock/scenario', { name: event.target.value }));
+$('blocked').onclose = () => { if ($('blocked').returnValue === 'again' && state.view.blocked) ask(state.view.request_text); };
 $('zoom').onclick = () => { $('big').querySelector('p').textContent = state.view.problem_text; $('big').showModal(); };
 $('account').onclick = () => $('account-box').showModal();
 // 새로고침해 화면과 입력란에 남은 이전 학생의 내용을 모두 없앤다.

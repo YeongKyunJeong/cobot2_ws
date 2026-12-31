@@ -21,6 +21,7 @@ UNSAFE_CODES = ('GRIP_UNCERTAIN', 'SAFETY_STOP', 'DRIVER_LOST')  # 받으면 현
 ITEM_MOTIONS = ('FETCH_ITEM', 'RETURN_ITEM')  # 로봇이 찾기부터 물러나기까지 맡는 동작
 WHOLE_MOTIONS = (*ITEM_MOTIONS, 'WRITE')  # 집기부터 물러나기까지 한 목표로 끝내는 동작. 판서는 마카를 집어 쓰고 돌려놓는다
 CARRY_MOTIONS = ('TRANSFER', *WHOLE_MOTIONS)  # 물체를 드는 동작
+RECOVER = 'RECOVER'  # 보류한 뒤 그리퍼를 열고 홈으로 가는 동작. 물체를 든 상태에서도 받는다
 ANSWER_STAGE = 'WRITING_ANSWER'  # 판서의 마지막 줄(답)을 쓰기 시작했다는 피드백 단계
 HELD_STAGES = ('MOVING', 'WRITING', ANSWER_STAGE, 'PLACING')  # WHOLE_MOTIONS에서 물체를 든 뒤에만 오는 피드백 단계
 # 판서 중 화면에 보일 stage. 여기 없는 피드백 단계는 WRITE로 둔다
@@ -41,7 +42,7 @@ def judge_motion(operation, outcome, grasped):
     """
     data, code = outcome.data, outcome.code
     done = is_done(operation, outcome)
-    need_open = operation in CARRY_MOTIONS and (done or grasped)
+    need_open = operation == RECOVER or operation in CARRY_MOTIONS and (done or grasped)
     grips = ('OPEN',) if need_open else EMPTY_GRIPS
     if code in UNSAFE_CODES:
         return replace(outcome, status='ABORTED', stopped=False)
@@ -153,6 +154,21 @@ class RobotMonitor:
         reason = next((reason for passed, reason in checks if not passed), '')
         return f'{reason} {state.detail}'.strip() if reason else ''
 
+    def not_recoverable(self):
+        """복구를 시작할 수 없는 이유를 반환한다. 시작할 수 있으면 빈 문자열이다.
+
+        조건은 관리자 화면에 보이는 것(기획 04-2)과 같다. 물체를 들고 있는지는 이유로 삼지 않는다.
+        """
+        state = self.newer(0)
+        if not state or self.lost_since is not None or self.lost_reason():
+            return '로봇의 새 상태를 받지 못했습니다.'
+        checks = ((state.driver_connected, '로봇 연결이 끊겼습니다.'),
+                  (state.gripper_connected, '그리퍼 연결이 끊겼습니다.'),
+                  (state.safety_state == 'NORMAL', f'안전 상태가 {state.safety_state}입니다.'),
+                  (not state.motion_inhibited, '재시작이 차단돼 있습니다.'),
+                  (state.state not in ('MOVING', 'WRITING'), '이전 동작이 끝나지 않았습니다.'))
+        return next((reason for passed, reason in checks if not passed), '')
+
 
 class MotionCall:
     """로봇 동작 하나를 준비 확인부터 정지 확인까지 추적하고 결과를 done(Outcome)으로 알리는 객체."""
@@ -183,7 +199,8 @@ class MotionCall:
 
     def send(self):
         """로봇과 서버가 준비됐으면 목표를 한 번 보낸다. 기다려도 안 되면 실패로 끝낸다."""
-        reason = self.robot.not_ready(self.goal.operation in CARRY_MOTIONS)
+        reason = (self.robot.not_recoverable() if self.goal.operation == RECOVER
+                  else self.robot.not_ready(self.goal.operation in CARRY_MOTIONS))
         online = self.port.client.server_is_ready()
         if online and not reason:
             self.robot.sent_at = self.robot.now()
@@ -222,7 +239,7 @@ class MotionCall:
     def settle(self):
         """결과와 로봇 상태가 어긋나지 않으면 끝낸다. 계속 어긋나면 BLOCKED로 끝낸다."""
         hazard = self.robot.hazard()
-        if self.goal.operation in WHOLE_MOTIONS and self.result.stopped:
+        if self.goal.operation in (*WHOLE_MOTIONS, RECOVER) and self.result.stopped:
             hazard = hazard or self.robot.disagreement(
                 self.goal, self.result.data['gripper_state'],
                 self.result.status == 'SUCCEEDED', self.moved)
@@ -249,7 +266,7 @@ class MotionCall:
 
 
 class ItemWorker:
-    """물품 관측(look)과 로봇 동작(move, write) 단계를 액션으로 처리하는 실행기."""
+    """물품 관측(look)과 로봇 동작(move, write, recover) 단계를 액션으로 처리하는 실행기."""
 
     def __init__(self, observe, execute, robot, label, on_progress):
         """observe와 execute는 ActionPort, label은 상태 설명, on_progress는 진행 알림이다.
@@ -277,8 +294,8 @@ class ItemWorker:
             finish(step_id, outcome)
 
         def progress(feedback):
-            """서버가 알린 진행 단계를 상태 설명에 덧붙인다. 품목 동작과 판서면 stage로도 알린다."""
-            stage = feedback.stage if request.get('operation') in WHOLE_MOTIONS else ''
+            """서버가 알린 진행 단계를 상태 설명에 덧붙인다. 품목 동작, 판서, 복구면 stage로도 알린다."""
+            stage = feedback.stage if request.get('operation') in (*WHOLE_MOTIONS, RECOVER) else ''
             self.on_progress(step_id, f'{self.label} · {feedback.stage}', stage)
         if kind == 'look':
             seconds, nanoseconds = divmod(request['not_before'], 10**9)
@@ -287,7 +304,7 @@ class ItemWorker:
             self.calls[step_id] = call = ActionCall(self.observe, goal, done, progress)
             if call.ended:
                 self.calls.pop(step_id, None)
-        elif kind in ('move', 'write'):
+        elif kind in ('move', 'write', 'recover'):
             self.calls[step_id] = call = MotionCall(
                 self.execute, self.robot, self.make_motion(ids, **request), done, progress)
             call.tick()

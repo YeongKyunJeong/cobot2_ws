@@ -17,7 +17,7 @@ UNSET_SETTINGS = ('ROS_DISCOVERY_SERVER', 'ROS_SUPER_CLIENT', 'ROS_LOCALHOST_ONL
 
 
 def choose_options(options):
-    """run_server.sh의 옵션을 (작업 관리자와 연결할지, read_config에 줄 옵션)으로 바꾼다.
+    """run_server.sh와 run_manager.sh의 옵션을 (작업 관리자와 연결할지, read_config에 줄 옵션)으로 바꾼다.
 
     옵션이 없으면 실제 로봇의 팀 통신에 연결한다. --mock과 --sim은 가짜 작업 관리자를, --test와 --book-test는
     이 PC에서 모의로 켠 팀의 작업 관리자를 쓴다.
@@ -90,5 +90,5 @@ def latest_only(depth=1):
 
 
 if __name__ == '__main__':
-    for key, value in ros_environment(read_config(sys.argv[1:])).items():
+    for key, value in ros_environment(read_config(choose_options(sys.argv[1:])[1])).items():
         print(f'unset {key}' if value is None else f'export {key}={shlex.quote(value)}')

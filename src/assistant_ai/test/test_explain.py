@@ -30,7 +30,7 @@ def test_longest():
     assert (answer, len(steps)) == ('7/8', 5)
 
 
-@pytest.mark.parametrize('text', ['', '4', '-9/20', '3+', '2x+3', '4÷0', '3/0', r'(\text{-}2)^3×3', '((1+2)×3', '4÷(1-1)', '□÷8'])
+@pytest.mark.parametrize('text', ['', '4', '-9/20', '3+', '2x+3', '4÷0', '3/0', r'(\text{-}2)^3×3', '((1+2)×3', '4÷(1-1)', '□÷8', '2^10×3', '(1-3)×2^10'])
 def test_unknown(text):
     """다룰 수 없는 식이나 0으로 나누는 식은 답을 지어내지 않는다."""
     assert explain(text) is None

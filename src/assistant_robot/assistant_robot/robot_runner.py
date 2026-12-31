@@ -9,8 +9,10 @@ from dataclasses import dataclass, replace
 
 FAULTS = ('none', 'not_found', 'dropped', 'verify', 'grip_unknown', 'stop_unknown',
           'protective_stop', 'disconnect', 'refuse_cancel')
-OPERATIONS = {'FETCH_ITEM': 'fetch', 'RETURN_ITEM': 'return', 'WRITE': 'write'}  # 액션의 동작 이름: 설정 이름
+OPERATIONS = {'FETCH_ITEM': 'fetch', 'RETURN_ITEM': 'return', 'WRITE': 'write',
+              'RECOVER': 'recover'}  # 액션의 동작 이름: 설정 이름. RECOVER는 품목과 제어 방식을 가리지 않는다
 MARKER = 'board_marker'  # 판서하는 동안 들고 있는 것으로 알리는 ID
+RECOVERING = ('RECOVER_OPEN', 'RECOVER_HOME')  # 복구의 피드백 단계. 그리퍼 열기, 홈 복귀
 WRITING = ('WRITING', 'WRITING_ANSWER')  # 쓰는 중의 피드백 단계. 뒤엣것은 마지막 줄(답)을 쓰기 시작한 때다
 
 
@@ -41,15 +43,18 @@ class Status:
     code: str = 'OK'
     detail: str = ''
 
-    def problem(self):
-        """새 동작을 받을 수 없으면 (코드, 이유)를, 받을 수 있으면 None을 반환한다."""
+    def problem(self, recovering=False):
+        """새 동작을 받을 수 없으면 (코드, 이유)를, 받을 수 있으면 None을 반환한다.
+
+        recovering이면 그리퍼를 열러 가는 복구이므로 무엇을 들고 있는지는 보지 않는다.
+        """
         checks = (
             (self.driver_connected, 'DRIVER_LOST', '로봇 연결을 확인하지 못했습니다.'),
             (self.gripper_connected, 'DRIVER_LOST', '그리퍼 연결을 확인하지 못했습니다.'),
             (self.safety_state == 'NORMAL', 'SAFETY_STOP',
              f'안전 상태가 {self.safety_state}입니다.'),
             (not self.motion_inhibited, 'MOTION_INHIBITED', '재시작이 차단돼 있습니다.'),
-            (not self.held_object_id and self.gripper_state in ('OPEN', 'CLOSED'),
+            (recovering or not self.held_object_id and self.gripper_state in ('OPEN', 'CLOSED'),
              'GRIP_UNCERTAIN', '그리퍼가 비어 있는지 확인하지 못했습니다.'),
             (self.code == 'OK', self.code, ''))
         return next(((code, f'{reason} {self.detail}'.strip())
@@ -85,6 +90,8 @@ class SimRunner:
     def unsupported(self, job):
         """이 제어 방식이 못 하는 동작이면 사유를, 할 수 있으면 빈 문자열을 반환한다."""
         kind = OPERATIONS[job.operation]
+        if job.operation == 'RECOVER':
+            return ''
         return '' if job.class_id in self.settings[self.mode].get(kind, ()) else '지원하지 않는 동작입니다.'
 
     def status(self):
@@ -114,6 +121,12 @@ class SimRunner:
             on_stage(name)
             time.sleep(self.settings['step_seconds'])
             return not canceled()
+        if job.operation == 'RECOVER':
+            for name in RECOVERING:
+                if not step(name):
+                    return Result('CANCELED')
+                self.set(held_object_id='', gripper_state='OPEN')
+            return Result('OK', '모의 복구입니다.')
         if not writes and not step('OBSERVING'):
             return Result('CANCELED')
         if fault == 'not_found' or not writes and self.places[job.class_id] != job.source:

@@ -324,7 +324,7 @@ class RecordStore:
                 problem=problem_id, student=student_id, at=viewed_at).single()):
             raise ValueError('등록되지 않은 문제입니다')
 
-    def get_attempts(self, student_id, mode='MOCK'):
+    def get_attempts(self, student_id, mode='REAL'):
         """학생이 낸 답과 채점 결과를 최신순으로 조회한다. mode가 REAL이면 모의로 낸 답은 뺀다. 같은 때 낸 답은 쪽과 문항 순서로 둔다."""
         return self._read('''
             MATCH (:Student {student_id: $id})-[:SUBMITTED]->(a)-[:ON]->(p)
@@ -412,7 +412,7 @@ class RecordStore:
             ''', id=task_id)
         return rows[0] if rows else None
 
-    def list_tasks(self, mode='MOCK'):
+    def list_tasks(self, mode='REAL'):
         """관리자의 이벤트 화면에서 모든 작업을 최신순으로 조회한다. mode가 REAL이면 실제 작업만 준다. 학생 정보는 넣지 않는다."""
         return self._read('''
             MATCH (t:Task) WHERE $mode <> 'REAL' OR t.mode = 'REAL'
@@ -423,7 +423,7 @@ class RecordStore:
             ORDER BY coalesce(t.requested_at, t.state_at) DESC
             ''', mode=mode)
 
-    def get_history(self, student_id, mode='MOCK'):
+    def get_history(self, student_id, mode='REAL'):
         """학생 웹의 '내 기록'에서 해당 학생의 풀이만 최신순으로 조회한다. mode가 REAL이면 모의 풀이는 뺀다."""
         return self._read('''
             MATCH (:Student {student_id: $id})-[:STARTED]->(s)-[:HAS_TASK]->(t:Task)

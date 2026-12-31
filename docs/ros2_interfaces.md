@@ -4,6 +4,8 @@
 
 v0.10은 `ExecuteMotion`의 동작 이름 `FETCH_ITEM`, `RETURN_ITEM`을 추가했다. 메시지 형식은 바뀌지 않아 다시 빌드할 필요가 없다. v0.9는 `InterpretRequest` 결과에 `class_ids` 배열을 추가하고 `FETCH` 의도를 반영했다. **액션 형식이 바뀌었으므로 이 액션을 쓰는 모든 환경에서 공통 패키지와 의존 패키지를 함께 다시 빌드한다.** 이송 XYZ, 취소·실패 판정, QoS와 [Cyclone DDS 팀 통합 기준](cyclonedds.md)은 v0.8과 같다. 아래 규칙에는 04단계 구현 예정 사항이 포함된다.
 
+**2026-12-31에 `GradeResult`에 `difficulty`를 추가했다. 같은 시험에 참여하는 모든 PC와 음성 도커 이미지에서 같은 커밋으로 공통 패키지를 다시 빌드한다.** `TaskState`에도 이 메시지가 들어 있어 작업 관리자, HMI, 음성 노드가 모두 해당한다. 일부만 새로 빌드하면 오류 없이 채점 결과의 값만 깨지거나 아예 도착하지 않는다.
+
 공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 4개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
 ## 1. 공통 규칙
@@ -182,9 +184,14 @@ string feedback
 string hint
 string[] concept_ids
 string[] cause_concept_ids
+string difficulty
 ```
 
 `page`는 교재에 인쇄된 쪽 번호(`130`)이고 읽지 못하면 비운다. `grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 채점할 때 미리 만드는 1~2문장이다. BLANK에는 핵심 개념과 첫 단계를, INCORRECT에는 마지막으로 맞은 곳과 그다음에 필요한 개념을 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념을 안내한다. UNCERTAIN은 인쇄된 문제를 믿을 수 있을 때만 같은 방법으로 만든다. 맞게 풀다가 답을 쓰지 않은 문항이 여기에 든다. CORRECT이거나 문제를 믿을 수 없거나 모르는 꼴이면 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
+
+**`concept_ids`의 첫 번째는 그 문제의 대표 개념이다.** HMI는 첫 번째를 가장 크게 세고, 원인이 비어 있으면 첫 번째 개념에서 틀린 것으로 본다. 예를 들어 괄호가 있는 방정식은 `solve_complex`가 첫 번째다. 나머지 순서에는 뜻을 두지 않는다. 문제 종류마다의 대표 개념은 [AI README](../src/assistant_ai/README.md#힌트-만들기)에 있다.
+
+`difficulty`는 LOW / MID / HIGH다. 학생의 답은 보지 않고 문제만 보고 정하므로 맞은 문항과 풀지 않은 문항에도 넣는다. 문제를 믿을 수 없거나 모르는 꼴이면 비운다. [점수 기준](../src/assistant_ai/README.md#난이도-정하기)은 풀이 단계, 필요한 개념의 수, 식의 형태다.
 
 `problem_text`는 `ai/solve`에 그대로 넘겨 풀이를 만들 수 있는 글이다. 안내문이 있어야 뜻이 정해지는 문제는 묻는 것을 뒤에 붙인다. 예: `x+5=3-8x (일차방정식이면 ○, 아니면 ×)`, `-6/7 (역수 구하기)`, `2x-7 (x=-3일 때 식의 값)`, `84 (소인수분해하기)`. `(안내문을 알 수 없음)`이나 `(○, ×로 답하기)`가 붙은 문제는 `ai/solve`가 `NOT_IMPLEMENTED`를 반환한다.
 
@@ -296,6 +303,18 @@ string detail
 작업 ID가 다르면 현재 작업에 영향을 주지 않는다. 취소 처리 중 같은 작업에 들어온 요청은 기존 처리 상태를 반환하며 중복 동작을 만들지 않는다.
 
 `CancelTask`는 일반 취소만 요청한다. 긴급 정지 구분 필드가 없고 응답은 정지 완료를 보증하지 않는다. [통신 설계 4절](ros2_communication.md)의 종료 조건을 적용한다.
+
+### srv/RecoverTask.srv
+
+```text
+string task_id
+---
+bool accepted
+string code
+string detail
+```
+
+보류(`BLOCKED`)된 작업의 그리퍼 열기와 홈 복귀를 한 번 요청한다. 응답은 접수 여부일 뿐이고 결과는 `TaskState`로 알린다. 거절 코드는 NOT_BLOCKED(보류 중인 작업이 아님), RECOVERING(이미 복구 중), NOT_READY(연결·안전 상태 때문에 시작할 수 없음)다. 작업 관리자의 `robot_mode`가 `sim`이나 `real`일 때만 서비스를 연다.
 
 ## 4. 하위 액션
 
@@ -427,11 +446,14 @@ string object_id
 | TRANSFER | 출발 구역, 목적지, 관측 ID, 개별 ID·종류, 촬영 시각과 광학 프레임을 보존한 기준점 XYZ | 내려놓기·이탈·정지·미보유 확인 후 관리자가 영상으로 배치를 별도 검증 |
 | WRITE · 미리보기 전용 서버 | `task_id`, `step_id`, `operation=WRITE`, 비어 있지 않은 `board_lines` | 경로만 생성하고 `code=PREVIEW_ONLY`를 반환한다. 파지 자세를 읽거나 장비를 호출하지 않는다. |
 | WRITE · 실기 | 미리보기와 같다. 마카 자리와 보드는 로봇의 실측 설정을 쓴다 | 답까지 쓰기 시작, 마카 반납, 이탈·정지·미보유를 확인하면 `OK`. 글씨는 확인하지 않는다. 중단 시 보유 상태 보고 |
+| RECOVER | `task_id`, `step_id`. 물체를 들고 있어도 받는다 | 그리퍼 `OPEN`, 홈 도착, 정지를 확인하면 `OK`. 열린 것을 확인하지 못하면 홈으로 가지 않는다 |
 | RETREAT | 사전에 정의한 대기 구역 ID | 후퇴와 정지 확인 |
 
 `FETCH_ITEM`·`RETURN_ITEM`의 피드백은 OBSERVING → GRASPING → MOVING → PLACING → VERIFYING → RETREATING 중 실제로 수행한 단계다. MOVING과 PLACING은 물건을 든 뒤에만 보낸다. 지원하지 않는 동작·품목은 움직이지 않고 `NOT_IMPLEMENTED`, 구역·품목·ID가 잘못된 목표는 `INVALID_GOAL`, 배치 근거가 없으면 `VERIFY_FAILED`를 반환한다. 종료 뒤 로봇 상태는 결과와 같은 장비 값으로 만들며 `OK`이면 `READY`, `can_execute=true`다.
 
 `WRITE`의 피드백은 GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING이다. WRITING_ANSWER는 마지막 줄(답)을 쓰기 시작할 때 보내며, 작업 관리자는 이때 해설을 읽게 한다. `TaskState.stage`에는 WRITE → WRITING → RETREATING으로 나온다. 판서를 지원하지 않는 제어 방식은 `NOT_IMPLEMENTED`를 반환한다.
+
+`RECOVER`의 피드백은 RECOVER_OPEN → RECOVER_HOME이며 `TaskState.stage`에 그대로 나온다.
 
 **인수인계와 제안의 경계** — 팀원이 명시한 내용은 SVG 미리보기, `WRITE`의 `PREVIEW_ONLY` 반환, 실기 미동작이다. 아래 예시의 필수 필드, ROS 액션 종료 상태와 결과 코드 매핑은 협의용 제안이다. 기존 액션에 중복 명령 토픽을 추가하지 않는다.
 
