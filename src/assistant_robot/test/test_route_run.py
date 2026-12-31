@@ -1,0 +1,396 @@
+"""route_run.py로 모드 1의 모든 동작을 가짜 로봇에서 끝까지 돌린다. 원래 프로그램의 main을 그대로 실행한다.
+
+지켜야 하는 것: 새로 놓인 물건에 절대 닿지 않는다. 끝까지 하거나, 물건을 집기 전에 멈추고 책상 전체 자세에 있는다.
+"""
+from pathlib import Path
+import sys
+from types import SimpleNamespace as N
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(ROOT/'scripts'), str(ROOT/'src/assistant_grasp'), str(ROOT/'src/assistant_hmi'), str(ROOT/'src/assistant_robot/test')]
+pytest.importorskip('dsr_msgs2')
+import board_erase  # noqa: E402
+import book_vision as bv  # noqa: E402
+import desk_vision as dv  # noqa: E402
+import eraser_route as er  # noqa: E402
+import eraser_vision as ev  # noqa: E402
+import page_scan as ps  # noqa: E402
+import route_run as rr  # noqa: E402
+from assistant_robot import pen_real  # noqa: E402
+import test_eraser_route as fake  # noqa: E402
+import yaml  # noqa: E402
+
+BASE, HOME = fake.Q_BASE, fake.Q_HOME
+CFG = yaml.safe_load((ev.CONFIG/'pen_real.yaml').read_text())
+WIDTH = dict(eraser=23.5, eraser_return=23.5, pen=5.5, pen_return=5.5, board=43., book=5., write=15.)
+THING = dict(
+    eraser=('eraser', [*fake.REF['xy'], 11], [76, 28, 20], fake.REF['yaw']),
+    eraser_return=('eraser', [222, -259, 11], [76, 28, 20], 179.),
+    pen_return=('pen', [355, -283, 6], [133, 11, 11], 92.),
+    board=('board_eraser', [277, 95, 24], [121, 50, 27], 89.),
+    scan=('math_book', [*ps.BOOK_XY, 7], [ps.SPREAD_MM[0], ps.SPREAD_MM[1], 20], 0.))
+
+
+class World(fake.World):
+    """서비스 요청(call)까지 흉내 내는 로봇. 원래 Arm과 SafeArm의 코드가 그대로 돈다."""
+
+    def __init__(self, task, extra=(), at=None, yaw=None):
+        super().__init__(extra, start=HOME)
+        self.task, self.extra, self.closed, self.log = task, dict(extra), 0, []
+        self.grabbed, self.dropped = [], []
+        self.touch, self.selfgap, self.way, self.old = [], [], [], []
+        name, center, size, turn = THING.get(task, ('pen', [319, -500, -40], [10, 10, 10], 0.))
+        yaw = turn if yaw is None else yaw
+        self.name, self.item = name, dict(center=list(center), size=list(size), yaw=yaw)
+        if at:
+            self.item['center'][:2] = at[:2]
+            self.item['center'][2] += at[2] if len(at) > 2 else 0
+        self.shape = rr.held_shape(task, fake.POSES)
+        self.off = np.zeros(6)          # 실제 팔이 계산 모형과 다른 만큼(mm)
+        if at:
+            self.boxes.pop('desk_book', None)
+
+    def go(self, path):
+        from assistant_grasp.reach import near_turns  # noqa: F401
+        path = np.radians(path)
+        if self.extra:
+            self.touch.append(float(rr.gaps(self.extra, path, self.width, self.held).min()))
+        self.selfgap.append(float(er.self_gap(path, self.width).min()))
+        near = [abs(np.degrees(q)-BASE).max() < .5 for q in (path[0], path[-1])]
+        if any(near):                               # 새로 생긴 길에서는 원래 있는 물건에도 닿지 않아야 한다.
+            known = {**er.fixed_boxes(), 'shelf_book': rr.SHELF_BOOK}
+            every = rr.gaps(known, path, self.width, self.held)
+            ends = np.minimum(every[0], every[-1])
+            self.old.append(float((every.min(axis=0)-np.minimum(ends, 10)).min()))
+        self.way.append(np.degrees(path[-1]))
+        self.q = np.degrees(path[-1])
+
+    def call(self, name, kind, **k):
+        if name.endswith('fkin'):
+            return N(conv_posx=fake.fk(np.array(k['pos'], float))+self.off)
+        if name.endswith('ikin'):
+            return super().call(name, kind, pos=np.array(k['pos'], float)-self.off)
+        if name.endswith('get_current_posj'):
+            return N(pos=list(self.q))
+        if name.endswith('get_current_posx'):
+            now = fake.HOME['home_tcp_base_mm_deg'] if abs(self.q-HOME).max() < .01 else self.pose()   # 저장한 HOME은 모형과 0.6 mm 다르다.
+            return N(task_pos_info=[N(data=[*map(float, now), 0.])])
+        if name.endswith('move_joint'):
+            self.log.append('J')
+            self.go(np.linspace(self.q, k['pos'], 50))
+        elif name.endswith('move_line'):
+            self.log.append('L')
+            self.lines([k['pos']])
+        elif name.endswith('spline_task'):
+            self.lines([p.data for p in k['pos']])
+        return N(robot_system=0, robot_state=1, robot_mode=1, info='GripperDA_v1', success=True, tool_force=[0, 0, self.force()])
+
+    def force(self):
+        z = self.pose()[2]
+        return 15. if self.task == 'board' and self.closed and z < 54 and self.pose()[0] > 380 else 0.
+
+    def pose(self): return fake.fk(self.q)+self.off
+
+    def lines(self, targets):
+        targets = [np.array(t, float)-self.off for t in targets]
+        from scipy.spatial.transform import Rotation, Slerp
+        from assistant_grasp.choose import follow
+        now, path = np.radians(self.q), [self.q]
+        for target in targets:
+            here, goal = rr.hand_pose(fake.fk(np.degrees(now))), rr.hand_pose(target)
+            turn = Slerp([0, 1], Rotation.from_matrix([here[:3, :3], goal[:3, :3]]))
+            for t in np.linspace(0, 1, 4 if len(targets) > 1 else 14)[1:]:
+                pose = np.eye(4)
+                pose[:3, :3], pose[:3, 3] = turn(t).as_matrix(), here[:3, 3]*(1-t)+goal[:3, 3]*t
+                now = follow(pose[None], now[None])[0]
+                assert np.isfinite(now).all()
+                path.append(np.degrees(now))
+        self.go(np.array(path))
+
+    def grab(self, held):
+        self.width, self.closed = (WIDTH[self.task], 1) if held else (96., 0)
+        self.held = self.shape if held else None
+        self.log.append('close' if held else 'open')
+        (self.grabbed if held else self.dropped).append(self.pose())
+
+    def shoot(self, arm):
+        """물건 하나를 더 놓고 찍는다."""
+        kept, self.xy = self.boxes, np.array([0., -900.])       # 부모의 지우개는 멀리 치운다.
+        self.boxes = {**kept, '찾을 것': self.item}
+        try:
+            color, depths, lens, tcp = super().shoot(arm)
+        finally:
+            self.boxes = kept
+        eye = ev.matrix(tcp)@fake.CAMERA
+        # 찾을 물건의 영역: 그 물건을 뺀 깊이보다 가까운 곳
+        from assistant_grasp.locate import cloud
+        points = cloud(depths[0].astype(float), lens, eye)
+        c, s = np.cos(np.radians(self.item['yaw'])), np.sin(np.radians(self.item['yaw']))
+        local = (points[..., :2]-self.item['center'][:2])@np.array([[c, -s], [s, c]])
+        top = self.item['center'][2]+self.item['size'][2]/2
+        self.mask = (abs(local) < np.array(self.item['size'][:2])/2).all(-1) & (abs(points[..., 2]-top) < 8)
+        return color, depths, lens, tcp
+
+    def find(self, _):
+        found = super().find(None)
+        for one in found:
+            one.name = self.name
+        return found
+
+
+class Hand(pen_real.RG2):
+    world = None
+
+    def __init__(self, node, cfg):
+        self.node, self.cfg, self.client = node, cfg, N(close=lambda: None)
+
+    def read(self): return 0, self.world.closed, self.world.width
+    def command(self, held, *, close_only=False): self.world.grab(held)
+
+
+class Watch:
+    sure = True
+    def start(self): pass
+    def stop(self): return True
+    def left(self): return False
+
+
+def play(monkeypatch, tmp_path, world, *words):
+    import fcntl
+    import rclpy
+    import time
+    from assistant_grasp import segment
+    put = monkeypatch.setattr
+    monkeypatch.setenv('ROS_DOMAIN_ID', '50')            # 프로그램이 확인하는 값일 뿐이다. 아래에서 ROS 연결을 모두 가짜로 바꾼다.
+    Hand.world = world
+    for name, value in dict(init=lambda *a, **k: None, shutdown=lambda *a, **k: None, create_node=lambda *a, **k: N(
+            destroy_node=lambda: None, count_services=lambda _: 0)).items():
+        put(rclpy, name, value)
+    put(fcntl, 'flock', lambda *a: None)
+    put(time, 'sleep', lambda _: None)
+    put(pen_real.Arm, 'call', lambda self, name, kind, /, **k: world.call(name, kind, **k))
+    put(pen_real, 'RG2', Hand)
+    put(pen_real.LOG, 'addHandler', lambda *_: None)
+    for module in (ev, bv, ps, rr, board_erase):
+        put(module, 'Tee', lambda screen, path: screen)
+    for module in (ev, bv, ps, er):
+        put(module, 'PHOTOS', tmp_path)
+    put(bv, 'LAST', tmp_path/'last.yaml')
+    put(ps, 'LAST', tmp_path/'last.json')
+    put(segment, 'Segmenter', lambda *a, **k: N(find=world.find))
+    put(ev, 'Eye', lambda *a, **k: N(shoot=lambda arm: world.shoot(arm)))
+    put(bv, 'Eye', ev.Eye)
+    put(ev, 'keep', lambda *a, **k: None)
+    put(bv, 'keep', lambda *a, **k: None)
+    put(ev, 'env_ready', lambda: True)
+    put(bv, 'env_ready', lambda: True)
+    put(ev, 'rise_watch', lambda *a: Watch())
+    put(dv, 'cup_watch', lambda *a: Watch())
+    put(ev, 'hold_checker', lambda *a: lambda: True)
+    refs = {k: yaml.safe_load(v['ref'].read_text()) for k, v in dv.KINDS.items() if v['ref'].exists()}
+    real = dv.looker
+
+    def looker(kind):
+        if kind['grasp'] == 'pen_grasp':
+            def look(*_): return {k: refs['pen'][k] for k in ('xy', 'way', 'cup')}
+            return look
+        return real(kind)
+    put(dv, 'looker', looker)
+    put(bv, 'measure', lambda *a: None)
+    put(bv, 'decide', lambda taught, *a: taught)
+    put(ps, 'flatten', lambda *a: None)
+    put(ps, 'find_columns', lambda *a: ps.COLUMNS)
+    put(ps, 'Signal', lambda *a: N(base=dict(scan_id='t'), send=lambda *a, **k: world.log.append(a[0]), abort=lambda: None))
+    put(ps, 'Shooter', lambda *a: N(count=lambda key: 3, shoot=lambda key, i: str(i), finish=lambda: None, folder='t'))
+    put(sys, 'argv', ['route_run.py', *(words if 'resume' in words else (world.task, *words)), '--auto'])
+    rr.main()
+
+
+def at_base(world):
+    return abs(world.q-BASE).max() < .5
+
+
+def check(world):
+    assert min(world.selfgap, default=99) > 40, min(world.selfgap)
+    assert not world.old or min(world.old) > -5, world.old
+    assert not world.touch or min(world.touch) > 0, world.touch
+
+
+WORDS = dict(write=['2x=10'], scan=['--page', 'right'])
+TASKS = tuple(rr.JOBS)
+
+
+@pytest.mark.parametrize('task', TASKS)
+def test_every_task_runs_from_the_desk_view(monkeypatch, tmp_path, capfd, task):
+    """물건이 없으면 처음부터 끝까지 하고, HOME에 한 번도 들르지 않고 책상 전체 자세로 돌아온다."""
+    world = World(task)
+    play(monkeypatch, tmp_path, world, *WORDS.get(task, []))
+    assert at_base(world) and world.width == 96 and ('close' in world.log) == (task != 'scan')
+    assert not any(abs(q-HOME).max() < .5 for q in world.way)
+    assert '피해 갑니다\n' not in capfd.readouterr().out.replace('이것을 피해 갑니다', '')
+    check(world)
+
+
+# 여러 자리에 놓은 높은 물건 (X, Y, 폭, 높이)
+SPOTS = ((365, -235, 40, 200), (400, -20, 40, 260), (330, -160, 30, 190), (560, -230, 60, 280), (250, -120, 40, 240), (480, 60, 50, 230),
+         (600, -60, 40, 330), (430, -330, 50, 220))
+
+
+@pytest.mark.parametrize('spot', SPOTS)
+@pytest.mark.parametrize('task', TASKS)
+def test_never_touches_a_new_thing(monkeypatch, tmp_path, capfd, task, spot):
+    x, y, wide, tall = spot
+    world = World(task, {'새것': dict(center=[x, y, tall/2], size=[wide, wide, tall])})
+    world.q = BASE.copy()                    # HOME에서 오는 첫 길은 사진이 없어 새 물건을 모른다. 그래서 여기서 시작한다.
+    stop = []
+    try:
+        play(monkeypatch, tmp_path, world, *WORDS.get(task, []))
+        done = True
+    except SystemExit as error:
+        done, stop = False, [str(error)]
+    out = capfd.readouterr().out
+    why = [line for line in out.splitlines() if '중단' in line] or stop
+    around = out.count('곳을 거쳐')
+    print(f'결과 {task} {spot[:2]}: '+(f'완주, 피해 간 이동 {around}번' if done else f'멈춤(쥠 {world.closed}, 제자리 {at_base(world)}) {why}')+f', 최소 {min(world.touch, default=999):.0f} mm')
+    check(world)
+    assert done or not world.closed, why       # 물건을 든 채 멈추지 않는다.
+    assert at_base(world) and world.width == 96, why
+
+
+def test_home_goes_to_the_real_home(monkeypatch, tmp_path):
+    world = World('home')
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world)
+    assert abs(world.q-HOME).max() < .5
+
+
+def test_original_programs_are_put_back(monkeypatch, tmp_path):
+    arm, find = pen_real.Arm, ev.find_eraser
+    play(monkeypatch, tmp_path, World('eraser'), '--hover')
+    assert pen_real.Arm is arm and ev.find_eraser is find
+
+
+def test_operator_stop_never_moves_again(monkeypatch, tmp_path):
+    """작업자가 Ctrl+C로 멈추면 그 자리에 있는다."""
+    world = World('eraser')
+    original, moves = world.call, []
+
+    def call(name, kind, **k):
+        if name.endswith('move_joint'):
+            moves.append(name)
+            if len(moves) == 3:
+                raise KeyboardInterrupt
+        return original(name, kind, **k)
+    world.call = call
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world)
+    assert len(moves) == 3
+
+
+# 21:27에 실제로 놓였던 학생 책상 (495, -450)과 다른 자리들. 셋째 값은 나무 책상보다 낮은 만큼이다.
+@pytest.mark.parametrize('at,yaw', [((495, -450, -4), 65.), ((430, -400, -4), 10.), ((560, -200), 120.), ((330, -230), 0.), ((600, -420, -4), 90.)])
+@pytest.mark.parametrize('task', ['eraser', 'eraser_return'])
+def test_goes_to_the_eraser_wherever_it_is(monkeypatch, tmp_path, capfd, task, at, yaw):
+    """옮겨 놓은 자리로 바로 가서 집고 저장한 자리에 놓는다. 옛 자리에는 가지 않는다. 못 집는 자리면 집지 않고 돌아온다."""
+    world = World(task, at=at, yaw=yaw)
+    world.off = np.array([.5, -.5, .4, 0, 0, 0])      # 21:31에 0.79 mm 어긋나 멈췄다.
+    world.q = BASE.copy()
+    try:
+        play(monkeypatch, tmp_path, world)
+        done = True
+    except SystemExit:
+        done = False
+    out = capfd.readouterr().out
+    print(f'결과 {task} {at[:2]} {yaw}: 완주 {done} ', [x for x in out.splitlines() if '중단' in x], out.count('거쳐'), '번 피해 감')
+    check(world)
+    assert at_base(world) and world.width == 96
+    if done:
+        place = fake.POSES['eraser_place' if task == 'eraser' else 'eraser_grasp']['tcp_base_mm_deg']
+        assert np.linalg.norm(world.grabbed[0][:2]-at[:2]) < 15 and np.linalg.norm(world.dropped[-1][:2]-place[:2]) < 1
+    else:
+        assert not world.grabbed
+    assert done or at in ((330, -230), (600, -420, -4))     # 연필꽂이 바로 옆, 팔이 닿지 않는 곳
+
+
+@pytest.mark.parametrize('task,at', [('eraser', (222, -259)), ('eraser_return', (450, -118))])
+def test_already_there_is_told_without_moving(monkeypatch, tmp_path, capfd, task, at):
+    world = World(task, at=at)
+    world.q = BASE.copy()
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world)
+    assert '이미' in capfd.readouterr().out and not world.way
+
+
+@pytest.mark.parametrize('high,low', [('lift', 'grasp'), ('carry', 'place')])
+@pytest.mark.parametrize('turn', [0, 180])
+@pytest.mark.parametrize('held', [True, False])
+def test_resume_puts_the_held_eraser_down(monkeypatch, tmp_path, high, low, turn, held):
+    """21:31처럼 지우개를 쥐고 0.8 mm 어긋나 멈춘 자리에서 바로 아래에 내려놓고 책상 전체 자세로 간다."""
+    world = World('eraser', at=(700, -100))
+    world.off = np.array([.5, -.5, .4, 0, 0, 0])
+    pose = np.array(fake.POSES['eraser_'+high]['tcp_base_mm_deg'], float)
+    pose[3] = (pose[3]+turn+180) % 360-180
+    world.q = np.array(fake.World.call(world, 'ikin', None, pos=pose).conv_posj)
+    if held:
+        world.grab(True)
+    world.log.clear()
+    play(monkeypatch, tmp_path, world, 'resume')
+    assert at_base(world) and world.width == 96
+    assert ('open' in world.log) == held
+    if held:
+        goal = fake.POSES['eraser_'+low]['tcp_base_mm_deg']
+        assert np.linalg.norm(world.dropped[-1][:3]-goal[:3]) < .5
+
+
+def test_resume_refuses_elsewhere(monkeypatch, tmp_path):
+    world = World('eraser', at=(700, -100))
+    world.q = BASE.copy()
+    world.grab(True)
+    world.log.clear()
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world, 'resume')
+    assert not world.log and world.width < 90
+
+
+# 21:48, 21:50에 놓을 곳에 걸쳐 있던 물체와, 놓을 곳을 다 덮는 물체들
+@pytest.mark.parametrize('center,size', [([280, -260, 100], [160, 140, 200]), ([230, -195, 100], [130, 130, 200]), ([215, -258, 60], [60, 60, 120]),
+                                         ([240, -290, 130], [90, 70, 260]), ([300, -270, 40], [200, 100, 80])])
+def test_puts_the_eraser_beside_a_blocked_place(monkeypatch, tmp_path, capfd, center, size):
+    """놓을 곳에 물체가 있으면 닿지 않고 피해 가서 가까운 빈 책상에 놓는다."""
+    world = World('eraser', {'물체': dict(center=center, size=size)}, at=(464, -113), yaw=170.)
+    world.q = BASE.copy()
+    world.off = np.array([.5, -.5, .4, 0, 0, 0])
+    try:
+        play(monkeypatch, tmp_path, world)
+    finally:
+        out = capfd.readouterr().out
+        print('결과', center, [x for x in out.splitlines() if '중단' in x or '놓을 곳이' in x or '거쳐' in x], world.dropped)
+    check(world)
+    assert at_base(world) and world.width == 96 and '옆의 빈 자리' in out
+    saved, new = np.array(fake.POSES['eraser_place']['tcp_base_mm_deg'][:3]), world.dropped[-1][:3]
+    assert 20 < np.linalg.norm(new[:2]-saved[:2]) < rr.OTHER_MM and abs(new[2]-saved[2]) < .5
+    away = np.maximum(abs(new[:2]-center[:2])-np.array(size[:2])/2, 0)
+    assert np.linalg.norm(away) > 14                          # 놓은 지우개가 물체에 걸치지 않는다.
+
+
+def test_no_free_spot_stops_before_picking(monkeypatch, tmp_path, capfd):
+    world = World('eraser', {'넓은 것': dict(center=[260, -390, 90], size=[300, 460, 180])}, at=(464, -113), yaw=170.)
+    world.q = BASE.copy()
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world)
+    assert '빈 자리도 못 찾음' in capfd.readouterr().out and not world.grabbed and at_base(world)
+
+
+@pytest.mark.parametrize('size,seen', [([14, 14, 380], True), ([20, 20, 250], True), (None, False)])
+def test_small_depth_specks_are_not_things(size, seen):
+    """21:50에 책 사이에서 깊이가 작게 튀어 없는 기둥이 생겼다. 가는 막대는 그대로 찾는다."""
+    world = fake.World({} if size is None else {'막대': dict(center=[530, -230, size[2]/2], size=size)}, start=BASE)
+    _, depths, lens, tcp = world.shoot(None)
+    if size is None:
+        depths = depths.copy()
+        depths[:, 300:316, 700:714] = 667
+    result = er.around(depths, lens, ev.matrix(tcp)@fake.CAMERA, tcp, er.fixed_boxes())
+    assert bool(result['new']) == seen

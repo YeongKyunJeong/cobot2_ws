@@ -90,3 +90,19 @@ def test_mode2_remembers_where_the_thing_was_picked(tmp_path):
     assert np.allclose(mode2.last_home(tmp_path, 'pen'), np.eye(4))
     record('3', dict(kind='plan', thing='pen', pick=np.zeros((4, 4)).tolist()), dict(kind='moved', thing='pen', back=1))
     assert mode2.last_home(tmp_path, 'pen') is None
+
+
+@pytest.mark.parametrize('spot, ref, taken, given', [('desk_pen', 'pen_return_ref', 'pen_desk_grasp', 'pen_place'),
+                                                     ('desk_eraser', 'eraser_ref', 'eraser_grasp', 'eraser_place')])
+def test_both_modes_put_things_at_the_same_place(spot, ref, taken, given):
+    """모드 2의 놓는 자리가 모드 1이 놓은 물건의 가운데, 방향과 같다. 기준을 잰 자세에서 놓는 자세까지 옮겨진 만큼 물건도 옮긴다."""
+    import yaml
+    from eraser_vision import CONFIG, matrix
+    place = yaml.safe_load((ROOT/'src/assistant_grasp/config/scene.yaml').read_text())['places'][spot]
+    seen, poses = (yaml.safe_load((CONFIG/name).read_text()) for name in (ref+'.yaml', 'taught_poses.yaml'))
+    old, new = (matrix(np.array(poses[name]['tcp_base_mm_deg'], float)) for name in (taken, given))
+    turn = np.arctan2(old[0, 0]*new[1, 0]-old[1, 0]*new[0, 0], old[:2, 0]@new[:2, 0])
+    c, s = np.cos(turn), np.sin(turn)
+    middle = new[:2, 3]+np.array([[c, -s], [s, c]])@(np.array(seen['xy'])-old[:2, 3])
+    assert place['floor'] == 'desk' and np.allclose(place['at'][:2], middle, atol=1)
+    assert abs((place['turn'][0]-seen['yaw']-np.degrees(turn)+90) % 180-90) < 1

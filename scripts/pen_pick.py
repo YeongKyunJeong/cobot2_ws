@@ -221,7 +221,8 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
             if not (seen or watch):
                 common.report('held', checked=bool(grip) or least is not None)
         else:
-            if held and steps[i+1][0] == 'open':
+            after = steps[i+1][0] if i+1 < len(steps) else ''  # 보드 지우개는 든 채로 끝난다(desk_vision.BOARD_STEPS).
+            if held and after == 'open':
                 common.report('placing')
             elif not held and i and steps[i-1][0] == 'open' and steps[i-1][3]:
                 common.report('leaving')
@@ -262,7 +263,7 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
                 if look:
                     check_hand(hand, grabbed if held else None, least)
             except RuntimeError as error:
-                if not held or steps[i+1][0] != 'open':
+                if not held or after != 'open':
                     raise
                 print(f'놓을 곳에 도착하면서 물건이 움직인 것 같음. 이어서 놓습니다. {error}')
     if steps[-1][2] == 'home':

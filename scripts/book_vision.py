@@ -7,7 +7,7 @@
         .venv/bin/python scripts/book_vision.py hover    책을 찾아 100 mm 앞까지만 갔다가 HOME. 잡지 않는다
         .venv/bin/python scripts/book_vision.py cycle    책 찾기 -> 잡기 -> 옮기기 -> 놓기 -> HOME
         .venv/bin/python scripts/book_vision.py resume   책을 잡은 채 멈춘 곳에서 이어서 놓고 HOME까지
-        .venv/bin/python scripts/book_vision.py back     잡는 위치에서 책을 놓고 HOME으로
+        .venv/bin/python scripts/book_vision.py back     잡는 위치에서 책을 놓고 HOME으로. 책 앞에 빈손으로 멈췄을 때도 HOME으로
 
 두 곳에서 앞표지의 면과 윗변, 책등 쪽 모서리를 재고, 기준과 달라진 만큼 저장한 잡는 자세를 옮기고 돌린다.
 기준도 같은 자세에서 재므로 카메라 위치 값에 남은 오차가 서로 지워진다.

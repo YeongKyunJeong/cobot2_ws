@@ -256,6 +256,11 @@ def leave(arm, hand, cfg, points, route):
 
 
 def back(arm, hand, cfg, points):
+    """잡는 위치나 책 앞에서 멈췄을 때 HOME으로 돌아온다. 잡는 위치면 책을 놓고, 책 앞이면 빈손인지 본 뒤 그대로 온다."""
+    now = arm.pose()
+    if np.linalg.norm(now[:3]-points['front'][0][:3]) < .5:
+        leave(arm, hand, cfg, points, ('front', 'home'))
+        return
     # 손목이 감긴 자세에서는 HOME으로 보내지 않는다.
     arm.check_pose(points['grasp'][0])
     arm.check_joints(points['grasp'][1])
