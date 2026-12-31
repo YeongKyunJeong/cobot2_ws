@@ -25,6 +25,7 @@ from assistant_hmi import path_study  # noqa: E402
 from assistant_hmi.motion import Motion  # noqa: E402
 from assistant_hmi.operator_app import STYLE, OperatorWindow  # noqa: E402
 from assistant_hmi.operator_link import Api, StatusLink  # noqa: E402
+from assistant_hmi.operator_pages import ai_tile  # noqa: E402
 from assistant_hmi.plan_trace import PlanTrace  # noqa: E402
 from assistant_hmi.records import connect  # noqa: E402
 from assistant_hmi.server import create_app, load_yaml  # noqa: E402
@@ -405,3 +406,11 @@ def test_motion_page(desk, tmp_path):
     page.open_row(4, 0)
     until(app, lambda: window.camera.title.text() == '다가가기')
     assert window.camera.isVisible() and not window.camera.playing and not page.now_timer.isActive()
+
+
+@pytest.mark.parametrize('name, state, text, tone', [
+    ('grade', 'GRADING', '채점 중', 'info'), ('voice', 'SPEAKING', '음성 안내 중', 'info'), ('solve', 'SOLVING', '풀이 생성 중', 'info'),
+    ('grade', 'ERROR', '채점 오류', 'bad'), ('camera', 'LOADING', '카메라 준비 중', 'warn'), ('vision', 'NEW', '물건 인식 NEW', 'info')])
+def test_ai_tile_names_the_part_once(name, state, text, tone):
+    """일하는 중에는 기능 이름을 두 번 적지 않고, 이상이나 준비 중이면 어느 기능인지 적는다."""
+    assert ai_tile({'parts': {'interpret': {'state': 'READY'}, name: {'state': state}}}) == (text, tone)

@@ -281,11 +281,13 @@ def ai_tile(ai):
     """
     if not ai.get('parts'):
         return AI.get(ai.get('state'), UNKNOWN)
-    states = [(AI_PARTS[name], *AI.get(part['state'], (part['state'], 'info')))
+    # '채점 중'처럼 일하는 중인 말에는 무슨 기능인지 이미 들어 있어 이름을 붙이지 않는다.
+    working = {state: text for state, (text, tone) in AI.items() if tone == 'info'}
+    states = [(working.get(part['state']) or f"{AI_PARTS[name]} {AI.get(part['state'], (part['state'],))[0]}", AI.get(part['state'], ('', 'info'))[1])
               for name, part in ai['parts'].items() if part['state'] != 'OFFLINE']
     for tone in ('bad', 'warn', 'info'):
-        if found := [(name, text) for name, text, color in states if color == tone]:
-            return f'{found[0][0]} {found[0][1]}', tone
+        if found := [text for text, color in states if color == tone]:
+            return found[0], tone
     return '대기', 'good'
 
 
