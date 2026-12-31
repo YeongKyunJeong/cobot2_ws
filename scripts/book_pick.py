@@ -13,7 +13,6 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
-import time
 
 import numpy as np
 import yaml
@@ -315,17 +314,11 @@ def main():
             print('RG2 (busy, grip, mm)', hand.read())
             if args.stage == 'open':
                 ask(f'팔은 그대로 두고 그리퍼만 {OPEN_MM:.0f} mm로 엽니다. 잡고 있는 것이 있으면 받쳐주세요')
-                if AUTO:
-                    print('3초 뒤 엽니다. 멈추려면 Ctrl+C', flush=True)
-                    time.sleep(3)
                 hand.verify_idle()
                 hand.command(False)
                 print('열림', hand.read())
                 return
             require(arm.call('system/get_robot_mode', srv.GetRobotMode).robot_mode == 1, '자동 모드가 아님')
-            if AUTO:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             dict(pick=pick, cycle=cycle, resume=resume, back=back, home=return_home)[args.stage](arm, hand, cfg, points)
         except (KeyboardInterrupt, EOFError):
             raise SystemExit('\n작업자가 멈춤')

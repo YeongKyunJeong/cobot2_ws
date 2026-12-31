@@ -41,6 +41,7 @@ class World(fake.World):
         super().__init__(extra, start=HOME)
         self.task, self.extra, self.closed, self.log = task, dict(extra), 0, []
         self.grabbed, self.dropped = [], []
+        self.cup_pen = {}            # 연필꽂이의 펜이 기준과 다르게 기댔을 때 바꿀 값
         self.touch, self.selfgap, self.way, self.old = [], [], [], []
         name, center, size, turn = THING.get(task, ('pen', [319, -500, -40], [10, 10, 10], 0.))
         yaw = turn if yaw is None else yaw
@@ -195,7 +196,7 @@ def play(monkeypatch, tmp_path, world, *words):
 
     def looker(kind):
         if kind['grasp'] == 'pen_grasp':
-            def look(*_): return {k: refs['pen'][k] for k in ('xy', 'way', 'cup')}
+            def look(*_): return {**{k: refs['pen'][k] for k in ('xy', 'way', 'cup')}, **world.cup_pen}
             return look
         return real(kind)
     put(dv, 'looker', looker)
@@ -570,3 +571,28 @@ def test_enter_is_only_asked_for_when_wanted(monkeypatch, tmp_path, words, asks)
     play(monkeypatch, tmp_path, world, *words)
     assert at_base(world) and world.log.count('close') == 1
     assert any('닫습니다' in text for text in asked) == asks and bool(asked) == asks
+
+
+def test_pen_leaning_the_other_way_is_taken_by_turning_the_wrist(monkeypatch, tmp_path):
+    """12-31 14:29 실물에서 손목(J6)이 100도를 넘는다고 거절한 자리. 손목은 한도 없이 돌아서 끝까지 간다."""
+    world = World('pen')
+    world.q, world.cup_pen = BASE.copy(), dict(xy=[347.6, -114.3], way=-51.)
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    assert at_base(world) and world.log.count('close') == 1
+
+
+def test_route_found_before_grasping_is_used_again(monkeypatch, tmp_path):
+    """집기 전에 찾은 돌아가는 길은 갈 때 다시 찾지 않는다."""
+    from assistant_grasp.route import Route
+    world, found, plan = World('pen_return', {'물체': dict(center=[501, -198, 79.5], size=[92, 62, 159])}, at=(409, -353), yaw=99.), [], Route.plan
+    world.q = BASE.copy()
+
+    def count(self, *args):
+        path = plan(self, *args)
+        found.append((world.log.count('close'), len(path)))
+        return path
+    monkeypatch.setattr(Route, 'plan', count)
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    assert [one for one in found if one[1] > 2] and not [one for one in found if one[0] and one[1] > 2]

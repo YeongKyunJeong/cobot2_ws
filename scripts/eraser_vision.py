@@ -669,9 +669,6 @@ def main():
             hand = RG2(node, cfg)
             _, grip, width = hand.read()
             require(width > 90, f'집게가 {width} mm로 닫혀 있음. 잡은 것을 받치고 gripper.py open으로 먼저 여세요')
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             place = np.array(poses['eraser_place']['tcp_base_mm_deg'], float)
             ref_stage = args.stage == 'ref'
             if not ref_stage:                 # 보러 가기 전에 확인한다.

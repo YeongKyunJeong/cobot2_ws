@@ -105,7 +105,7 @@ probe_step_mm: 0.5
 writing_angle_tolerance_deg: 3.0
 p2_board_clearance_mm: 120.0
 p2_path_radius_mm: 60.0
-pick_wait_s: 2.0
+pick_wait_s: 0.5
 contact:
 - 565.3350465052164
 - 77.6965009879466

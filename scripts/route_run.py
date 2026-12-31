@@ -13,7 +13,7 @@
         .venv/bin/python scripts/route_run.py resume          지우개를 쥔 채 멈췄을 때 바로 아래에 내려놓고 책상 전체 자세로
         .venv/bin/python scripts/route_run.py home          책상 전체 자세에서 HOME으로
         --hover  집거나 찍지 않고 그 위까지만 (write는 없음)
-        --fast   원래 속도. 안 붙이면 관절 이동을 20도/s까지만 한다
+        --slow   관절 이동을 20도/s까지만 한다. 안 붙이면 원래 속도로 간다
         --ask    움직이기 전마다 Enter를 기다린다. 안 붙이면 기다리지 않고 이어서 움직인다
         --go-home  끝나면 HOME까지 간다. 로봇 서버(웹, 음성)가 붙인다. 페이지 찍기와 모드 2는 HOME에서만 시작하기 때문이다
 
@@ -42,7 +42,7 @@ from board_erase import Tee
 from capture_photos import CAMERA
 
 ROOT, CONFIG = ev.ROOT, ev.CONFIG
-SLOW_JOINT = (20., 30.)      # --fast가 없을 때 관절 속도와 가속도의 한도
+SLOW_JOINT = (20., 30.)      # --slow일 때 관절 속도와 가속도의 한도
 AWAY_MM, LINE_AWAY_MM = 10., 5.   # 새 물건과 두는 거리: 관절 이동, 곧은 이동. 새 물건의 상자는 실제보다 이미 조금 크다.
 HIGH_ENOUGH_MM = 180. # 이보다 높은 곳에서 옆으로 옮기는 곧은 길은 피해 가는 길로 바꿔도 된다.
 BOARD = dict(x=(330., 730.), y=(-90., 290.))   # 판서 보드와 그 둘레. 여기 새 물건이 있으면 쓰거나 지우지 않는다.
@@ -56,6 +56,7 @@ PLACES = dict(eraser=(er.PLACE_HALF_MM, (0., 0.)), eraser_return=(er.PLACE_HALF_
 CLOSER_MM = 80.        # 대신 놓을 곳은 지금 지우개 자리보다 이만큼은 놓을 곳에 가까워야 한다.
 DONE_MM = 40.         # 놓을 곳에서 이 안에 있으면 이미 갖다 놓은 것이다.
 LOWER_DESK_MM = 10.
+NEAR_ENOUGH = 1.3     # 돌아가는 길이 곧장 가는 것의 이 배보다 덜 돌면 더 짧은 길을 찾지 않는다.
 TURN_DEG = 190.       # 장애물 때문에 집게를 반대로 돌려 집을 때 빈손으로 도는 한도(도)
 VIEW_TURNS = (0., 45., -45., 90., -90., 135., -135., 180.)
 FLAT = ('desk', 'mat', 'board', 'student_desk', 'desk_book')   # 물건이 놓이는 바닥. 높이는 원래 프로그램이 확인한다.
@@ -111,6 +112,7 @@ class Around:
         self.turned = False         # 집게를 반대로 돌려 집는지. 처음 가는 길이므로 원래 있는 물건도 다시 본다.
         self.above = None           # 빈손으로 곧게 내려온 직후면 내려오기 전의 TCP. 막혔을 때 그 길로 다시 올라간다.
         self.blocked = False         # 새 물건에 막혀 스스로 멈췄는지. 작업자가 멈춘 것과 구분한다.
+        self.ways = []               # 찾아 둔 돌아가는 길 [(조건, 출발, 도착, 가운데 자리들)]. 관절 도
         self.shape, self.width, self.held = held_shape(task, poses), ev.OPEN_MM, None
 
     @property
@@ -172,22 +174,32 @@ def find_way(around, start, end, changed):
         same.only_new = True
         if same.straight(np.radians(start), np.radians(end)):
             return [start, end]
+    # 집기 전에 미리 찾아 둔 길이 있으면 지금 자리와 지금 집게 폭으로 다시 검사만 하고 쓴다. 새로 찾으면 그동안 로봇이 몇 초씩 서 있다.
+    kind = changed, around.held is not None, tuple(boxes)
+    for other, a, b, middle in around.ways:
+        if other == kind and max(abs(a-start).max(), abs(b-end).max()) < 1:
+            path, way = [start, *middle, end], Way(Scene(boxes), around.width)
+            if all(way.straight(*np.radians(two)) for two in zip(path, path[1:])):
+                return path
+
+    def turned(path, joints=6):
+        return abs(np.diff(path, axis=0)).sum(axis=0)[:joints].max()
     for seed in range(er.TRIES):
         try:
             ways.append(np.degrees(Way(Scene(boxes), around.width, seed=seed).plan(np.radians(start), np.radians(end), 600)))
         except ValueError:
             continue
-        if len(ways[-1]) == 2:
+        if len(ways[-1]) == 2 or turned(ways[-1]) < NEAR_ENOUGH*direct:      # 곧장 가는 것과 비슷하면 더 찾지 않는다.
             break
     if not ways:
         raise ValueError('피해 가는 길을 찾지 못함. 길을 막은 물건을 치워 주세요')
 
-    def turned(path):
-        return abs(np.diff(path, axis=0)).sum(axis=0).max()
     path = min(ways, key=turned)
     most = max(er.TURN_EMPTY if around.held is None else er.TURN_HELD, 1.6*direct)
-    if len(path) > 2 and turned(path) > most:
-        raise ValueError(f'돌아가는 길에서 관절이 {turned(path):.0f}도나 돎(한도 {most:.0f}도). 길을 막은 물건을 치워 주세요')
+    if len(path) > 2 and turned(path, 5) > most:          # 손목(J6)은 많이 돌아도 된다.
+        raise ValueError(f'돌아가는 길에서 관절이 {turned(path, 5):.0f}도나 돎(한도 {most:.0f}도). 길을 막은 물건을 치워 주세요')
+    if len(path) > 2:
+        around.ways.append((kind, start, end, path[1:-1]))
     return [start, *path[1:-1], end]
 
 
@@ -671,6 +683,12 @@ def commands(task, args):
     return [(name, (hover if args.hover else go)+auto)]
 
 
+def joint_speed(args):
+    """관절 속도와 가속도 설정. 펜, 지우개 프로그램과 같은 빠르기이고 --slow면 천천히 간다."""
+    speed, acc = (ev.FAST['joint_speed_deg_s'], ev.FAST['joint_acc_deg_s2']) if args.fast else SLOW_JOINT
+    return dict(joint_speed_deg_s=speed, joint_acc_deg_s2=acc)
+
+
 def prepare(args, finder):
     """책상 전체 자세로 가서 한 장 찍고 (Around, 물건의 대략 위치)를 반환한다. home이면 HOME으로 가고 None."""
     import rclpy
@@ -679,8 +697,7 @@ def prepare(args, finder):
     from assistant_robot.pen_path import require
     from assistant_robot.pen_real import RG2, Arm
     cfg = yaml.safe_load((CONFIG/'pen_real.yaml').read_text())
-    speed = (ev.FAST['joint_speed_deg_s'], ev.FAST['joint_acc_deg_s2']) if args.fast else SLOW_JOINT
-    cfg.update(open_mm=ev.OPEN_MM, joint_speed_deg_s=speed[0], joint_acc_deg_s2=speed[1])
+    cfg.update(open_mm=ev.OPEN_MM, **joint_speed(args))
     home, poses, saved = (yaml.safe_load((CONFIG/name).read_text()) for name in ('m0609_home.yaml', 'taught_poses.yaml', 'view_poses.yaml'))
     with (ROOT/'build/pen_real.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -705,9 +722,6 @@ def prepare(args, finder):
                 print('이미 HOME입니다')
                 return None
             if at == 'home':
-                if args.auto:
-                    print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                    time.sleep(3)
                 print('아직 사진이 없어 고정된 물건만 피합니다. 책상 위로 손이나 높은 물건이 없는지 보세요')
                 er.move(arm, start, er.travel(arm, fixed, start, base, ev.OPEN_MM), '책상 전체를 보는 자세로 갑니다')
             eye = ev.Eye(node, args.camera)
@@ -778,8 +792,7 @@ def resume(args):
     from dsr_msgs2 import srv
     from assistant_robot.pen_path import angle, require
     from assistant_robot.pen_real import RG2, Arm
-    cfg = dict(yaml.safe_load((CONFIG/'pen_real.yaml').read_text()), open_mm=ev.OPEN_MM, joint_speed_deg_s=SLOW_JOINT[0],
-               joint_acc_deg_s2=SLOW_JOINT[1], line_speed_mm_s=50.)
+    cfg = dict(yaml.safe_load((CONFIG/'pen_real.yaml').read_text()), open_mm=ev.OPEN_MM, **joint_speed(args), line_speed_mm_s=50.)
     poses, saved = (yaml.safe_load((CONFIG/name).read_text()) for name in ('taught_poses.yaml', 'view_poses.yaml'))
     with (ROOT/'build/pen_real.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -791,9 +804,6 @@ def resume(args):
             require(arm.call('system/get_robot_mode', srv.GetRobotMode).robot_mode == 1, '자동 모드가 아님')
             hand = RG2(node, cfg)
             now = arm.pose()
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 가는 길과 내려놓을 자리를 비워 주세요. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             if hand.read()[2] <= 90:
                 spots = []
                 for high, low, label in (('lift', 'grasp', '제자리(위치 1)'), ('carry', 'place', '갖다주는 자리(위치 4)')):
@@ -849,7 +859,7 @@ def come_back(around, args):
     import rclpy
     from rclpy.signals import SignalHandlerOptions
     from assistant_robot.pen_real import RG2, Arm
-    cfg = dict(yaml.safe_load((CONFIG/'pen_real.yaml').read_text()), open_mm=ev.OPEN_MM, joint_speed_deg_s=SLOW_JOINT[0], joint_acc_deg_s2=SLOW_JOINT[1])
+    cfg = dict(yaml.safe_load((CONFIG/'pen_real.yaml').read_text()), open_mm=ev.OPEN_MM, **joint_speed(args))
     with (ROOT/'build/pen_real.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
@@ -910,7 +920,8 @@ def main():
     parser.add_argument('task', choices=('look', *JOBS, 'resume', 'home'))
     parser.add_argument('words', nargs='*', help='write에서 쓸 식')
     parser.add_argument('--hover', action='store_true')
-    parser.add_argument('--fast', action='store_true')
+    parser.add_argument('--slow', dest='fast', action='store_false', help='천천히 움직인다')
+    parser.add_argument('--fast', action='store_true', default=True, help='안 붙여도 같다')
     pen_pick.common.add_auto(parser)
     parser.add_argument('--go-home', action='store_true')
     parser.add_argument('--page', choices=('left', 'right', 'both'), default='both')

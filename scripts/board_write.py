@@ -10,7 +10,6 @@ pen_write.bash와 같은 순서를 pen_real의 함수로 한 프로세스에서 
 import argparse
 import fcntl
 import os
-import time
 
 import yaml
 
@@ -148,9 +147,6 @@ def run(stage, lines):
             hand.verify(False, initial=True)
             joints = pickup_joints(arm, cfg, home)
             check_reach(arm, home, steps)
-            if common.AUTO:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             write(arm, hand, cfg, home, steps, joints)
         finally:
             if hand:

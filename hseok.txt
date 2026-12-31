@@ -35,7 +35,7 @@
 | `/assistant/robot_server` | `bash scripts/hmi.bash server` | 요청을 받아 로봇 프로그램을 켠다. ⚠ **Enter 없이 바로 움직인다**(12-31부터). 움직이기 전마다 확인하려면 `bash scripts/robot_server.bash vision -p real.ask:=true` |
 | `/assistant/task_manager`, `/assistant/input_adapter`, AI 노드 | `bash scripts/hmi.bash voice` | 작업 순서, 음성, 채점 |
 | 웹 | `bash scripts/hmi.bash web` | http://localhost:8000 |
-| `page_scan_wait` | `source scripts/pen_env.bash` 뒤 `.venv/bin/python scripts/page_scan_wait.py` | 채점할 쪽을 찍는다. `hmi.bash`가 켜지 않으므로 따로 켠다. ⚠ 신호가 오면 Enter 없이 3초 뒤 움직인다 |
+| `page_scan_wait` | `source scripts/pen_env.bash` 뒤 `.venv/bin/python scripts/page_scan_wait.py` | 채점할 쪽을 찍는다. `hmi.bash`가 켜지 않으므로 따로 켠다. ⚠ 신호가 오면 Enter 없이 바로 움직인다 |
 
 `route_run`, `eraser_vision` 같은 노드는 물건을 옮기는 동안만 생긴다. 이 노드에 직접 보내는 토픽은 없다.
 
@@ -114,12 +114,12 @@ cd ~/cobot2_ws && source scripts/pen_env.bash     # 터미널마다 한 번
 | `resume` | 지우개를 쥔 채 멈췄을 때 바로 아래에 내려놓기 | 시험 전 |
 | `home` | HOME으로 돌아가기. 전 버전, 페이지 찍기, 모드 2를 쓰기 전에 한다 | 기록 없음 |
 
-- `--hover`: 집거나 찍지 않고 그 위까지만 간다(`write`는 없음). `--fast`: 원래 속도. 안 붙이면 천천히 간다. ⚠ **Enter를 기다리지 않고 바로 끝까지 간다**(12-31 14시부터). 움직이기 전마다 확인하려면 `--ask`를 붙인다. `--go-home`: 끝나면 HOME까지 간다.
+- `--hover`: 집거나 찍지 않고 그 위까지만 간다(`write`는 없음). 원래 속도(관절 60도/s)로 간다. `--slow`를 붙이면 20도/s로 천천히 간다. ⚠ **Enter를 기다리지 않고 바로 끝까지 간다**(12-31 14시부터). 움직이기 전마다 확인하려면 `--ask`를 붙인다. `--go-home`: 끝나면 HOME까지 간다.
 - 찾은 물건과 장애물은 `datasets/eraser_route/last_look.png`에 그린다. 기록은 `log/route_run.log`와 전 버전의 로그에 남는다.
 
 ### ⚠ 아직 확인 안 된 것과 주의할 것
 
-- **장애물을 돌아서 가는 것**은 실물에서 한 번만 됐다(12-31 11:10 `pen`. 물건 한 곳을 돌아 옆 빈 자리 X 334, Y -367에 놓고 101초에 완주). 놓을 곳이 막혔을 때 옆 빈 자리에 놓는 것은 지우개 2번, 펜 1번 됐다. 처음에는 `--ask`를 붙이고 `--fast` 없이 비상정지에 손을 두고 한다.
+- **장애물을 돌아서 가는 것**은 실물에서 한 번만 됐다(12-31 11:10 `pen`. 물건 한 곳을 돌아 옆 빈 자리 X 334, Y -367에 놓고 101초에 완주). 놓을 곳이 막혔을 때 옆 빈 자리에 놓는 것은 지우개 2번, 펜 1번 됐다. 처음에는 `--ask`와 `--slow`를 붙이고 비상정지에 손을 두고 한다.
 - 옆 빈 자리(26 cm 안)에 놓는 것은 `eraser`, `eraser_return`, `pen`만 된다. `pen_return`은 연필꽂이에만 넣으므로 꽂이 앞이 막히면 멈춘다.
 - 집어 오기(`eraser_return`, `pen_return`)도 12-31 낮부터 갖다주기처럼 피한다. `pen_return`은 12:27 실물에서 물건 한 곳을 돌아 컵에 꽂고 HOME까지 갔다(125초). `eraser_return`은 실물 시험 전이다.
 - 사진을 찍은 뒤에 들어온 손이나 옮긴 물건, 투명한 물건은 못 피한다. 약 17 cm보다 낮은 물건은 위로 지나간다.
@@ -468,6 +468,11 @@ ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o
 
 ### 12월 30일 카메라로 보드 지우개와 책상의 펜 찾기 (실물 시험 전)
 
+- 12-31 서비스용으로 빠르게 했다(작업자 요청). 가짜 로봇 시험만 했고 실물은 시험 전이다.
+  출발 전 3초 대기를 모두 뺐다. `route_run`, `eraser_route`는 원래 속도(관절 20 -> 60도/s)가 기본이다(`--slow`가 전 속도). 판서에서 마카를 쥐고 놓기 전 대기는 2초, 3초 -> 0.5초(`pick_wait_s`).
+  돌아가는 길은 집기 전에 찾은 것을 갈 때 다시 검사만 하고 쓴다. 가짜 로봇에서 길 계산 4.0초 -> 0.7초.
+  손목(J6)이 한 번에 도는 한도(100도)를 없앴다. J1~J5 한도와 로봇 자체의 관절 한계는 그대로다. 연필꽂이의 펜이 -50도 쪽으로 기대면 14:29에 거절하던 것이 된다(그때 관절값으로 다시 만들어 확인). 손목을 나눠 돌리던 중간점도 한 번에 못 갈 때만 쓴다.
+  그대로 둔 것: 도착한 뒤 흔들림이 멎기를 기다리는 것(빼면 위치 확인에서 멈춘다), 물건 피하기, 위치와 집음 확인, 물건에 닿기 직전의 느린 속도.
 - 12-31 웹과 음성으로 시킬 때도 Enter 없이 바로 움직이게 했다(작업자 요청). 물건 옮기기와 음성 판서(`board_write.py --auto`) 모두다. 모드 2는 그대로 Enter를 기다린다.
   설정은 `robot_server.yaml`의 `real.ask`(false가 자동). 멈추려면 웹 취소나 server 탭 Ctrl+C, 위험하면 비상정지. 판서는 보드가 비었는지 확인하지 않으므로 요청하기 전에 눈으로 본다.
   팀 요청서(05-1)의 "모드 1의 기본 Enter 확인 보존"과 달라졌다. 팀원에게 알려야 한다. 가짜 로봇 시험만 했고 실물은 시험 전이다.

@@ -366,9 +366,6 @@ def main():
             job.hand = hand = RG2(node, cfg)
             print('RG2 (busy, grip, mm)', hand.read())
             require(arm.call('system/get_robot_mode', srv.GetRobotMode).robot_mode == 1, '자동 모드가 아님')
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             if args.stage == 'cycle':
                 job.cycle(heights)
             else:

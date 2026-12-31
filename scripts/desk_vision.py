@@ -177,7 +177,7 @@ class NearWrist:
 def cup_plan(arm, home, poses, ref, now, view=None):
     """기준에서 펜 윗부분이 옮겨지고 기댄 방향이 돌아간 만큼 저장한 잡는 자세를 옮겨 한 사이클을 검사한다.
 
-    집게는 180도 돌아도 같으므로 덜 도는 쪽을 먼저 해 본다. 손목이 너무 돌면 최대 45도 덜 돌려 잡는다.
+    집게는 180도 돌아도 같으므로 덜 도는 쪽을 먼저 해 본다. 막히면 최대 45도 덜 돌려 잡는다.
     펜보다 덜 돌려 잡은 만큼 놓는 곳에서 손목을 돌려, 펜이 저장한 자리에 처음과 같은 방향으로 놓이게 한다.
     (위치와 관절, 실행할 순서)를 반환한다.
     """
@@ -194,16 +194,24 @@ def cup_plan(arm, home, poses, ref, now, view=None):
         pose[3] = (pose[3]+angle+180) % 360-180
         changed = dict(poses, pen_grasp=saved(pose), pen_lift=saved(raised(pose, high[2]-low[2])))
         rest = (angle-real+180) % 360-180        # 놓는 곳에서 더 돌릴 각도
-        names, steps = pen_pick.NAMES, pen_pick.STEPS
+        ways = [(pen_pick.NAMES, pen_pick.STEPS)]
         try:
             if abs(rest) > 1:
-                names, steps = (*names, 'carry_half'), TURN_STEPS
                 changed.update(pen_carry=turned(poses['pen_carry'], rest), pen_place=turned(poses['pen_place'], rest))
-                # 손목이 도는 양의 절반이 되는 방향에서 한 번 쉰다. 집게가 아래를 보므로 손목(6축)은 수직축과 반대로 돈다.
+                # 한 번에 못 돌면 손목이 도는 양의 절반에서 한 번 쉰다. 집게가 아래를 보므로 손목(6축)은 수직축과 반대로 돈다.
                 first, last = (reach(arm, home, np.array(changed[k]['tcp_base_mm_deg'], float))[5] for k in ('pen_lift', 'pen_carry'))
                 changed['pen_carry_half'] = turned(changed['pen_carry'], (last-first)/2)
-            with ev.log_only():
-                points, steps = ev.plan_from(arm, home, changed, names, steps, view=view)
+                ways.append(((*pen_pick.NAMES, 'carry_half'), TURN_STEPS))
+            points = None
+            for names, steps in ways:
+                try:
+                    with ev.log_only():
+                        points, steps = ev.plan_from(arm, home, changed, names, steps, view=view)
+                    break
+                except ValueError as error:
+                    reasons.append(str(error))
+            if points is None:
+                continue
         except ValueError as error:
             reasons.append(str(error))
             continue
@@ -556,9 +564,6 @@ def main():
             hand = RG2(node, cfg)
             _, _, width = hand.read()
             require(width > 90, f'집게가 {width} mm로 닫혀 있음. 잡은 것을 받치고 gripper.py open으로 먼저 여세요')
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             eye = ev.Eye(node, args.camera, 0 if cup else ev.FRAMES)
             look = looker(kind)
             making = args.stage == 'ref'

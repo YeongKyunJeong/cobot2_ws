@@ -69,7 +69,7 @@ def find_step(here, held, steps=STEPS):
     raise ValueError(f'{here}에서 이어서 할 단계가 없음')
 
 
-TURN_DEG = 100.   # 빈손으로 한 번에 가는 길에서 관절 하나가 도는 한도(도). route_run.py만 집게를 반대로 돌려 잡을 때 잠깐 늘린다.
+TURN_DEG = 100.   # 빈손으로 한 번에 가는 길에서 관절 하나가 도는 한도(도). 손목(J6)은 팔이 움직이지 않고 집게만 도는 것이라 한도가 없다(2026-12-31 작업자 결정). route_run.py만 집게를 반대로 돌려 잡을 때 잠깐 늘린다.
 
 
 def plan(arm, home, poses, names=NAMES, steps=STEPS, prefix='pen_'):
@@ -102,7 +102,7 @@ def plan(arm, home, poses, names=NAMES, steps=STEPS, prefix='pen_'):
         if action == 'J':
             path = [fk(q) for q in np.linspace(qa, qb, 21)]
             # 빈손으로 HOME에 갈 때는 감긴 손목을 푸는 것이라 더 돌아도 된다.
-            require(abs(qb-qa).max() <= (100 if held else 180 if b == 'home' else TURN_DEG), f'{a} -> {b} 관절이 너무 많이 돎')
+            require(abs(qb-qa)[:5].max() <= (100 if held else 180 if b == 'home' else TURN_DEG), f'{a} -> {b} 관절이 너무 많이 돎')
         else:
             turn = Slerp([0, 1], Rotation.from_euler('ZYZ', [start[3:], end[3:]], degrees=True))
             path, last = [], None
@@ -339,9 +339,6 @@ def main():
             else:
                 first = find_step(here, width <= 90, steps)
                 print(f'{here}에서 이어 갑니다: {steps[first][4]}')
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             # 펜은 잡아도 신호가 없을 때가 많다. 물어볼 사람이 없으면 desk_vision처럼 폭으로 판단한다.
             run(arm, hand, cfg, points, first, steps, least=HELD_MM if args.auto else None)
         except (KeyboardInterrupt, EOFError):
