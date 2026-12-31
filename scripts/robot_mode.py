@@ -21,13 +21,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 LAST = ROOT/'log/robot_mode.json'  # 물건마다 마지막으로 가져온 모드
+# 모드 1의 펜, 지우개, 책은 장애물을 피하는 새 버전(route_run.py)이 하고 HOME에서 끝낸다(2026-12-31). wipe, write, scan은 전 버전이다.
 # 할 일: (설명, 모드 1 명령, 모드 1 시험 명령, 모드 2 명령). 모드 2가 None이면 모드 1만 있다.
 TASKS = dict(
-    pen_fetch=('펜 갖다주기', 'desk_vision.py pen cycle', 'desk_vision.py pen hover', 'mode2.py pen fetch'),
-    pen_return=('펜 정리', 'desk_vision.py pen_return cycle', 'desk_vision.py pen_return hover', 'mode2.py pen return'),
-    eraser_fetch=('지우개 갖다주기', 'eraser_vision.py cycle', 'eraser_vision.py hover', 'mode2.py eraser fetch'),
-    eraser_return=('지우개 정리', 'eraser_vision.py return', 'eraser_vision.py return_hover', 'mode2.py eraser return'),
-    book_fetch=('책 꺼내기', 'book_vision.py cycle', 'book_vision.py hover', 'mode2.py book fetch'),
+    pen_fetch=('펜 갖다주기', 'route_run.py pen --go-home', 'route_run.py pen --hover --go-home', 'mode2.py pen fetch'),
+    pen_return=('펜 정리', 'route_run.py pen_return --go-home', 'route_run.py pen_return --hover --go-home', 'mode2.py pen return'),
+    eraser_fetch=('지우개 갖다주기', 'route_run.py eraser --go-home', 'route_run.py eraser --hover --go-home', 'mode2.py eraser fetch'),
+    eraser_return=('지우개 정리', 'route_run.py eraser_return --go-home', 'route_run.py eraser_return --hover --go-home', 'mode2.py eraser return'),
+    book_fetch=('책 꺼내기', 'route_run.py book --go-home', 'route_run.py book --hover --go-home', 'mode2.py book fetch'),
     wipe=('보드 지우개로 판 지우기', 'desk_vision.py board cycle', 'desk_vision.py board hover', None),
     write=('판서', 'pen_write.bash', None, None),
     scan=('책 훑으며 찍기', 'page_scan.py scan', 'page_scan.py hover', None))

@@ -394,3 +394,133 @@ def test_small_depth_specks_are_not_things(size, seen):
         depths[:, 300:316, 700:714] = 667
     result = er.around(depths, lens, ev.matrix(tcp)@fake.CAMERA, tcp, er.fixed_boxes())
     assert bool(result['new']) == seen
+
+
+@pytest.mark.parametrize('center,size', [([382, -234, 121], [98, 59, 242]),
+                                         ([499, -250, 114], [120, 110, 228]), ([513, -281, 137], [122, 144, 275])])
+def test_looks_from_another_side_when_the_usual_view_is_blocked(monkeypatch, tmp_path, center, size):
+    """지우개를 가까이서 보는 자리에 높은 물건이 있으면 다른 방향에서 보고 끝까지 간다."""
+    world = World('eraser', {'물체': dict(center=center, size=size)}, at=(464, -113), yaw=170.)
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    assert at_base(world) and world.dropped and world.width == 96
+
+
+def test_thing_too_close_to_the_eraser_stops_before_picking(monkeypatch, tmp_path, capfd):
+    """벌린 집게가 들어갈 틈이 없으면(계산으로 5 mm 겹침) 내려가지 않고 멈춘다."""
+    world = World('eraser', {'물체': dict(center=[453, -224, 117], size=[107, 101, 235])}, at=(464, -113), yaw=170.)
+    world.q = BASE.copy()
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world)
+    check(world)
+    assert '집을 수 없음' in capfd.readouterr().out and not world.grabbed and at_base(world)
+
+
+# 펜 놓을 곳 (355, -283)을 덮거나 걸치는 물체들
+@pytest.mark.parametrize('center,size', [([355, -283, 100], [60, 60, 200]), ([330, -300, 60], [120, 120, 120]), ([400, -250, 125], [90, 90, 250]),
+                                         ([355, -350, 50], [100, 60, 100])])
+def test_puts_the_pen_beside_a_blocked_place(monkeypatch, tmp_path, capfd, center, size):
+    """펜도 놓을 곳이 막혔으면 닿지 않고 가까운 빈 책상에 놓는다. 나중에 pen_return이 집을 수 있는 곳이어야 한다."""
+    world = World('pen', {'물체': dict(center=center, size=size)}, at=(100, -550))
+    world.q = BASE.copy()
+    world.off = np.array([.5, -.5, .4, 0, 0, 0])
+    try:
+        play(monkeypatch, tmp_path, world)
+    finally:
+        out = capfd.readouterr().out
+        print('결과', center, [x for x in out.splitlines() if x.startswith('중단') or '놓을 곳이 막' in x or '거쳐' in x])
+    check(world)
+    assert at_base(world) and world.width == 96 and '옆의 빈 자리' in out
+    new, saved = world.dropped[-1][:3], np.array(fake.POSES['pen_place']['tcp_base_mm_deg'][:3])
+    assert 19 < np.linalg.norm(new[:2]-saved[:2]) < rr.OTHER_MM and abs(new[2]-saved[2]) < .5
+    lying = new[:2]+rr.PLACES['pen'][1]
+    assert all(low < v < high for v, (low, high) in zip(lying, dv.DESK_MM)) and np.linalg.norm(lying-dv.CUP['xy']) > dv.CUP_GAP_MM
+    away = np.maximum(abs(lying-center[:2])-np.array(size[:2])/2-[5, 66], 0)
+    assert np.linalg.norm(away) > 0                          # 놓인 펜이 물체에 걸치지 않는다.
+
+
+@pytest.mark.parametrize('center,size', [([340, -200, 150], [50, 50, 300]), ([400, -200, 160], [60, 60, 320])])
+def test_pen_goes_around_a_tall_thing(monkeypatch, tmp_path, capfd, center, size):
+    world = World('pen', {'물체': dict(center=center, size=size)}, at=(100, -550))
+    world.q = BASE.copy()
+    try:
+        play(monkeypatch, tmp_path, world)
+        done = True
+    except SystemExit:
+        done = False
+    out = capfd.readouterr().out
+    print('결과', center, done, [x for x in out.splitlines() if x.startswith('중단') or '놓을 곳이 막' in x or '거쳐' in x])
+    check(world)
+    assert at_base(world) and world.width == 96
+
+
+def test_open_book_is_not_an_empty_desk():
+    """얇은 책은 높이로는 책상과 구분되지 않아 사진에서 찾은 영역으로 본다."""
+    x, y = np.meshgrid(np.arange(0, 400, 4.), np.arange(-400, 0, 4.))
+    points = np.stack([x, y, np.full(x.shape, 5.)], -1)
+    book = x > 200
+    assert rr.covered(points, book, (230, -200), (45, 25)) and not rr.covered(points, book, (100, -200), (45, 25))
+
+
+BRIDGED = [task for task in TASKS if task.removesuffix('_return') in ('pen', 'eraser', 'book')]
+
+
+def bridged(monkeypatch, tmp_path, world, *words):
+    """로봇 서버처럼 action_bridge.py를 끼워 돌리고, 서버가 받을 (종류, 값) 목록을 반환한다."""
+    import action_bridge
+    import book_pick
+    sent = []
+    monkeypatch.setattr(action_bridge.termios, 'tcflush', lambda *_: None)
+    monkeypatch.setattr(action_bridge.Bridge, 'send', lambda self, kind, **values: sent.append((kind, values)))
+    for module, names in ((book_pick, ('report', 'ask')), (er, ('ask',)), (ev, ('find_eraser', 'measure')), (dv, ('cup_pen',)),
+                          (bv, ('shoot', 'measure', 'decide'))):
+        for name in names:                       # 다리가 바꾼 것을 시험이 끝나면 되돌리게 한다.
+            monkeypatch.setattr(module, name, getattr(module, name))
+    action_bridge.connect_vision(action_bridge.Bridge(-1, 'task-1', 'step-1'), rr)
+    try:
+        play(monkeypatch, tmp_path, world, '--go-home', *words)
+        return sent, None
+    except SystemExit as error:
+        return sent, error
+
+
+@pytest.mark.parametrize('task', BRIDGED)
+def test_the_server_gets_every_stage_and_the_arm_ends_at_home(monkeypatch, tmp_path, task):
+    """로봇 서버가 성공으로 보는 신호를 모두 보내고, 다음 프로그램이 시작할 수 있게 HOME에서 끝난다."""
+    world = World(task)
+    sent, error = bridged(monkeypatch, tmp_path, world)
+    assert error is None and abs(world.q-HOME).max() < .5 and world.width == 96
+    assert [v['name'] for k, v in sent if k == 'stage'] == ['OBSERVING', 'GRASPING', 'MOVING', 'PLACING', 'VERIFYING', 'RETREATING']
+    assert [v['placed'] for k, v in sent if k == 'released'] == [True]
+    assert any('HOME으로' in v.get('text', '') for _, v in sent)
+    check(world)
+
+
+@pytest.mark.parametrize('task', ['eraser_return', 'pen'])
+def test_after_a_failure_the_empty_hand_goes_home(monkeypatch, tmp_path, task):
+    """물건을 재지 못하면 못 찾았다고 알리고 HOME으로 간다."""
+    def lost(*_):
+        raise ValueError('화면에서 물건을 찾지 못함')
+    world = World(task)
+    monkeypatch.setattr(ev, 'measure', lost)
+    monkeypatch.setattr(ev, 'find_eraser', lambda *a, **k: ev.measure())
+    sent, error = bridged(monkeypatch, tmp_path, world)
+    assert error is not None and ('missing', {}) in sent and 'close' not in world.log
+    assert abs(world.q-HOME).max() < .5
+
+
+def test_operator_stop_does_not_go_home(monkeypatch, tmp_path):
+    """작업자가 멈추면 --go-home이어도 그 자리에 있는다."""
+    world, moves = World('eraser'), []
+    original = world.call
+
+    def call(name, kind, **k):
+        if name.endswith('move_joint'):
+            moves.append(name)
+            if len(moves) == 3:
+                raise KeyboardInterrupt
+        return original(name, kind, **k)
+    world.call = call
+    _, error = bridged(monkeypatch, tmp_path, world)
+    assert error is not None and rr.by_person(error) and len(moves) == 3

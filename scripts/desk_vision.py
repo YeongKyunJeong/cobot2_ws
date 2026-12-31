@@ -209,7 +209,7 @@ def cup_plan(arm, home, poses, ref, now, view=None):
             continue
         with ev.log_only():
             print(f'잡는 자리: 저장한 곳에서 X {pose[0]-low[0]:+.1f}, Y {pose[1]-low[1]:+.1f} mm, 집게 회전 {angle:+.0f}도')
-            print(f'놓는 자리: 저장한 곳 그대로. 펜 방향을 처음과 맞추려고 손목을 {rest if abs(rest) > 1 else 0:+.0f}도 돌림', flush=True)
+            print(f'펜 방향을 처음과 맞추려고 손목을 {rest if abs(rest) > 1 else 0:+.0f}도 돌림', flush=True)
         return points, steps
     raise ValueError('이쪽으로 기댄 펜은 꺼낼 수 없음. 펜을 다른 쪽으로 기대 주세요: '+' / '.join(dict.fromkeys(reasons)))
 

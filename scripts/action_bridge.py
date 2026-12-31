@@ -152,7 +152,7 @@ def on_missing(owner, name, call):
 
 
 def connect_vision(bridge, module):
-    """모드 1 프로그램(book_vision, desk_vision, eraser_vision)에 다리를 놓는다."""
+    """모드 1 프로그램(route_run과 그것이 부르는 book_vision, desk_vision, eraser_vision)에 다리를 놓는다."""
     import book_pick
     import eraser_vision
 
@@ -166,12 +166,18 @@ def connect_vision(bridge, module):
     book_pick.report, book_pick.ask = bridge.report, bridge.asking(book_pick.ask)
     before(eraser_vision, 'find_eraser', observing)
     on_missing(eraser_vision, 'measure', missing)
-    if module.__name__ == 'desk_vision':
-        on_missing(module, 'cup_pen', missing)
-    if module.__name__ == 'book_vision':
-        before(module, 'shoot', observing)
-        on_missing(module, 'measure', missing)
-        on_missing(module, 'decide', missing)
+    names = [module.__name__]
+    if names == ['route_run']:  # 물건에 따라 원래 프로그램을 안에서 부르므로 모두 미리 이어 둔다
+        import eraser_route
+        eraser_route.ask = book_pick.ask
+        names = ['desk_vision', 'book_vision']
+    if 'desk_vision' in names:
+        on_missing(importlib.import_module('desk_vision'), 'cup_pen', missing)
+    if 'book_vision' in names:
+        book = importlib.import_module('book_vision')
+        before(book, 'shoot', observing)
+        on_missing(book, 'measure', missing)
+        on_missing(book, 'decide', missing)
 
 
 def connect_grasp(bridge, _):

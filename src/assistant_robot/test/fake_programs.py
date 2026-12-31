@@ -20,6 +20,7 @@ PROGRAMS = {
     'desk_vision': 'main = fakes.desk\ncup_pen = fakes.measure\n',
     'eraser_vision': 'main = fakes.eraser\nfind_eraser = fakes.look\nmeasure = fakes.measure\n',
     'book_vision': 'main = fakes.book\nshoot = fakes.look\nmeasure = decide = fakes.measure\n',
+    'route_run': 'main = fakes.route\n',
     'mode2': 'main = fakes.grasp\n'}
 NEEDED = ('cup_pen', 'find_eraser', 'measure', 'shoot', 'decide', 'main')
 
@@ -158,7 +159,7 @@ def desk():
 def eraser():
     """지우개 갖다주기와 정리. 실제 pen_pick.run을 쓴다."""
     import eraser_vision
-    steps = eraser_vision.BACK_STEPS if 'return' in sys.argv else eraser_vision.STEPS
+    steps = eraser_vision.BACK_STEPS if 'eraser_return' in sys.argv else eraser_vision.STEPS
 
     def work(arm, hand):
         """찾은 뒤 옮긴다. 잡음 신호는 보지 않는다."""
@@ -180,6 +181,16 @@ def book():
         book_pick.cycle(arm, hand, cfg, Points())
         book_pick.return_home(arm, hand, cfg, Points())
     run(work)
+
+
+def route():
+    """새 버전. 물건에 맞는 원래 프로그램을 부른 뒤, 실제 eraser_route.move로 HOME에 간다."""
+    import eraser_route
+    {'pen': desk, 'pen_return': desk, 'eraser': eraser, 'eraser_return': eraser, 'book': book}[sys.argv[1]]()
+    if SCENE != 'does_nothing':
+        arm = Arm()
+        arm.cfg['tcp'] = 'fake'
+        eraser_route.move(arm, (None, np.zeros(6)), [(np.zeros(6), np.zeros(6))], 'HOME으로 돌아갑니다')
 
 
 def grasp():

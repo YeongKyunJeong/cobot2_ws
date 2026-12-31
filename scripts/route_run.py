@@ -15,6 +15,7 @@
         --hover  집거나 찍지 않고 그 위까지만 (write는 없음)
         --fast   원래 속도. 안 붙이면 관절 이동을 20도/s까지만 한다
         --auto   Enter를 기다리지 않는다
+        --go-home  끝나면 HOME까지 간다. 로봇 서버(웹, 음성)가 붙인다. 페이지 찍기와 모드 2는 HOME에서만 시작하기 때문이다
 
 집기, 놓기, 쓰기, 지우기, 훑기는 원래 프로그램(eraser_vision, desk_vision, book_vision, page_scan, pen_real)이 그대로 한다.
 이 파일은 그 아래에서 이동 명령만 바꾼다(SafeArm).
@@ -47,6 +48,9 @@ HIGH_ENOUGH_MM = 180. # 이보다 높은 곳에서 옆으로 옮기는 곧은 �
 BOARD = dict(x=(330., 730.), y=(-90., 290.))   # 판서 보드와 그 둘레. 여기 새 물건이 있으면 쓰거나 지우지 않는다.
 OTHER_MM = 260.       # 놓을 곳이 막혔을 때 이 안에서 빈 자리를 찾는다.
 OTHER_X, OTHER_Y = (180., 700.), ((-285., 285.), (-590., -375.))   # 나무 책상과 학생 책상에서 가장자리와 이음매를 뺀 곳
+SHIFTED = ('eraser_carry', 'eraser_place', 'pen_carry', 'pen_place', 'pen_carry_half')
+# 놓을 때 비어 있어야 하는 크기의 절반과, 놓는 자세(TCP)에서 놓인 물건 가운데까지(mm). 펜은 Y 방향으로 길게 놓인다.
+PLACES = dict(eraser=(er.PLACE_HALF_MM, (0., 0.)), pen=((22., 75.), (.6, -15.5)))
 CLOSER_MM = 80.        # 대신 놓을 곳은 지금 지우개 자리보다 이만큼은 놓을 곳에 가까워야 한다.
 DONE_MM = 40.         # 놓을 곳에서 이 안에 있으면 이미 갖다 놓은 것이다.
 LOWER_DESK_MM = 10.
@@ -236,7 +240,8 @@ def check_line(around, start, targets):
     """
     path = line_path(start, targets)
     end = np.degrees(path[-1])
-    boxes = {**around.new, **({k: v for k, v in around.fixed.items() if k not in FLAT} if around.every else {})}
+    skip = (*FLAT, 'cup') if around.task == 'pen' else FLAT      # 펜은 연필꽂이 안에서 꺼낸다. 놓을 곳이 꽂이에서 먼지는 other_places가 본다.
+    boxes = {**around.new, **({k: v for k, v in around.fixed.items() if k not in skip} if around.every else {})}
     if boxes:
         near = gaps(boxes, path, around.width, around.held)
         ends = np.minimum(np.maximum(gaps(boxes, np.radians(start), around.width, around.held)[0], 0)-1, LINE_AWAY_MM)
@@ -474,21 +479,31 @@ def check_before(around, task, poses, cfg):
 
 
 def shift_place(poses, shift):
-    """놓는 곳(위치 4)과 그 위(위치 3)를 옆으로 옮긴 poses 사본. 높이와 기울기는 저장한 값이다."""
+    """지우개와 펜을 놓는 곳과 그 위를 옆으로 옮긴 poses 사본. 높이와 기울기는 저장한 값이다."""
     result = dict(poses)
-    for name in ('eraser_carry', 'eraser_place'):
+    for name in SHIFTED:
+        if name not in poses:
+            continue
         pose = np.array(poses[name]['tcp_base_mm_deg'], float)
         pose[:2] += shift
         result[name] = dict(poses[name], tcp_base_mm_deg=pose.tolist(), joints_deg=None)
     return result
 
 
-def other_places(around, poses, cfg, points, lens, shape, view, spot):
+def covered(points, thin, at, half):
+    """at 둘레에 사진에서 찾은 물건(펼친 책처럼 얇은 것까지)이 있는지. thin은 찾은 물건들의 영역이다."""
+    near = (abs(points[..., :2]-np.asarray(at)[:2]) < half).all(axis=-1) & np.isfinite(points).all(axis=-1)
+    return bool((near & thin).sum() > .03*max(near.sum(), 1))
+
+
+def other_places(around, poses, cfg, points, thin, lens, shape, view, spot):
     """저장한 놓는 곳이 막혔을 때, 가까운 순서로 빈 자리까지 옮길 (X, Y)들을 구한다. 없으면 빈 목록.
 
-    사진에 다 보이고, 평평한 책상(학생 책상은 4 mm쯤 낮다)이고, 벌린 집게가 들어가고, 거기까지 갈 길이 있는 곳만 고른다.
+    사진에 다 보이고, 책 같은 것이 없는 평평한 책상(학생 책상은 4 mm쯤 낮다)이고, 벌린 집게가 들어가고, 거기까지 갈 길이 있는 곳만 고른다.
     """
-    place = np.array(poses['eraser_place']['tcp_base_mm_deg'][:2], float)
+    task = around.task
+    place = np.array(poses[task+'_place']['tcp_base_mm_deg'][:2], float)
+    half, middle = PLACES[task]
     steps = np.arange(-OTHER_MM, OTHER_MM+1, 20.)
     every = sorted(((x, y) for x in steps for y in steps if 0 < np.hypot(x, y) <= OTHER_MM), key=lambda s: np.hypot(*s))
     solid = {**{k: v for k, v in around.fixed.items() if k not in FLAT}, **around.new}
@@ -496,19 +511,24 @@ def other_places(around, poses, cfg, points, lens, shape, view, spot):
     result, around.shifts = [], [(0., 0.)]           # 새 자리를 살피는 동안 원래 있는 물건도 본다.
     for shift in every:
         at = place+shift
-        if not (OTHER_X[0] < at[0] < OTHER_X[1] and any(low < at[1] < high for low, high in OTHER_Y)) or (
+        if task == 'pen':                            # 나중에 pen_return이 집을 수 있는 곳에만 놓는다.
+            import desk_vision as dv
+            lying = at+middle
+            if not all(low+10 < v < high-10 for v, (low, high) in zip(lying, dv.DESK_MM)) or np.linalg.norm(lying-dv.CUP['xy']) < dv.CUP_GAP_MM+15:
+                continue
+        elif not (OTHER_X[0] < at[0] < OTHER_X[1] and any(low < at[1] < high for low, high in OTHER_Y)) or (
                 np.linalg.norm(at-spot) < 90 or np.hypot(*shift) > np.linalg.norm(place-spot)-CLOSER_MM):
             continue
-        here = flat[(abs(flat[:, :2]-at) < er.PLACE_HALF_MM).all(axis=1), 2]
-        if er.place_state(points, lens, shape, view, at) != 'empty' or not -9 < np.median(here) < 7 or np.percentile(here, 95) > 12:
+        here = flat[(abs(flat[:, :2]-at-middle) < half).all(axis=1), 2]
+        if er.place_state(points, lens, shape, view, at+middle, half) != 'empty' or covered(points, thin, at+middle, half) or not -9 < np.median(here) < 7 or np.percentile(here, 95) > 12:
             continue
         moved = shift_place(poses, shift)
         try:
-            joints = [joints_near(moved[k]['tcp_base_mm_deg'], around.home[1]) for k in ('eraser_carry', 'eraser_place')]
+            joints = [joints_near(moved[k]['tcp_base_mm_deg'], around.home[1]) for k in (task+'_carry', task+'_place')]
             if gaps(solid, np.radians(joints), ev.OPEN_MM).min() < AWAY_MM or (
                     around.hidden and gaps(around.hidden, np.radians(joints), ev.OPEN_MM).min() < 0):
                 continue
-            check_before(around, 'eraser', moved, cfg)
+            check_before(around, task, moved, cfg)
         except ValueError:
             continue
         result.append(shift)
@@ -549,15 +569,23 @@ def changes(task, spot, around):
 
     def find(arm, home, eye, finder, camera, where, *args, **kwargs):
         if spot is not None:
-            base, reach = (np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)), None
+            base, reach, blocked = (np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)), None, None
             for part, side[0] in [(1, turn) for turn in VIEW_TURNS]+[(part, 0.) for part in (.85, .7)]:   # 마지막에는 덜 다가가서 본다.
                 middle = np.array(where[:2])+part*(np.asarray(spot)-where[:2])
                 try:
-                    ev.view_target(arm, home, [*middle, where[2]], camera, base)
-                    reach = middle
-                    break
+                    target = ev.view_target(arm, home, [*middle, where[2]], camera, base)
                 except ValueError:
                     continue
+                if around.new:                       # 물건에 막힌 방향이면 다른 방향에서 본다.
+                    try:
+                        find_way(around, around.base[1], target[1], True)
+                    except ValueError as error:
+                        blocked = error
+                        continue
+                reach = middle
+                break
+            if reach is None and blocked is not None:
+                raise ValueError(f'물건을 가까이서 볼 자리가 모두 막힘: {blocked}')
             if reach is None:
                 raise ValueError(f'물건이 X {spot[0]:.0f}, Y {spot[1]:.0f}에 보이지만 팔이 닿지 않음. 가까이 옮겨 주세요')
             where = [*map(float, reach), where[2]]
@@ -632,6 +660,8 @@ def prepare(args, finder):
             require(np.linalg.norm(base[0][:3]-saved['desk_all']['tcp_base_mm_deg'][:3]) < 1, '책상 전체 자세의 저장한 위치와 관절값이 다름')
             start = np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)
             fixed, at = er.fixed_boxes(), er.where(arm, home, base)
+            if args.task != 'home':
+                pen_pick.common.report('observing')     # 로봇 서버에 보러 간다고 알린다. 평소에는 아무 일도 안 한다.
             if args.task == 'home' and at == 'home':
                 print('이미 HOME입니다')
                 return None
@@ -667,20 +697,27 @@ def prepare(args, finder):
             full = False
             if spot is not None:
                 around.far = check_spot(args.task, spot, poses)
-            if args.task in ('eraser', 'eraser_return') and not args.hover:
-                state = er.place_state(seen['points'], lens, color.shape, view, target)
+            half, middle = PLACES.get(args.task, PLACES['eraser'])
+            thin = np.any([np.asarray(one.mask, bool) for one in found], axis=0) if found else np.zeros(color.shape[:2], bool)
+            under = args.task in PLACES and not args.hover and covered(seen['points'], thin, np.array(target[:2])+middle, half)
+            if args.task in ('eraser', 'eraser_return', 'pen') and not args.hover:
+                state = er.place_state(seen['points'], lens, color.shape, view, np.array(target[:2])+middle, half)
                 full = state == 'full'
-                require(not full or args.task == 'eraser', '놓을 곳에 물건이 있음. 치운 뒤 다시 하세요')
+                require(not full or args.task in PLACES, '놓을 곳에 물건이 있음. 치운 뒤 다시 하세요')
                 if state == 'unseen':
                     print('⚠ 놓을 곳이 사진에 다 안 보임. 비어 있는지 눈으로 확인하세요', flush=True)
             try:
-                require(not full, '놓을 곳에 물건이 있음')
+                require(not full and not under, '놓을 곳에 물건이나 책이 있음')
                 if args.task in JOBS:
                     check_before(around, args.task, poses, cfg)
             except ValueError as error:
-                if args.task != 'eraser' or spot is None:
+                if args.task not in PLACES or args.task == 'eraser' and spot is None:
                     raise
-                shifts = other_places(around, poses, cfg, seen['points'], lens, color.shape, view, spot)
+                shifts = other_places(around, poses, cfg, seen['points'], thin, lens, color.shape, view, spot)
+                if not shifts and under and not full:   # 얇은 책이 덮고 있을 뿐이면 전처럼 그 위에 놓는다.
+                    check_before(around, args.task, poses, cfg)
+                    print('⚠ 둘레에 빈 책상이 없어 책 위에 놓습니다. 책 위에 있으면 정리할 때 못 집을 수 있습니다', flush=True)
+                    return around, spot
                 require(shifts, f'{error} / 둘레 {OTHER_MM/10:.0f} cm 안에서 대신 놓을 빈 자리도 못 찾음')
                 target = np.array(target[:2], float)+shifts[0]
                 print(f'놓을 곳이 막힘. 옆의 빈 자리 X {target[0]:.0f}, Y {target[1]:.0f} mm에 놓습니다(원래 자리에서 {np.hypot(*shifts[0]):.0f} mm)', flush=True)
@@ -798,6 +835,32 @@ def come_back(around, args):
             rclpy.shutdown()
 
 
+def by_person(error):
+    """작업자가 Ctrl+C로 멈추었거나 Enter 입력이 끝나서 난 오류인지 본다."""
+    while error is not None:
+        if isinstance(error, (KeyboardInterrupt, EOFError)):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def go_home(args, finder):
+    """책상 전체 자세에서 다시 한 장 찍고 HOME으로 간다. 방금 놓은 물건도 피한다."""
+    prepare(argparse.Namespace(**{**vars(args), 'task': 'home'}), finder)
+
+
+def home_after_failure(args, finder):
+    """물건을 못 옮기고 끝났을 때 HOME으로 간다. 빈손으로 책상 전체 자세에 서 있을 때만 움직인다. 못 가면 이유만 알린다."""
+    if not args.go_home:
+        return
+    try:
+        go_home(args, finder)
+    except (KeyboardInterrupt, EOFError):
+        print('작업자가 멈춤')
+    except (ValueError, RuntimeError, OSError) as error:
+        print(f'HOME으로 돌아가지 못함: {error}')
+
+
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('task', choices=('look', *JOBS, 'resume', 'home'))
@@ -805,6 +868,7 @@ def main():
     parser.add_argument('--hover', action='store_true')
     parser.add_argument('--fast', action='store_true')
     parser.add_argument('--auto', action='store_true')
+    parser.add_argument('--go-home', action='store_true')
     parser.add_argument('--page', choices=('left', 'right', 'both'), default='both')
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
@@ -828,7 +892,7 @@ def main():
     if (ROOT/'log').is_dir():
         sys.stdout = Tee(screen, ROOT/'log/route_run.log')
     print('실행: route_run '+' '.join(sys.argv[1:]))
-    began = time.monotonic()
+    began, placed = time.monotonic(), False
     try:
         if args.task == 'resume':
             resume(args)
@@ -849,13 +913,20 @@ def main():
                 print('지우개를 쥔 채 멈췄습니다. 이어서 내려놓기: .venv/bin/python scripts/route_run.py resume')
             if ready[0].blocked:
                 come_back(ready[0], args)
+            if not by_person(stop):
+                home_after_failure(args, model.find)
             raise SystemExit(1) from None
-        print(f'끝. 책상 전체 자세에 있습니다. 모두 {time.monotonic()-began:.0f}초')
+        placed = True
+        if args.go_home:
+            go_home(args, model.find)
+        print(f'끝. {"HOME" if args.go_home else "책상 전체 자세"}에 있습니다. 모두 {time.monotonic()-began:.0f}초')
     except (KeyboardInterrupt, EOFError):
         print('작업자가 멈춤')
         raise SystemExit(1) from None
     except (ValueError, RuntimeError, OSError) as error:
         print(f'중단: {error}')
+        if not placed:
+            home_after_failure(args, model.find)
         raise SystemExit(1) from None
 
 

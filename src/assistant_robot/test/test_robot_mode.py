@@ -36,8 +36,8 @@ def test_commands():
     def tail(*args, **more):
         line = rm.command(*args, **more)
         return [Path(line[1]).name, *line[2:]]
-    assert tail('pen_fetch', 1, auto=True) == ['desk_vision.py', 'pen', 'cycle', '--auto']
-    assert tail('pen_fetch', 1, hover=True) == ['desk_vision.py', 'pen', 'hover']
+    assert tail('pen_fetch', 1, auto=True) == ['route_run.py', 'pen', '--go-home', '--auto']
+    assert tail('pen_fetch', 1, hover=True) == ['route_run.py', 'pen', '--hover', '--go-home']
     assert tail('eraser_return', 2, step=True) == ['mode2.py', 'eraser', 'return', '--step']
     assert tail('scan', 1, page='left') == ['page_scan.py', 'scan', '--page', 'left']
     assert tail('write', 1, words=['2x=10', 'x=5']) == ['pen_write.bash', '2x=10', 'x=5']

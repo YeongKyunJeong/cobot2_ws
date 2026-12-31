@@ -1,5 +1,83 @@
 # Cobot2 · M0609 + RG2
 
+## 인수인계 · 통합을 새 버전으로 바꿈 (2026-12-31)
+
+웹과 음성으로 "펜 줘", "지우개 줘", "책 줘", "정리해 줘"를 하면 이제 새 버전 `route_run.py`가 움직인다(장애물 피하기, 옮긴 지우개 찾기, 놓을 곳이 막히면 옆에 놓기).
+**토픽, 액션, 노드 이름은 하나도 안 바뀌었다. 음성, 웹, 작업 관리자는 고칠 것이 없다. 받아서 다시 켜기만 하면 된다.**
+
+⚠ 웹이나 음성에서 새 버전을 부른 실물 시험은 아직 안 했다. 가짜 로봇 시험만 통과했다. 새 버전을 터미널에서 직접 켠 실물 결과는 바로 아래 "새 버전 파일"에 있다.
+
+### 순서
+
+```
+웹, 음성 → 작업 관리자 → 로봇 서버 → action_bridge.py → route_run.py → 로봇
+```
+
+### 바뀐 것과 그대로인 것
+
+| 할 일 | `robot_mode.py` 이름 | 전 | 지금 |
+| --- | --- | --- | --- |
+| 펜 주기 / 정리 | `pen_fetch` / `pen_return` | `desk_vision.py` | `route_run.py pen` / `pen_return` |
+| 지우개 주기 / 정리 | `eraser_fetch` / `eraser_return` | `eraser_vision.py` | `route_run.py eraser` / `eraser_return` |
+| 책 주기 | `book_fetch` | `book_vision.py` | `route_run.py book` |
+| 판 지우기, 판서, 페이지 찍기 | `wipe`, `write`, `scan` | `desk_vision.py board`, `pen_write.bash`, `page_scan.py` | **그대로.** 새 버전으로 실물을 확인한 뒤 바꾼다 |
+| 모드 2(`grasp`) 전부 | | `mode2.py` | 그대로 |
+
+로봇 서버는 위 명령에 `--go-home`을 붙여 실행한다. 새 버전은 원래 책상 전체 자세에서 끝나지만, 페이지 찍기, 판서, 모드 2는 HOME에서만 시작하기 때문이다. 못 찾아서 실패해도 빈손이면 HOME으로 간다. 작업자가 멈추면 그 자리에 있는다.
+
+### 노드
+
+| 노드 | 켜는 명령 | 하는 일 |
+| --- | --- | --- |
+| `/dsr01/...` 두산 드라이버 | `bash scripts/hmi.bash robot` | 로봇 연결 |
+| `/camera/camera` | `bash scripts/hmi.bash camera` | 카메라 |
+| `/assistant/robot_server` | `bash scripts/hmi.bash server` | 요청을 받아 로봇 프로그램을 켠다. 움직이기 전마다 이 터미널에서 Enter |
+| `/assistant/task_manager`, `/assistant/input_adapter`, AI 노드 | `bash scripts/hmi.bash voice` | 작업 순서, 음성, 채점 |
+| 웹 | `bash scripts/hmi.bash web` | http://localhost:8000 |
+| `page_scan_wait` | `source scripts/pen_env.bash` 뒤 `.venv/bin/python scripts/page_scan_wait.py` | 채점할 쪽을 찍는다. `hmi.bash`가 켜지 않으므로 따로 켠다. ⚠ 신호가 오면 Enter 없이 3초 뒤 움직인다 |
+
+`route_run`, `eraser_vision` 같은 노드는 물건을 옮기는 동안만 생긴다. 이 노드에 직접 보내는 토픽은 없다.
+
+### 로봇에게 시키기 · 확인하기
+
+| 이름 | 종류 | 방향 | 내용 |
+| --- | --- | --- | --- |
+| `/assistant/task/submit` | 서비스 `SubmitTask` | 웹, 음성 → 작업 관리자 | "펜 갖다줘" 같은 말. **보통은 이것만 쓴다** |
+| `/assistant/task/cancel` | 서비스 `CancelTask` | 웹, 음성 → 작업 관리자 | 취소. 물건을 든 뒤면 놓고 HOME까지 간 다음 끝난다 |
+| `/assistant/task/state` | 토픽 `TaskState` | 작업 관리자 → 웹, 음성 | 작업이 어디까지 됐는지 |
+| `/assistant/robot/execute` | 액션 `ExecuteMotion` | 작업 관리자 → 로봇 서버 | 물건 하나 옮기기. 아래 표의 값 |
+| `/assistant/robot/state` | 토픽 `RobotState` | 로봇 서버 → 모두 | 로봇, 그리퍼 상태. Enter를 기다리면 `detail`에 나온다 |
+| `/assistant/robot/page_scan_request` | 토픽 `String` | 작업 관리자 → `page_scan_wait` | `left`, `right`, `both` |
+| `/assistant/robot/page_scan` | 토픽 `String`(JSON) | `page_scan.py` → 채점 | 찍은 사진과 진행 |
+| `/assistant/robot/page_scan_result` | 토픽 `String`(JSON) | `page_scan_wait` → 작업 관리자 | `page`, `ok`, `message` |
+
+`/assistant/robot/execute`에 넣는 값. `task_id`와 `step_id`도 채운다. 같은 `step_id`는 두 번 실행하지 않는다.
+
+| 할 일 | `operation` | `class_id` | `zone_id` → `destination_id` |
+| --- | --- | --- | --- |
+| 책 주기 | `FETCH_ITEM` | `math_book` | `bookshelf` → `desk_book` |
+| 펜 주기 / 정리 | `FETCH_ITEM` / `RETURN_ITEM` | `pen` | `pencil_cup` → `desk_pen` / 거꾸로 |
+| 지우개 주기 / 정리 | `FETCH_ITEM` / `RETURN_ITEM` | `eraser` | `eraser_tray` → `desk_eraser` / 거꾸로 |
+
+- 피드백 `stage`: `OBSERVING` → `GRASPING` → `MOVING` → `PLACING` → `VERIFYING` → `RETREATING`.
+- 결과 `code`: `OK`, `NOT_FOUND`(못 찾음), `PLAN_FAILED`(집기 전에 멈춤. 길이나 놓을 곳이 막힘), `CANCELED`, `VERIFY_FAILED`(놓았지만 HOME까지 못 감), `ROBOT_NOT_READY`(움직이기 전에 끝남). 이유는 `detail`에 있다.
+- 새 동작을 더할 때: `robot_mode.py`의 `TASKS`에 명령을 넣고, 로봇 프로그램에서 `book_pick.report('closing')`처럼 진행을 알린다. 토픽을 새로 만들지 않는다.
+- 아직 음성, 웹으로 못 시키는 것: 책 정리, 판 지우기, 판서. 로봇 서버가 `FETCH_ITEM`과 `RETURN_ITEM`만 받는다.
+
+### 다른 팀원이 받은 뒤
+
+`git pull` → `colcon build` → `bash scripts/hmi.bash robot`, `camera`, `server`, `voice`(글자만이면 `text`), `web`을 터미널 하나씩.
+처음에는 팔이 HOME이나 책상 전체 자세에 있어야 하고, 비상정지에 손을 두고 지우개부터 한다.
+전 버전으로 되돌리려면 `robot_mode.py`의 `TASKS`에서 그 줄만 표의 "전"으로 바꾼다.
+
+### 고친 파일
+
+| 파일 | 바뀐 것 |
+| --- | --- |
+| `scripts/robot_mode.py` | 모드 1의 펜, 지우개, 책이 `route_run.py`를 부른다 |
+| `scripts/action_bridge.py` | 새 버전의 진행, 못 찾음, Enter 물음을 로봇 서버에 전한다 |
+| `scripts/route_run.py` | `--go-home`, 진행 알림. 펜도 놓을 곳이 막히면 옆에 놓는다 |
+
 ## 인수인계 · 새 버전 파일 (2026-12-31)
 
 12-30에 모드 1(이현석)의 새 버전 `scripts/route_run.py`를 만들었다. 전 버전은 그대로 있고 따로 쓸 수 있다.
@@ -12,7 +90,7 @@
 | 장애물 | 못 피한다 | 사진에서 찾아 피해 간다. 못 피하면 멈춘다 |
 
 집기, 놓기, 쓰기, 지우기, 찍기는 새 버전도 전 버전의 코드를 불러서 한다. 전 버전 파일을 지우거나 함수를 바꾸면 새 버전도 멈춘다.
-HMI와 `robot_mode.py`는 아직 전 버전을 쓴다. 새 버전은 터미널에서 직접 실행한다.
+12-31부터 HMI와 `robot_mode.py`도 펜, 지우개, 책은 새 버전을 쓴다(위 "통합을 새 버전으로 바꿈"). 터미널에서 직접 실행해도 된다.
 
 ### 실행
 
@@ -32,18 +110,18 @@ cd ~/cobot2_ws && source scripts/pen_env.bash     # 터미널마다 한 번
 | `book` | 책 꺼내기 | 12-30 21:45 완주(60초) |
 | `board` / `scan` / `write '2x=10'` | 판 지우기 / 책 훑으며 찍기 / 판서 | 시험 전 |
 | `resume` | 지우개를 쥔 채 멈췄을 때 바로 아래에 내려놓기 | 시험 전 |
-| `home` | HOME으로 돌아가기. 전 버전이나 HMI를 쓰기 전에 한다 | 기록 없음 |
+| `home` | HOME으로 돌아가기. 전 버전, 페이지 찍기, 모드 2를 쓰기 전에 한다 | 기록 없음 |
 
-- `--hover`: 집거나 찍지 않고 그 위까지만 간다(`write`는 없음). `--fast`: 원래 속도. 안 붙이면 천천히 간다. `--auto`: Enter 없이 끝까지 간다.
+- `--hover`: 집거나 찍지 않고 그 위까지만 간다(`write`는 없음). `--fast`: 원래 속도. 안 붙이면 천천히 간다. `--auto`: Enter 없이 끝까지 간다. `--go-home`: 끝나면 HOME까지 간다.
 - 찾은 물건과 장애물은 `datasets/eraser_route/last_look.png`에 그린다. 기록은 `log/route_run.log`와 전 버전의 로그에 남는다.
 
 ### ⚠ 아직 확인 안 된 것과 주의할 것
 
-- **장애물을 돌아서 가는 것**과 **놓을 곳이 막혔을 때 옆 빈 자리에 놓는 것**은 가짜 로봇 시험만 통과했다. 실물 기록이 없다. 처음에는 `--auto`와 `--fast` 없이 비상정지에 손을 두고 한다.
-- 옆 빈 자리(26 cm 안)에 놓는 것은 `eraser`만 된다. 다른 동작은 놓을 곳이 막히면 멈춘다.
+- **장애물을 돌아서 가는 것**은 가짜 로봇 시험만 통과했다. 실물 기록이 없다. 놓을 곳이 막혔을 때 옆 빈 자리에 놓는 것은 지우개만 실물에서 됐다(12-31, 2번). 펜은 시험 전이다. 처음에는 `--auto`와 `--fast` 없이 비상정지에 손을 두고 한다.
+- 옆 빈 자리(26 cm 안)에 놓는 것은 `eraser`와 `pen`만 된다. 다른 동작은 놓을 곳이 막히면 멈춘다.
 - 사진을 찍은 뒤에 들어온 손이나 옮긴 물건, 투명한 물건은 못 피한다. 약 17 cm보다 낮은 물건은 위로 지나간다.
 - 지우개는 팔이 닿으면 어디에 두어도 되지만, 펜 정리는 저장한 자리에서 36 cm, 보드 지우개는 20 cm 안이어야 한다.
-- 12-30 21:42 `eraser_return`: 폭 24.0 mm로 닫았는데 카메라가 "제자리에 남아 있음"으로 보고 집게를 열었다. 잡았을 때 폭과 같아 잘못 본 것일 수 있다. 원인은 아직 모른다.
+- 12-30 21:42 `eraser_return`: 지우개를 잡고도 놓았다. 카메라가 흰 부분만 찾아 책상에 남은 것으로 잘못 봤다. 12-31에 집게 끝에 가까이 보이면 잡힌 것으로 보게 고쳤다(`eraser_vision.py`. 그때 사진으로 확인, 실물은 시험 전).
 
 ### 새로 만든 파일
 
@@ -53,7 +131,7 @@ cd ~/cobot2_ws && source scripts/pen_env.bash     # 터미널마다 한 번
 | `scripts/eraser_route.py` | 처음 만든 지우개 전용 시험판. `route_run.py`가 장애물 찾기를 여기서 가져다 쓰므로 지우지 않는다. 실행은 `route_run.py`로 한다 |
 | `scripts/hmi.bash` | 로봇, 카메라, 서버, 음성, 웹을 켠다. 이름 없이 실행하면 모두 켠다 |
 | `scripts/voice_cpu.py` | GPU 없는 노트북에서 음성 노드를 켠다. 유료 LLM은 부르지 않는다. `hmi.bash voice`가 쓴다 |
-| `src/assistant_robot/test/test_route_run.py`, `test_eraser_route.py` | 새 버전의 가짜 로봇 시험(105개, 12개) |
+| `src/assistant_robot/test/test_route_run.py`, `test_eraser_route.py` | 새 버전의 가짜 로봇 시험(116개, 12개) |
 
 ### 고친 파일
 
@@ -387,6 +465,15 @@ ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o
 
 ### 12월 30일 카메라로 보드 지우개와 책상의 펜 찾기 (실물 시험 전)
 
+- 12-31 11:20 펜 갖다주기(`route_run.py pen`)도 놓을 곳이 막히면 26 cm 안의 빈 책상에 놓는다. `pen_return`이 다시 집을 수 있는 곳(X 230~600, Y -480~-150, 연필꽂이에서 125 mm 밖)만 고른다.
+  펼친 책은 얇아 빈 책상으로 봤다(10:46에 지우개, 10:48에 펜을 책 위에 놓음). 이제 지우개와 펜 모두 사진에서 찾은 물건 위는 빈 자리로 치지 않는다. 빈 책상이 없고 책만 덮고 있으면 전처럼 책 위에 놓고 알린다.
+  가짜 로봇에 물건을 무작위로 놓아 39번: 닿은 적 0번, 36번 완주. 멈춘 3번은 25 cm 안팎이거나 더 높은 물건이 연필꽂이 근처에 있을 때다. 실물 확인 전.
+  책 위의 펜은 정리하지 못한다. 펜 둘레에 책상이 안 보여 바닥 높이를 못 잰다(10:49~10:52 실물 3번 중단).
+- 12-31 10:41~10:47 실물 `eraser` 4번: 원래 자리 1번(67초), 막혀서 옆 빈 자리에 놓기 2번(90초, 65초) 완주. 1번은 지우개가 너무 멀어(X 657) 집지 않고 멈췄다. 돌아서 간 적은 아직 없다.
+- 12-31 10:48 실물 `pen` 완주(56초).
+- 12-31 10:40 지우개 회피: 가까이서 보는 자리가 물건에 막히면 다른 방향에서 본다. 잡은 지우개를 놓아 버리던 판단(12-30 21:42)도 고쳤다.
+  가짜 로봇에 물건을 무작위로 놓아 57번: 닿은 적 0번, 쥔 채 멈춘 적 0번. 고치기 전 38번 중 27번, 고친 뒤 다른 자리 19번 중 15번 완주했다. 실물 확인 전.
+  안 되는 경우: 물건이 지우개에 붙어 집게가 못 들어갈 때(약 5 cm 안), 놓을 곳 둘레에 빈 자리가 없을 때. 모두 집기 전에 멈춘다.
 - 22:10 route_run.py eraser: 놓을 곳이 막혀 있으면 둘레 26 cm 안의 빈 책상(나무 책상, 학생 책상)을 사진에서 찾아 가장 가까운 곳에 놓게 했다. 전에는 집기 전에 멈췄다(21:47, 21:48, 21:50 실물).
   놓는 높이와 기울기는 저장한 값 그대로다. 지금 지우개 자리보다 8 cm 넘게 가까워지는 곳만 고르고, 없으면 집지 않고 멈춘다. 돌려놓기(eraser_return)는 제자리가 막히면 전처럼 멈춘다.
   책 사이에서 깊이가 튀어 없는 기둥(높이 39 cm)이 생기던 것(21:50 실물 2번)을 eraser_route.py around에서 거른다. 21:29~21:50 사진 14장에서 그 기둥만 없어졌다.

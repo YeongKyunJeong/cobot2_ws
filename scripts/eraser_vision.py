@@ -470,10 +470,11 @@ def keep(color, depths, lens, tcp, most=30, folder=PHOTOS):
             old.unlink()
 
 
-def still_there(color, depths, lens, camera, finder, now, kind=ERASER):
+def still_there(color, depths, lens, camera, finder, now, kind=ERASER, tip=None):
     """들어 올린 자리에서 찍은 사진으로 물건이 집던 자리에 남아 있는지 본다. now는 집기 전에 잰 값이다. 알 수 없으면 ValueError.
 
-    depths가 None이면 모델이 찾은 것의 자리와 굵기만으로 본다.
+    depths가 None이면 모델이 찾은 것의 자리와 굵기만으로 본다. tip은 그때 집게 끝(TCP)의 베이스 기준 위치다. 주면, 집던 자리보다
+    집게 끝에 가깝게 보이는 것은 잡힌 것으로 본다. 흰 부분만 찾으면 가늘게 재기 때문이다(2026-12-30 21:42 실물에서 잡고도 놓았다).
     집게에 잡힌 물건도 사진에 보이므로 높이로 구분한다. 책상에 있는 것은 바닥 가까이에, 잡힌 것은 훨씬 높이 있다.
     모델이 물건을 놓칠 수 있어, 집던 자리의 높이가 바닥인지 물건인지도 따로 본다.
     """
@@ -497,6 +498,11 @@ def still_there(color, depths, lens, camera, finder, now, kind=ERASER):
             continue
         (center, sides, _) = cv2.minAreaRect(np.argwhere(mask)[:, ::-1].astype(np.float32))
         near = np.linalg.norm(np.subtract(center, middle)) < LEFT_NEAR_MM*scale
+        if tip is not None:
+            hand = (np.asarray(tip, float)-camera[:3, 3])@camera[:3, :3]
+            hand = hand[:2]/hand[2]*lens[[0, 1], [0, 1]]+lens[:2, 2]
+            if np.linalg.norm(center-hand) < np.linalg.norm(center-middle):
+                continue
         # 잡힌 물건은 카메라에 가까워 굵게 보인다. 가는 펜은 깊이에 뒤의 책상이 섞일 수 있어 굵기도 본다.
         if near and low[mask].mean() > .4 and min(sides) < LEFT_WIDER*kind['size'][1]*scale:
             return True
@@ -589,7 +595,7 @@ class RiseWatch:
 def rise_watch(arm, eye, finder, camera, now, kind=ERASER):
     """책상에서 집는 물건의 RiseWatch를 만든다."""
     def judge(color, found, lens, tcp):
-        return still_there(color, None, lens, matrix(tcp)@camera, lambda _: found, now, kind)
+        return still_there(color, None, lens, matrix(tcp)@camera, lambda _: found, now, kind, tcp[:3] if kind is ERASER else None)
     return RiseWatch(arm, eye, finder, judge, hold_checker(arm, eye, finder, camera, now, kind), kind['label'],
                      ROOT/'datasets/desk_vision'/(kind['name']+'_held'))
 
@@ -600,7 +606,7 @@ def hold_checker(arm, eye, finder, camera, now, kind=ERASER):
         try:
             color, depths, lens, tcp = eye.shoot(arm)
             keep(color, depths, lens, tcp, folder=ROOT/'datasets/desk_vision'/(kind['name']+'_held'))
-            left = still_there(color, depths, lens, matrix(tcp)@camera, finder, now, kind)
+            left = still_there(color, depths, lens, matrix(tcp)@camera, finder, now, kind, tcp[:3] if kind is ERASER else None)
         except ValueError as error:
             print(f'⚠ 카메라로 {kind["label"]}을(를) 잡았는지 확인하지 못함. 이어서 갑니다: {error}', flush=True)
             return True

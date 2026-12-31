@@ -345,3 +345,19 @@ def test_held_eraser_is_told_by_its_width_without_depth():
     held[500:720, 730:872] = True
     assert ev.still_there(color, None, LENS, eye, finder, now) is True
     assert ev.still_there(color, None, LENS, eye, lambda _: [SimpleNamespace(name='eraser', score=.9, mask=held)], now) is False
+
+
+def test_half_seen_eraser_in_the_hand_is_not_left_on_the_desk():
+    """2026-12-30 21:42 실물: 잡은 지우개의 흰 부분만 찾아 책상에 남은 것으로 보고 놓았다. 그때 잰 값 그대로다."""
+    from types import SimpleNamespace as N
+    import cv2
+    tcp = np.array([510.1, -292.8, 201.7, 71.3, -178., 148.1])
+    now = dict(xy=[519.6, -297.7], yaw=12., floor=3.6, size=[75., 32., 21.])
+    lens, eye = np.array([[910., 0, 640], [0, 910, 360], [0, 0, 1]]), ev.matrix(tcp)@ev.camera_in_tcp('GripperDA_v1')
+    spot = (np.r_[now['xy'], 24.6]-eye[:3, 3])@eye[:3, :3]
+    desk = spot[:2]/spot[2]*910+[640, 360]
+    image = np.zeros((720, 1280, 3), np.uint8)
+    for middle, left in (((805, 674), False), (desk, True)):
+        mask = np.zeros((720, 1280), np.uint8)
+        cv2.fillConvexPoly(mask, cv2.boxPoints(((float(middle[0]), float(middle[1])), (146, 89), 0)).astype(np.int32), 1)
+        assert ev.still_there(image, None, lens, eye, lambda _: [N(name='eraser', mask=mask)], now, ev.ERASER, tcp[:3]) == left
