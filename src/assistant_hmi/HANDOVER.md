@@ -15,7 +15,7 @@
 | 1 | `robot_mode.py`의 할 일에 책 정리(`book_return`) 추가 | 지금은 책 꺼내기만 있다. 모드 2의 `mode2.py book return`은 이미 받는다. |
 | 2 | `scripts/hmi.bash`에 채점용 프로그램 추가 | 채점 노드와 `page_scan_wait.py`가 있어야 “다 풀었어요”가 된다. |
 
-- 길이 막히면 HMI가 `detail`의 문장(`…에 막힘`, `길을 막은 물건`, `놓을 곳에 물건`)과 `새 물건(X, Y)`, `datasets/eraser_route/last_look.png`의 빨간 상자를 읽어 학생에게 “물건을 치워 주세요” 창을 띄운다. **이 문구, 색, 파일 이름을 바꾸면 알려 달라.** 백엔드는 로봇 프로그램과 같은 PC에 있어야 사진이 나온다. 판서와 채점 촬영은 길을 피하는 프로그램을 쓰지 않아 이 창이 뜨지 않는다.
+- 길이 막히면 HMI가 `detail`의 문장(`…에 막힘`, `길을 막은 물건`, `놓을 곳에 물건`, `놓을 곳에서 집게를`, `손가락이 내려올/지나갈 자리`, `연필꽂이와 너무 가까움`)과 `새 물건(X, Y)`, `datasets/eraser_route/last_look.png`의 빨간 상자를 읽어 학생에게 “물건을 치워 주세요” 창을 띄운다. 집을 물건의 옆이 막히면 `log/route_run.log`의 `잡는 자리: …`와 `datasets/desk_vision`, `datasets/book_vision`의 사진으로 막은 물건을 표시한다. **이 문구, 색, 파일 이름을 바꾸면 알려 달라.** 백엔드는 로봇 프로그램과 같은 PC에 있어야 사진이 나온다. 판서와 채점 촬영은 길을 피하는 프로그램을 쓰지 않아 이 창이 뜨지 않는다.
 - 카메라 이름은 스크립트와 HMI의 카메라 버튼이 `/camera/camera`, 팀 bringup이 `/camera`다. HMI는 켜진 쪽을 알아서 받는다. AI의 물건 찾기(`ai.yaml`의 `color_topic`, `cloud.yaml`)는 `/camera`만 받으므로 쓰려면 이름을 맞춰야 한다.
 
 ## PM (작업 관리자)

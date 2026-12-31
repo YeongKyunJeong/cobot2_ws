@@ -233,7 +233,7 @@ def test_connection_reason_and_lock(desk):
         driver.close()
 
 
-@pytest.mark.parametrize('axis, index, least, most', [('X', 0, 15, 45), ('J1', None, 2, 8), ('RZ', None, 2, 8)])
+@pytest.mark.parametrize('axis, index, least, most', [('X', 0, 45, 135), ('J1', None, 6, 24), ('RZ', None, 6, 24)])
 def test_moves_only_while_held(driver, desk, axis, index, least, most):
     """누르는 동안 정한 방향으로만 움직이고, 떼면 곧 멈춘다."""
     client, _ = desk
@@ -262,8 +262,8 @@ def test_long_hold_and_lost_signal(driver, desk):
     start = driver.tip[2]
     assert press(client, 'Z', STEP_SECONDS + 2.5, speed='SLOW', release=False)['moving']
     lines = [ask for name, _, ask in driver.seen if name == 'move_line']
-    assert len(lines) >= 2 and driver.tip[2] - start > 10 * STEP_SECONDS
-    assert lines[0].pos[2] - start <= 10 * STEP_SECONDS + 0.01 and lines[0].vel[0] == 10
+    assert len(lines) >= 2 and driver.tip[2] - start > 30 * STEP_SECONDS
+    assert lines[0].pos[2] - start <= 30 * STEP_SECONDS + 0.01 and lines[0].vel[0] == 30
     until(lambda: driver.goal is None, 1.5)
     assert still(driver) and view(client)['moving'] == ''
 
@@ -302,7 +302,7 @@ def test_backend_death_is_bounded(driver, desk):
     robot.halt = lambda: None                       # 정지를 보낼 백엔드가 사라진 것과 같다.
     press(client, 'X', 0.4, speed='SLOW', release=False)
     until(lambda: driver.goal is None, STEP_SECONDS + 2)
-    assert still(driver) and driver.tip[0] - start <= 10 * STEP_SECONDS + 0.5
+    assert still(driver) and driver.tip[0] - start <= 30 * STEP_SECONDS + 0.5
     del robot.halt
 
 

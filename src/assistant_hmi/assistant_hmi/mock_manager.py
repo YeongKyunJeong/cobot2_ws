@@ -14,7 +14,7 @@ from .records import FINAL_PHASES
 from .recovery import HOMING, OPENING, RECOVERED, conditions
 
 SCENARIOS = ('NORMAL', 'ASK', 'PAGE_UNREADABLE', 'CHECK_FAILED', 'ROBOT_STOP',
-             'RECOVER_FAIL', 'PATH_BLOCKED')
+             'RECOVER_FAIL', 'PATH_BLOCKED', 'GRASP_BLOCKED')
 
 # TaskState의 항목. stamp는 발행할 때 넣는다.
 STATE_FIELDS = {
@@ -291,6 +291,9 @@ class MockTaskManager:
             if scenario == 'PATH_BLOCKED':
                 return self._publish('FAILED', code='PLAN_FAILED', stage='OBSERVING', current_object_id=item,
                                      detail='가야 할 자리가 새 물건(520, -100)에 막힘. 치워 주세요')
+            if scenario == 'GRASP_BLOCKED':
+                return self._publish('FAILED', code='PLAN_FAILED', stage='OBSERVING', current_object_id=item,
+                                     detail='손가락이 내려올 자리에 높이 62 mm인 물건이 있음. 물건을 옆이 빈 곳으로 옮겨 주세요')
             if not (bring and item in self.brought):    # 이미 책상에 있으면 확인만 한다.
                 await self._step('EXECUTING', {'name': 'MOVE', **move, 'half': stop},
                                  stage='TRANSFER', current_object_id=item)

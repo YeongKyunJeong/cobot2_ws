@@ -91,7 +91,7 @@ class Devices:
             waited = time.monotonic() - self.started.setdefault(name, time.monotonic())
             return result('STARTING', HINTS[name] if waited > SLOW else '')
         if sending:
-            return result('ON', '다른 터미널에서 켠 장비예요. 켠 곳에서 끌 수 있어요.')
+            return result('ON')
         if self.children.pop(name, None):          # 켜는 중이거나 쓰는 중에 스스로 꺼졌다.
             self.errors[name] = self._last_words(name)
         return result('ERROR', self.errors[name]) if name in self.errors else result('OFF')

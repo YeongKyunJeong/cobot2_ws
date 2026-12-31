@@ -59,7 +59,7 @@ def test_moves_only_while_held(env):
     motion = press(client, 'X', 0.6, direction=-1, speed='NORMAL')
     after, robot = manual(client)
     moved = before['X'] - after['position']['X']
-    assert 5 < moved < 30 and after['position']['Z'] == pytest.approx(before['Z'], abs=0.01)
+    assert 15 < moved < 90 and after['position']['Z'] == pytest.approx(before['Z'], abs=0.01)
     assert robot['state'] == 'READY' and after['moving'] == ''
     assert hold(client, motion, direction=-1, speed='NORMAL').json() == {
         'moving': False, 'reason': 'RELEASED'}
@@ -77,7 +77,7 @@ def test_stops_when_signal_is_lost(env):
     assert hold(client, 'm2', 'J2').status_code == 409
     time.sleep(0.8)
     stopped = manual(client)[0]
-    assert stopped['moving'] == '' and 0 < stopped['position']['J1'] <= 2 * 0.6
+    assert stopped['moving'] == '' and 0 < stopped['position']['J1'] <= 6 * 0.6
     assert hold(client, 'm1', 'J1').json() == {'moving': False, 'reason': 'LOST'}
     time.sleep(0.2)
     assert manual(client)[0]['position'] == stopped['position']

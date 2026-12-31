@@ -235,14 +235,23 @@ function renderStage(view) {
   $('summary').hidden = view.intent !== 'CLEANUP' || !view.finished || !rows.length;
 }
 
-/** 로봇의 길이 막히면 물건을 치워 달라는 창을 작업마다 한 번 띄운다. 새 작업이 시작되면 닫는다. */
+const RED_BOX = ' 사진에서 빨간 선으로 두른 물건을 옮겨 주세요.';
+/** 막힌 곳마다 창의 제목, 까닭, 사진이 있을 때 덧붙일 말. */
+const BLOCKS = {
+  PATH: () => ({ title: '물건을 치워 주세요', why: '로봇이 지나갈 길이 막혀서 멈췄어요.', what: RED_BOX }),
+  PLACE: () => ({ title: '물건을 놓을 자리를 비워 주세요', why: '놓을 자리에 다른 물건이 있어서 로봇이 멈췄어요.', what: '' }),
+  BESIDE: item => ({ title: `${item} 옆을 비워 주세요`, why: `${item} 바로 옆에 다른 물건이 있어서 로봇이 집지 못했어요.`, what: RED_BOX }),
+  CUP: () => ({ title: '펜을 조금 옮겨 주세요', why: '펜이 연필꽂이에 너무 붙어 있어서 로봇이 집지 못했어요. 연필꽂이에서 조금 떼어 놓아 주세요.', what: '' }),
+};
+
+/** 로봇의 길이나 집을 물건의 옆이 막히면 물건을 치워 달라는 창을 작업마다 한 번 띄운다. 새 작업이 시작되면 닫는다. */
 function renderBlocked(view) {
   const box = $('blocked'), { blocked, task_id } = view;
   if (!blocked) { if (box.open) box.close(); return; }
-  $('blocked-title').textContent = blocked.place ? '물건을 놓을 자리를 비워 주세요' : '물건을 치워 주세요';
+  const { title, why, what } = BLOCKS[blocked.kind](blocked.item);
+  $('blocked-title').textContent = title;
   $('blocked-figure').hidden = !blocked.photo;
-  $('blocked-text').textContent = (blocked.place ? '놓을 자리에 다른 물건이 있어서 로봇이 멈췄어요.' : '로봇이 지나갈 길이 막혀서 멈췄어요.')
-    + (blocked.photo && !blocked.place ? ' 사진에서 빨간 선으로 두른 물건을 옮겨 주세요.' : '');
+  $('blocked-text').textContent = why + (blocked.photo ? what : '');
   $('blocked-caption').textContent = view.mode === 'MOCK' ? '모의 실행이라 그린 그림이에요' : '로봇이 방금 본 책상이에요';
   const photo = `/api/tasks/${task_id}/blocked.jpg`;
   if (blocked.photo && $('blocked-photo').getAttribute('src') !== photo) $('blocked-photo').src = photo;

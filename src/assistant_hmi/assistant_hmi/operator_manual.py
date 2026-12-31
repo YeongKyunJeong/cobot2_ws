@@ -1,4 +1,4 @@
-"""관리자 앱의 로봇 조작 화면. 누르고 있는 동안만 움직이는 버튼과 정지 해제를 그린다.
+"""관리자 앱의 로봇 조작 화면. 누르고 있는 동안만 움직이는 버튼, 한 번 누르는 홈, 정지 해제를 그린다.
 
 입력은 백엔드의 상태, 출력은 백엔드에 보내는 요청이다. 허용 여부와 속도는 백엔드가 정한다.
 """
@@ -14,6 +14,7 @@ from .operator_widgets import GRIPPER, OBJECTS, UNKNOWN, card, label, show, side
 
 SIGNAL_MS = 100   # 누르고 있다는 신호를 보내는 간격. 백엔드의 hold_timeout_seconds보다 충분히 짧다.
 METHODS = {'JOG': '버튼 조작', 'TEACH': '직접교시'}
+HOME = ('한 번 누르면 홈으로', '가는 중 · 누르면 멈춤')     # 서 있을 때, 홈으로 가는 동안
 SPEEDS = {'SLOW': '천천히', 'NORMAL': '보통'}
 MOVES = (('위치', ('X', 'Y', 'Z', 'RX', 'RY', 'RZ')), ('관절', ('J1', 'J2', 'J3', 'J4', 'J5', 'J6')))
 HINTS = {'X': '앞뒤', 'Y': '좌우', 'Z': '위아래', 'RX': '기울기', 'RY': '기울기', 'RZ': '회전'}
@@ -89,7 +90,10 @@ class ManualPage(QWidget):
         moves.setSpacing(12)
         for title, axes in MOVES:
             moves.addWidget(card(label(title, 'heading'), self._axes(axes)), 3)
-        self.home = self._hold('누르는 동안 홈으로', 'HOME')
+        self.home = QPushButton(HOME[0], objectName='hold')
+        self.home.setFocusPolicy(Qt.NoFocus)
+        self.home.clicked.connect(self.toggle_home)
+        self.holds.append(self.home)
         self.home.setMinimumHeight(64)
         home_note = label('팔이 홈보다 낮으면 홈 높이까지 먼저 올라갑니다.', 'muted')
         home_note.setWordWrap(True)
@@ -226,9 +230,10 @@ class ManualPage(QWidget):
         for name, button in self.method_buttons.items():
             button.setChecked(name == manual['method'])
             button.setEnabled(bool(ready and not manual['moving'] and not manual['guided']))
+        self.home.setText(HOME[self.held is self.home])
         self.speed_row.setVisible(not teach)
         self.guide.setVisible(bool(teach and manual['can_pretend']))
-        self.how.setText('로봇을 잡은 사람만 움직입니다' if teach else '버튼을 누르고 있는 동안만 움직입니다')
+        self.how.setText('로봇을 잡은 사람만 움직입니다' if teach else '이동 버튼은 누르고 있는 동안만 움직입니다')
         for axis, value in self.values.items():
             known = online and axis in manual['position']
             unit = 'mm' if axis in ('X', 'Y', 'Z') else '°'
@@ -280,6 +285,14 @@ class ManualPage(QWidget):
         self.signal()
         self.timer.start(SIGNAL_MS)
 
+    def toggle_home(self):
+        """한 번 누르면 홈까지 가고, 가는 중에 누르면 멈춘다. 앱이 꺼지면 신호가 끊겨 로봇도 멈춘다."""
+        if self.held is self.home:
+            self.let_go()
+        else:
+            self.press(self.home, 'HOME', 1)
+            self.home.setText(HOME[1])
+
     def signal(self):
         """누르고 있다고 알린다. 앞선 답이 늦으면 보내지 않아 백엔드가 스스로 멈추게 한다."""
         if self.waiting:
@@ -303,6 +316,7 @@ class ManualPage(QWidget):
         if self.motion:
             self.send('release', {'motion_id': self.motion['motion_id']})
         self.motion, self.held = None, None
+        self.home.setText(HOME[0])
 
     def hideEvent(self, event):
         """다른 화면으로 옮기면 누르고 있던 조작을 끝낸다."""

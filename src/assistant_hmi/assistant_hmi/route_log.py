@@ -16,6 +16,8 @@ TASKS = {'look': '책상 살피기', 'eraser': '지우개 갖다주기', 'eraser
 START = re.compile(r'실행: route_run (\w+)')
 THING = re.compile(r'새 물건\((-?\d+), (-?\d+)\)\S*: 크기 (\d+) x (\d+), 높이 (\d+) mm')
 COUNT = re.compile(r'새 물건 상자 (\d+)개')
+SPOT = re.compile(r'대략 위치: X (-?\d+), Y (-?\d+) mm')
+LOOKED = 'last_look.png'           # 책상을 다 살피면 나오는 줄
 PLACE = re.compile(r'옆의 빈 자리 X (-?\d+), Y (-?\d+) mm')
 STOP = re.compile(r'중단: (.+)')
 
@@ -36,13 +38,15 @@ def parse(text):
     starts = list(START.finditer(text))
     if not starts:
         return None
-    text = text[starts[-1].start():]
+    begin, text = text[:starts[-1].start()].rsplit('\n', 1)[-1].strip(), text[starts[-1].start():]     # begin은 시작한 때다.
     count, place, stop = COUNT.search(text), PLACE.search(text), STOP.search(text)
     blocks = [[x, y, high / 2, wide, deep, high] for x, y, wide, deep, high in (map(int, found) for found in THING.findall(text))]
     note = '책상을 살피는 중' if count is None else f'새 물건 {count[1]}개를 피해 갑니다' if int(count[1]) else '길을 막는 새 물건이 없습니다'
     if place:
         note += ' · 놓을 곳이 막혀 옆의 빈 자리에 놓습니다'
-    return {'title': TASKS.get(starts[-1][1], starts[-1][1]), 'note': stop[1] if stop else note, 'tone': 'warn' if stop else '',
+    spot = SPOT.search(text)
+    return {'job': [starts[-1][1], begin], 'looked': LOOKED in text and not stop,
+            'spot': [int(spot[1]), int(spot[2])] if spot else None, 'title': TASKS.get(starts[-1][1], starts[-1][1]), 'note': stop[1] if stop else note, 'tone': 'warn' if stop else '',
             'blocks': blocks, 'place': [int(place[1]), int(place[2])] if place else None}
 
 

@@ -21,6 +21,7 @@ from PyQt5.QtGui import QImage  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
+from assistant_hmi import path_study  # noqa: E402
 from assistant_hmi.motion import Motion  # noqa: E402
 from assistant_hmi.operator_app import STYLE, OperatorWindow  # noqa: E402
 from assistant_hmi.operator_link import Api, StatusLink  # noqa: E402
@@ -300,7 +301,14 @@ def test_manual_control(desk, monkeypatch):
     page.method_buttons['JOG'].click()
     until(app, lambda: button.isEnabled() and not page.guide.isVisible())
 
-    QTest.mousePress(page.home, Qt.LeftButton)
+    page.home.click()                    # 한 번 누르면 손을 떼도 가고, 다시 누르면 멈춘다.
+    until(app, lambda: window.view['manual']['moving'] == 'HOME' and '멈춤' in page.home.text())
+    assert page.home.isEnabled() and not button.isEnabled()
+    shoot(window, 'manual_homing')
+    page.home.click()
+    until(app, lambda: not window.view['manual']['moving'] and button.isEnabled())
+    assert '한 번 누르면' in page.home.text()
+    page.home.click()
     until(app, lambda: window.view['manual']['moving'] == 'HOME')
     window.buttons.button(0).click()
     until(app, lambda: not window.view['manual']['moving'])
@@ -328,6 +336,15 @@ def test_camera_page(desk, tmp_path):
     until(app, lambda: (page.scene.calc.playing() or [{}])[0].get('trees'))      # 이어서 가지를 뻗어 길을 찾는다.
     shoot(window, 'camera_route')
     trace.drop_before(time.time())
+    until(app, lambda: not page.scene.calc.order)
+    legs, motion = path_study.study('eraser', [[480, -210, 90, 80, 80, 180]]), server.config.app.state.motion
+    motion.studies = [(time.time_ns(), time.time(), {**legs[1], 'blind': False})]       # 길을 비교하는 과정이 끝까지 나온다.
+    until(app, lambda: (page.scene.calc.playing() or [0, 0])[1] > .35)
+    shoot(window, 'camera_study')
+    page.scene.calc.begin -= 4
+    until(app, lambda: (page.scene.calc.playing() or [0, 0])[1] > .8)
+    shoot(window, 'camera_study_best')
+    motion.studies = []
     until(app, lambda: not page.scene.calc.order)
     assert page.scene.calc.playing() is None
     page.picture_timer.stop()

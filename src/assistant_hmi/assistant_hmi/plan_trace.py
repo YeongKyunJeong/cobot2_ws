@@ -132,7 +132,8 @@ class PlanTrace:
         if path is not None:
             leg['ways'] = sorted([*leg['ways'], path], key=turned)
         lines = [trail(np.degrees(way)).round(1).tolist() for way in leg['ways']]
-        return {'path': lines[0] if lines else [], 'others': lines[1:], 'turn': len(leg['numbers'])}
+        return {'path': lines[0] if lines else [], 'others': lines[1:], 'turn': len(leg['numbers']),
+                'degrees': [round(float(np.degrees(turned(way)))) for way in leg['ways']]}
 
     def _leg(self, joints):
         """관절 각도(도)로 보아 지금 지나는 이동을 반환한다. 막 도착한 것보다 이제 떠날 것을, 옛것보다 새것을 고른다."""

@@ -20,7 +20,7 @@ from .mock_robot import AUTONOMOUS, MANUAL
 ROOT = Path(__file__).resolve().parents[3]
 LOCK = ROOT / 'build/pen_real.lock'     # 로봇 담당의 모든 로봇 프로그램이 움직이는 동안 잡는 잠금
 STEP_SECONDS = 3      # 이동 한 번의 길이. 신호와 백엔드가 모두 끊겨도 이보다 오래 움직이지 않는다.
-CHECKS = 6            # 이동 한 번에서 관절 한계와 높이를 확인할 지점 수
+CHECKS = 18           # 이동 한 번에서 관절 한계와 높이를 확인할 지점 수. `보통` 속도에서 15mm 간격이다.
 QUICK, SOFT = 1, 2     # 두산의 정지 방법. QUICK은 바로 서서 덜컥거리고, SOFT는 속도를 줄이며 선다.
 SOFT_SECONDS = 1.0    # 부드럽게 멈추기를 기다리는 시간. 이 안에 서지 않으면 급히 세운다.
 REPLY = 2.0           # 드라이버의 답을 기다리는 시간(초)
