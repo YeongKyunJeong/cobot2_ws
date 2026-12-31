@@ -42,6 +42,7 @@ class TaskLogic:
         self.requests = {}  # 접수한 요청. request_id: (source, text, task_id)
         self.running = self.kind = None  # 진행 중인 하위 단계의 step_id와 종류
         self.subject, self.class_ids = '', []  # 해석 결과의 과목과 가져올 종류 ID
+        self.page = ''  # 해석 결과의 교재 쪽수. 학생이 말하지 않았으면 비어 있다
         self.on_answer = None  # 현재 질문의 답을 받을 함수
         self.cause = 'OK', ''  # 보류한 원인 (코드, 설명). 복구가 실패했다가 끝나도 남긴다
         self.selected = None  # 확인 중인 (관측 ID, ProblemCandidate 원본)
@@ -68,7 +69,7 @@ class TaskLogic:
         self.session_id = self.session_id or new_id()
         task_id = new_id()
         self.requests[request_id] = source, text, task_id
-        self.subject, self.class_ids = '', []
+        self.subject, self.class_ids, self.page = '', [], ''
         self.state = TaskState(session_id=self.session_id, task_id=task_id,
                                request_text=text.strip(), code='OK')
         self.run('interpret', self.after_interpret)
@@ -182,7 +183,7 @@ class TaskLogic:
         choices = [item for item in outcome.data.get('choices', [])
                    if item.choice_id in self.intents]
         self.state.problem_number = outcome.data.get('problem_number', '')
-        self.subject = outcome.data.get('subject', '')
+        self.subject, self.page = outcome.data.get('subject', ''), outcome.data.get('page', '').strip()
         if intent in ('FETCH', 'RETURN'):
             self.class_ids = list(outcome.data.get('class_ids', []))
         if intent in self.intents:

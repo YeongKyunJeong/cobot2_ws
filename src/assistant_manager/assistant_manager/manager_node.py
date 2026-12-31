@@ -1,7 +1,8 @@
 """작업 관리자 ROS 2 노드. 로봇, 카메라, 외부 API에 직접 접근하지 않는다.
 
 입력: task/submit·task/answer·task/cancel·task/recover 서비스, 로봇 상태.
-출력: task/state 토픽, 혼합 모드의 AI 액션, 교재 시험의 관측·동작 액션, 로봇 연동의 동작 액션과 페이지 촬영 요청.
+출력: task/state 토픽, 혼합 모드의 AI 액션, 교재 시험의 관측·동작 액션, 로봇 연동의 동작 액션과 페이지 촬영 요청,
+예전 문제를 찾는 problem/find 요청.
 콜백은 한 스레드에서 차례로 처리하며 사용자 대답이나 하위 작업을 기다리지 않는다.
 """
 import rclpy
@@ -14,6 +15,7 @@ from rclpy.node import Node
 
 from .action_worker import ActionPort, ActionWorker, Speaker
 from .delivery_flow import DeliveryFlow
+from .find_worker import FindWorker
 from .grade_flow import GradeFlow
 from .item_flow import ItemFlow
 from .items import check_items
@@ -137,10 +139,13 @@ class TaskManager(Node):
     def grade_workers(self, ai, mode, robot):
         """채점과 풀이의 순서를 만들고 안내, 촬영, 채점, 풀이 단계의 실행기를 반환한다. 필요한 프로그램은 요청 때 확인한다."""
         topic, limit = self.value(f'robot.{mode}.scan_topic'), self.value('scan_limit_seconds')
+        find_limit = self.value('find_limit_seconds')
         if ('/test/' in self.resolve_topic_name(topic)) != (mode == 'sim'):
             raise ValueError('robot.sim의 이름에만 test/가 있어야 합니다. 모의와 실제 로봇을 구분합니다.')
         if not is_seconds(limit):
             raise ValueError('scan_limit_seconds는 0 이상의 숫자(초)여야 합니다.')
+        if not is_seconds(find_limit) or not find_limit:
+            raise ValueError('find_limit_seconds는 0보다 큰 숫자(초)여야 합니다.')
         if not is_seconds(self.speaker.notice_seconds) or not self.speaker.notice_seconds:
             raise ValueError('grade_notice_seconds는 0보다 큰 숫자(초)여야 합니다.')
         ai.say, ai.grade = self.speaker.port, self.port(GradePage, 'grade_action')
@@ -156,7 +161,8 @@ class TaskManager(Node):
                 return 'SERVER_UNAVAILABLE', f'{ai.grade.name} 서버가 실행 중이 아닙니다.'
             return None
         self.grading = GradeFlow(robot.hazard, missing)
-        return {'say': ai, 'grade': ai, 'scan': scan, 'solve': ai}
+        find = FindWorker(self, self.value('find_service'), find_limit, self.delay)
+        return {'say': ai, 'grade': ai, 'scan': scan, 'solve': ai, 'find': find}
 
     def on_motion(self, step_id, detail, stage):
         """로봇이 진행 단계를 알릴 때 호출한다. 판서면 화면용 stage로 바꾸고, 답을 쓰기 시작하면 해설을 읽게 한다."""

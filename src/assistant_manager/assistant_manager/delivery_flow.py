@@ -2,7 +2,7 @@
 
 입력은 품목 목록과 동작 결과, 출력은 품목마다 한 번의 FETCH_ITEM 또는 RETURN_ITEM 요청이다.
 관측(ai/observe), 촬영 이동, 후퇴는 요청하지 않는다. ROS 통신과 장비를 직접 쓰지 않는다.
-세션 기록은 사람이 손으로 옮긴 것을 모른다. 그래서 기록이 없는 물건도 로봇이 찾아보고 정리하게 한다.
+세션 기록은 사람이 손으로 옮긴 것을 모른다. 그래서 전체 정리는 기록과 상관없이 로봇이 펜과 지우개를 모두 찾아보게 한다.
 """
 import uuid
 
@@ -26,11 +26,8 @@ class DeliveryFlow(ItemFlow):
         super().check_records([name for name in names or () if name not in self.config['return_items']])
 
     def to_tidy(self):
-        """전체 정리에서 다룰 품목을 반환한다. 로봇이 돌려놓은 것은 빼고, 기록이 없는 품목은 뒤에 붙인다."""
-        known = {r.item for r in self.records.values()}
-        return list(dict.fromkeys([
-            *(r.item for r in self.records.values() if r.place != r.origin),
-            *(name for name in self.config['return_items'] if name not in known)]))
+        """전체 정리에서 다룰 품목을 반환한다. 기록과 상관없이 돌려놓을 수 있는 품목 전부이며 책은 들어가지 않는다."""
+        return list(self.config['return_items'])
 
     def record_of(self, name):
         """품목의 기록을 반환한다. 없으면 보관 자리와 책상 자리를 적은 새 Record를 만들며 저장하지는 않는다."""
@@ -96,8 +93,8 @@ class DeliveryFlow(ItemFlow):
         로봇이 돌려놓은 물건을 다시 정리하러 갔는데 책상에 없으면 아직 제자리에 있는 것이다.
         """
         return outcome.code == IN_PLACE or (
-            outcome.code == 'NOT_FOUND' and self.logic.state.intent == 'RETURN'
-            and record.object_id in self.records and record.place == record.origin)
+            outcome.code == 'NOT_FOUND' and record.object_id in self.records
+            and record.place == record.origin)
 
     def passes(self, outcome):
         """옮기지 못했어도 다음 품목으로 넘어갈 결과인지 반환한다. 정지 확인과 취소는 TaskLogic이 먼저 본다."""

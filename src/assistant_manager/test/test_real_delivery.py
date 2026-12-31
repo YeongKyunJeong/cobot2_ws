@@ -90,14 +90,13 @@ def test_study_from_speech_to_robot(line, mode):
     for text, phase, done, left in (
             ('공부 준비해 주세요', 'SUCCEEDED', ['math_book', 'pen', 'eraser'], []),
             ('펜 정리해 주세요', 'SUCCEEDED', ['pen'], []),
-            ('정리해 주세요', 'FAILED', ['eraser'], ['math_book'])):
+            ('정리해 주세요', 'SUCCEEDED', ['pen', 'eraser'], [])):
         state = test.ask(text)
         assert (state.phase, list(state.completed_ids), list(state.unresolved_ids)) == (
             phase, done, left), (state, test.bench.log)
-    assert state.code == 'NOT_IMPLEMENTED'
     assert test.ran() == [COMMANDS[mode, operation, item] for operation, item in (
         ('FETCH_ITEM', 'math_book'), ('FETCH_ITEM', 'pen'), ('FETCH_ITEM', 'eraser'),
-        ('RETURN_ITEM', 'pen'), ('RETURN_ITEM', 'eraser'))]
+        ('RETURN_ITEM', 'pen'), ('RETURN_ITEM', 'pen'), ('RETURN_ITEM', 'eraser'))]
 
 
 @pytest.mark.parametrize('scene,phase,code', [
