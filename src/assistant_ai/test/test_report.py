@@ -1,0 +1,95 @@
+"""채점 결과를 들려줄 문장과, 사진에서 못 찾은 번호의 처리를 확인한다."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from assistant_ai import page_grader
+from assistant_ai.grade import UNFINISHED, Grade
+from assistant_ai.page_grader import MISSING, PageGrader
+from assistant_ai.problems import Problem
+from assistant_ai.reading import to_speech
+from assistant_ai.report import count_problems, feedback, list_numbers, summarize
+
+STATES = {'O': ('CORRECT', ''), 'X': ('INCORRECT', ''), '_': ('BLANK', ''), '?': ('UNCERTAIN', '사진마다 다르게 읽힘'),
+          '!': ('UNCERTAIN', '풀 수 없는 문제'), '-': ('UNCERTAIN', MISSING), '~': ('UNCERTAIN', UNFINISHED)}
+
+
+def page(marks):
+    """'OX_?!-'처럼 적은 결과를 1번부터의 {번호: Grade}로 바꾼다."""
+    return {number: Grade(state, '비밀', reason) for number, (state, reason) in enumerate((STATES[mark] for mark in marks), 1)}
+
+
+@pytest.mark.parametrize('count,expected', [
+    (1, '한 문제'), (9, '아홉 문제'), (10, '열 문제'), (11, '열한 문제'), (20, '스무 문제'), (21, '스물한 문제'), (30, '서른 문제')])
+def test_count_problems(count, expected):
+    """문제 수를 우리말로 세는지 확인한다."""
+    assert count_problems(count) == expected
+
+
+@pytest.mark.parametrize('numbers,expected', [
+    ([7], '7번은'), ([6, 1], '1번과 6번은'), ([1, 3, 6], '1번, 3번, 6번은'), ([4, 5, 6], '4번부터 6번까지는'),
+    ([1, 5, 6, 7, 9], '1번, 5번부터 7번까지, 9번은'), ([1, 5, 6, 7], '1번, 5번부터 7번까지는'), ([1, 2, 5, 6], '1번, 2번, 5번, 6번은')])
+def test_list_numbers(numbers, expected):
+    """이어진 번호를 묶고 조사를 맞게 붙이는지 확인한다."""
+    assert list_numbers(numbers) == expected
+
+
+@pytest.mark.parametrize('marks,expected', [
+    ('?O_OO?XOO', '채점했어요. 아홉 문제 중 다섯 문제를 맞았어요. 7번은 틀렸고, 3번은 안 풀었어요. 1번과 6번은 글씨를 확실히 못 읽었어요. 다시 확인해 주세요.'),
+    ('O' * 20, '채점했어요. 스무 문제를 모두 맞았어요.'),
+    ('XXX', '채점했어요. 세 문제 중 맞은 문제가 없어요. 1번부터 3번까지는 틀렸어요.'),
+    ('OO__', '채점했어요. 네 문제 중 두 문제를 맞았어요. 3번과 4번은 안 풀었어요.'),
+    ('O!-', '채점했어요. 세 문제 중 한 문제를 맞았어요. 2번과 3번은 채점하지 못했어요.'),
+    ('O~!', '채점했어요. 세 문제 중 한 문제를 맞았어요. 2번은 아직 답을 안 썼어요. 3번은 채점하지 못했어요.')])
+def test_summarize(marks, expected):
+    """정한 문장으로 요약하고 정답을 말하지 않는지 확인한다."""
+    text = summarize(page(marks))
+    assert text == expected and '비밀' not in to_speech(text)
+
+
+def test_spoken():
+    """음성으로 바꿨을 때 번호는 한자어, 개수는 우리말로 읽는지 확인한다."""
+    assert to_speech(summarize(page('OX' + 'O' * 8))) == '채점했어요. 열 문제 중 아홉 문제를 맞았어요. 이번은 틀렸어요.'
+
+
+def test_feedback():
+    """문항마다 이유에 맞는 말을 하고 정답은 넣지 않는지 확인한다."""
+    said = [feedback(grade) for grade in page('OX_?!-~').values()]
+    assert len(set(said)) == 7 and not any('비밀' in text for text in said)
+
+
+@pytest.fixture
+def config():
+    """실제 설정 파일을 읽는다."""
+    return yaml.safe_load((Path(__file__).parents[1] / 'vision/problems.yaml').read_text())
+
+
+def collect(monkeypatch, config, photos, side='left'):
+    """photos에 적은 (쪽, 번호, 온전한지) 목록이 사진마다 보인 것처럼 PageGrader에 넣는다."""
+    def find(image, read, settings, given):
+        """사진 대신 정해 둔 문제를 돌려준다."""
+        assert given == side
+        return [(Problem(number, page, (0, 0, 400, 60), (10, 10, 36, 30), whole), np.zeros((60, 400, 3), np.uint8))
+                for page, number, whole in next(taken)]
+    taken = iter(photos)
+    monkeypatch.setattr(page_grader, 'cut_problems', find)
+    grader = PageGrader(lambda image, length: 'x+1=3 x=2', config, side)
+    for index in range(len(photos)):
+        grader.add(np.zeros((720, 1280, 3), np.uint8), str(index))
+    return grader
+
+
+def test_numbers(monkeypatch, config):
+    """한 장에서만 보인 번호와 옆쪽 번호는 버리고, 중간에 빠졌거나 잘리기만 한 번호는 남기는지 확인한다."""
+    usual = [(0, 1, True), (0, 2, True), (0, 4, True), (0, 5, False), (1, 7, True)]
+    grader = collect(monkeypatch, config, [usual + [(0, 27, True)]] + [usual] * 4)
+    assert list(grader.numbers(0)) == [1, 2, 3, 4, 5] and not grader.numbers(1)
+    graded = {number: (grade.state, grade.reason) for number, (_, grade) in grader.grade(0).items()}
+    assert graded == {**dict.fromkeys((1, 2, 4), ('CORRECT', '')), **dict.fromkeys((3, 5), ('UNCERTAIN', MISSING))}
+
+
+def test_empty_page(monkeypatch, config):
+    """문제가 하나도 안 보이면 빈 결과를 반환하는지 확인한다."""
+    assert collect(monkeypatch, config, [[]] * 5).grade(0) == {}

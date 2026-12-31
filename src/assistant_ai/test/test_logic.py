@@ -1,9 +1,10 @@
-"""의도 분류, LLM 답의 변환, 모의 풀이의 정상·실패 입력을 검사한다."""
+"""의도 분류, LLM 답의 변환, 풀이 결과의 정상·실패 입력을 검사한다."""
 from pathlib import Path
 
 import pytest
 import yaml
 
+from assistant_ai.equation import add_ask
 from assistant_ai.intent import KEYWORDS as KEYS
 from assistant_ai.intent import ask_number, ask_page, choose, find_number, find_page, interpret
 from assistant_ai.llm import to_sentences
@@ -12,12 +13,10 @@ from assistant_ai.solver import introduce, solve
 CONFIG = yaml.safe_load((Path(__file__).parents[1] / 'config/ai.yaml').read_text())
 CONFIG = CONFIG['/**']['ros__parameters']
 KEYWORDS = {key: CONFIG[key.lower() + '_keywords'] for key in KEYS}
-EXAMPLE = {'problem': '2x+3=11', 'explanation': 'e', 'answer': 'x=4',
-           'board_lines': ['x=4']}
 
 
 @pytest.mark.parametrize('text,expected', [
-    ('다 풀었어요.', ('GRADE', '', '')), ('정리해주세요', ('CLEANUP', '', '')),
+    ('다 풀었어요.', ('GRADE', '', '')), ('왼쪽 다풀었어', ('GRADE', '', '')), ('오른쪽 다 풀었어요', ('GRADE', '', '')), ('다 풀었어', ('GRADE', '', '')), ('정리해주세요', ('CLEANUP', '', '')),
     ('3번 힌트 주세요', ('HINT', '', '3')), ('12번 풀어주세요', ('SOLVE', '', '12')),
     *((text, ('UNKNOWN', '', '')) for text in (
         '안녕', '채점해 주세요', '아직 다 풀었어요', '힌트 주세요', '번 힌트 주세요', '풀어주세요',
@@ -81,13 +80,15 @@ def test_llm_nothing():
 
 
 def test_solve():
-    """계산식과 예제는 해설과 판서 줄을 함께 주고 다른 문제는 거절하는지 확인한다."""
-    assert solve('2x + 3 = 11', EXAMPLE, '안내')['check_state'] == 'PASSED'
-    real = solve('(-2)^2 \\times 3', EXAMPLE, '안내')
-    assert real['answer'] == '12' and real['board_lines']
-    assert real['explanation'].split('\n')[0] == '안내' and real['explanation'].count('\n') >= 1
-    other = solve('x+1=2', EXAMPLE, '안내')
-    assert other['code'] == 'NOT_IMPLEMENTED' and 'board_lines' not in other
+    """계산식, 방정식, ○×문제는 안내·해설·판서 줄을 주고 모르는 문제는 판서 줄 없이 거절하는지 확인한다."""
+    for text, answer, lines in (('(-2)^2 \\times 3', '12', ['4×3', '=12']), ('2x + 3 = 11', 'x=4', ['2x=11-3', '2x=8', 'x=4']),
+                                (add_ask('x+5=3-8x', 'linear'), '○', ['9x+2=0']), (add_ask('4x-7', 'linear'), '×', [])):
+        real = solve(text, '안내')
+        assert (real['check_state'], real['answer'], real['board_lines']) == ('PASSED', answer, lines)
+        assert real['explanation'].split('\n')[0] == '안내' and 2 <= real['explanation'].count('\n') <= 5
+    for text in ('x^2=4', '어떤 수 x의 4배에서 5를 뺀 값은 7과 같다.', add_ask('x+5=3-8x', 'unknown'), ''):
+        other = solve(text, '안내')
+        assert other['code'] == 'NOT_IMPLEMENTED' and 'board_lines' not in other
 
 
 def test_introduce():

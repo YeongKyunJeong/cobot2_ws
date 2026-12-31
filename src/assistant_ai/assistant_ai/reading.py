@@ -4,6 +4,9 @@ import re
 DIGITS = '영일이삼사오육칠팔구'
 SIGNS = {'×': '곱하기', '÷': '나누기', '+': '더하기', '-': '빼기'}
 COUNTS = {'1': '한', '2': '두', '3': '세', '4': '네', '5': '다섯', '6': '여섯'}
+# '이x'로 두면 합성한 소리에서 숫자가 x에 묻혀 '2x'가 'x'로 들린다. 문자를 한글 이름으로 바꾸고 앞의 수와 띄우면 바르게 들린다
+LETTERS = dict(zip('abcdefghijklmnopqrstuvwxyz', (
+    '에이 비 씨 디 이 에프 지 에이치 아이 제이 케이 엘 엠 엔 오 피 큐 알 에스 티 유 브이 더블유 엑스 와이 제트').split()))
 NUMBER = r'\d+/\d+|\d+\.\d+|\d+'
 TOKEN = re.compile(rf'(?P<count>\d)개|\((?P<inside>-(?:{NUMBER})|{NUMBER})\)|(?P<bare>{NUMBER})|\^(?P<power>\d+)|(?P<sign>[×÷+\-=])')
 
@@ -33,13 +36,23 @@ def read_number(text):
     return read_integer(text)
 
 
+def add_particle(word, closed, opened):
+    """소리 내어 읽었을 때 받침이 있으면 closed, 없으면 opened를 붙인다. 예: '15' → '15를', '10' → '10을'
+
+    '으로'와 '로'는 받침이 ㄹ이어도 '로'다. 예: '7' → '7로'
+    """
+    last = (LETTERS.get(word) or read_number(word))[-1]
+    end = (ord(last) - 0xAC00) % 28
+    return word + (closed if end and not (closed == '으로' and end == 8) else opened)
+
+
 def to_speech(text):
-    """문장 속 수식을 한글로 바꾼다. 뺄셈의 '-'는 '빼기', 음수의 '-'는 '마이너스'로 구분한다."""
+    """문장 속 수식과 문자를 한글로 바꾼다. 뺄셈의 '-'는 '빼기', 음수의 '-'는 '마이너스'로 구분한다."""
     words, place, after_value = [], 0, False
     for found in TOKEN.finditer(text):
         between = text[place:found.start()]
         words.append(between)
-        after_value = between.rstrip()[-1:] in tuple('xy') or after_value and not between.strip()
+        after_value = bool(re.search(r'[a-z)]\s*$', between)) or after_value and not between.strip()
         place = found.end()
         if found['count']:
             word, after_value = COUNTS.get(found['count'], read_integer(found['count'])) + ' 개', False
@@ -51,6 +64,7 @@ def to_speech(text):
         elif found['sign'] == '=':
             last = ''.join(words).rstrip()[-1:]
             words = [''.join(words).rstrip()]
+            last = LETTERS.get(last, last)[-1:]
             word, after_value = '은 ' if '가' <= last <= '힣' and (ord(last) - 0xAC00) % 28 else '는 ', False
         elif after_value:
             word, after_value = f' {SIGNS[found["sign"]]} ', False
@@ -59,4 +73,5 @@ def to_speech(text):
             if text[place:place + 1].isalpha():
                 word = word.strip()
         words.append(word)
-    return re.sub(r' +', ' ', ''.join(words) + text[place:]).strip()
+    spoken = re.sub(r'(?<![A-Za-z])[a-z]{1,2}(?![A-Za-z])', lambda found: f' {" ".join(LETTERS[letter] for letter in found[0])}', ''.join(words) + text[place:])
+    return re.sub(r' +', ' ', spoken).strip()

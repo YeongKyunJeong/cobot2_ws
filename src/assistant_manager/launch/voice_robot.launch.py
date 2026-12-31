@@ -16,6 +16,7 @@ ARGUMENTS = {
     'robot_mode': ('sim', 'off는 로봇 없이 해석만, sim은 모의 로봇, real은 실제 로봇'),
     'control_mode': ('', 'vision 또는 grasp. 비우면 robot_server.yaml의 값'),
     'voice': ('false', '음성 노드로 듣고 말할지 여부'),
+    'grade': ('false', '이 PC에서 페이지 채점 노드를 띄울지 여부. ai:=true, voice:=true와 함께 쓴다'),
     'ai': ('true', '이 PC에서 AI 노드를 띄울지 여부. Docker 등에서 이미 실행 중이면 false'),
     'robot_server': ('true', '이 PC에서 로봇 서버를 띄울지 여부. 로봇 PC에서 실행 중이면 false')}
 
@@ -30,9 +31,11 @@ def include(package, name, **arguments):
 def start(context):
     """인자를 모두 검사한 뒤 띄울 구성을 반환한다."""
     values = {name: LaunchConfiguration(name).perform(context) for name in ARGUMENTS}
-    for name in ('voice', 'ai', 'robot_server'):
+    for name in ('voice', 'grade', 'ai', 'robot_server'):
         if values[name] not in ('true', 'false'):
             raise ValueError(f'{name}는 true 또는 false여야 합니다. 받은 값: "{values[name]}"')
+    if values['grade'] == 'true' and 'false' in (values['ai'], values['voice']):
+        raise ValueError('grade:=true는 ai:=true, voice:=true와 함께 써야 합니다.')
     robot_mode = values['robot_mode']
     control_mode = choose_modes(robot_mode, values['control_mode'], load_settings(
         get_package_share_directory('assistant_robot')))
@@ -44,7 +47,8 @@ def start(context):
                 'use_speak': values['voice'] == 'true',
                 'robot_mode': ParameterValue(robot_mode, value_type=str)}])]
     if values['ai'] == 'true':
-        actions.append(include('assistant_ai', 'ai.launch.py', voice=values['voice']))
+        actions.append(include('assistant_ai', 'ai.launch.py', voice=values['voice'],
+                               grade=values['grade']))
     if values['robot_server'] == 'true':
         actions.append(include('assistant_robot', 'robot_server.launch.py',
                                robot_mode=robot_mode, control_mode=control_mode))

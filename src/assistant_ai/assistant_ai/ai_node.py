@@ -20,10 +20,6 @@ class AiNode(Node):
         super().__init__('ai_worker')
         self.keywords = {key: self.param(key.lower() + '_keywords', Parameter.Type.STRING_ARRAY)
                          for key in KEYWORDS}
-        self.example = {key: self.param('example_' + key, Parameter.Type.STRING)
-                        for key in ('problem', 'explanation', 'answer')}
-        self.example['board_lines'] = self.param(
-            'example_board_lines', Parameter.Type.STRING_ARRAY)
         self.intro = self.param('solve_intro', Parameter.Type.STRING)
         self.servers_ = [
             ActionServer(self, InterpretRequest,
@@ -53,8 +49,7 @@ class AiNode(Node):
     def on_solve(self, goal):
         """풀이 목표 콜백. 시작 안내를 붙인 풀이 결과를 반환한다."""
         problem = goal.request.problem
-        result = SolveProblem.Result(**solve(
-            problem.text, self.example, introduce(problem.problem_number, self.intro)))
+        result = SolveProblem.Result(**solve(problem.text, introduce(problem.problem_number, self.intro)))
         goal.succeed()
         return result
 

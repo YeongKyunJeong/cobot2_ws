@@ -2,6 +2,7 @@
 import re
 
 READINGS = {'+': ' 더하기 ', '-': ' 빼기 ', '²': ' 제곱'}
+ROBOT_STOPPED = '로봇이 멈췄어요. 가까이 가지 말고 관리자에게 알려 주세요.'
 NOT_READY = '로봇이 준비되지 않아서 요청을 끝내지 못했어요.'
 # 결과 코드별로 말할 문장. 없는 코드는 상태의 설명에서 끝의 괄호를 빼고 읽는다
 SPOKEN_FAILURES = {
@@ -9,6 +10,15 @@ SPOKEN_FAILURES = {
                      'INVALID_GOAL'), NOT_READY),
     'NOT_FOUND': '물건을 찾지 못했어요.', 'INVALID_ITEMS': '그 물건은 아직 옮길 수 없어요.',
     'VERIFY_FAILED': '물건이 제대로 놓였는지 확인하지 못했어요.'}
+GRADE_WAIT = '사진을 다 찍었어요. 채점하는 데 몇 분 걸려요. 잠시만 기다려 주세요.'
+GRADE_NOTICE = '채점 중입니다.'  # 채점이 길어질 때 일정한 간격으로 읽는다
+# 채점이 실패한 코드별로 말할 문장. 없는 코드는 GRADE_FAILED를 읽는다
+GRADE_FAILED = '채점을 끝내지 못했어요. 다시 말해 주세요.'
+GRADE_FAILURES = {
+    **dict.fromkeys(('SERVER_UNAVAILABLE', 'ROBOT_NOT_READY', 'NOT_IMPLEMENTED'),
+                    '채점할 준비가 안 됐어요. 관리자에게 알려 주세요.'),
+    'SCAN_FAILED': '페이지를 찍지 못했어요. 책이 바로 놓여 있는지 확인하고 다시 말해 주세요.',
+    'PAGE_UNREADABLE': '페이지가 잘 안 보여요. 책을 바로 놓고 다시 말해 주세요.'}
 
 
 def topic_particle(text):
@@ -57,7 +67,21 @@ def failure_sentence(state):
     if state.intent not in ('PREPARE', 'FETCH', 'RETURN', 'CLEANUP'):
         return ''
     if state.phase == 'BLOCKED':
-        return '로봇이 멈췄어요. 가까이 가지 말고 관리자에게 알려 주세요.'
+        return ROBOT_STOPPED
     if state.phase != 'FAILED':
         return ''
     return SPOKEN_FAILURES.get(state.code) or re.sub(r'\s*\([^()]*\)$', '', state.detail)
+
+
+def announcement(state):
+    """질문이 아닌데 음성으로 읽을 문장을 반환한다. 읽을 것이 없으면 빈 문자열이다.
+
+    채점은 기다려 달라는 안내, AI가 만든 결과 요약, 실패 사유를 읽는다. 힌트는 줄 힌트가 없을 때만 읽는다. 힌트 자체는
+    HintFlow가 단계로 말한다. 나머지 작업은 실패만 읽는다.
+    """
+    if state.intent == 'HINT':
+        return state.detail if (state.phase, state.code) == ('FAILED', 'NO_HINT') else ''
+    if state.intent != 'GRADE':
+        return failure_sentence(state)
+    return {'GRADING': GRADE_WAIT, 'SUCCEEDED': state.detail, 'BLOCKED': ROBOT_STOPPED,
+            'FAILED': GRADE_FAILURES.get(state.code, GRADE_FAILED)}.get(state.phase, '')

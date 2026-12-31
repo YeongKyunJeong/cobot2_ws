@@ -1,16 +1,16 @@
-"""액션 목표 하나를 비동기로 보내고 추적한다. AI 노드의 해석·풀이·음성 실행기를 담는다.
+"""액션 목표 하나를 비동기로 보내고 추적한다. AI 노드의 해석·풀이·채점·음성 실행기를 담는다.
 
-출력: ai/interpret·ai/solve·ai/speak 목표와 취소 요청. 콜백 안에서 기다리지 않고 tick으로 시간을 확인한다.
+출력: ai/interpret·ai/solve·ai/grade·ai/speak 목표와 취소 요청. 콜백 안에서 기다리지 않고 tick으로 시간을 확인한다.
 AI 계산은 움직이는 장비가 없으므로 서버가 사라져도 정지 미확인(BLOCKED)으로 다루지 않는다.
 로봇 동작의 정지·파지 판정은 robot_worker가 맡는다.
 """
 import uuid
 
 from action_msgs.msg import GoalStatus
-from assistant_interfaces.action import InterpretRequest, SolveProblem, Speak
+from assistant_interfaces.action import GradePage, InterpretRequest, SolveProblem, Speak
 from rclpy.action import ActionClient
 
-from .question import failure_sentence
+from .question import GRADE_NOTICE, announcement
 from .worker import Outcome
 
 STATUS = {GoalStatus.STATUS_SUCCEEDED: 'SUCCEEDED', GoalStatus.STATUS_CANCELED: 'CANCELED'}
@@ -152,11 +152,11 @@ class ActionCall:
 
 
 class ActionWorker:
-    """해석과 풀이 단계를 AI 노드의 액션으로 처리하는 실행기."""
+    """해석, 풀이, 안내 말하기, 채점 단계를 AI 노드의 액션으로 처리하는 실행기."""
 
-    def __init__(self, interpret, solve):
-        """interpret와 solve는 각 액션의 ActionPort다."""
-        self.interpret, self.solve = interpret, solve
+    def __init__(self, interpret, solve, say=None, grade=None):
+        """각 액션의 ActionPort를 받는다. 쓰지 않는 단계는 None으로 둔다."""
+        self.interpret, self.solve, self.say, self.grade = interpret, solve, say, grade
         self.calls = {}  # step_id: 진행 중인 ActionCall
 
     def describe(self, kind):
@@ -164,19 +164,26 @@ class ActionWorker:
         return 'AI 노드에 요청했습니다.'
 
     def start(self, step_id, kind, state, finish, request=None):
-        """작업 규칙이 단계를 시작할 때 호출한다. request는 풀이할 문항 원본이다."""
+        """작업 규칙이 단계를 시작할 때 호출한다. request는 풀이할 문항 원본이나 말할 문장이다."""
         ids = {'task_id': state.task_id, 'step_id': step_id}
         if kind == 'interpret':
             port, goal = self.interpret, InterpretRequest.Goal(**ids, text=state.request_text)
         elif kind == 'solve':
             port, goal = self.solve, SolveProblem.Goal(
                 **ids, observation_id=state.observation_id, problem=request)
+        elif kind == 'say':
+            port, goal = self.say, Speak.Goal(**ids, text=request)
+        elif kind == 'grade':
+            port, goal = self.grade, GradePage.Goal(
+                **ids, session_id=state.session_id, observation_id=state.observation_id)
         else:
             raise ValueError(f'AI 실행기가 모르는 단계입니다: {kind}')
 
         def done(outcome):
             """목표가 끝나면 목록에서 지우고 작업 규칙에 알린다."""
             self.calls.pop(step_id, None)
+            if kind == 'say' and outcome.status == 'SUCCEEDED' and not outcome.data['completed']:
+                outcome = Outcome('ABORTED', 'SPEAK_FAILED', '안내를 끝까지 말하지 못했습니다.')
             finish(step_id, outcome)
         call = ActionCall(port, goal, done)
         if not call.ended:
@@ -194,26 +201,33 @@ class ActionWorker:
 
 
 class Speaker:
-    """새 질문과 실패 사유를 한 번씩 음성으로 읽게 하는 객체. 재생 결과는 작업 상태를 바꾸지 않는다."""
+    """새 질문, 실패 사유, 채점 결과를 한 번씩 음성으로 읽게 하는 객체. 재생 결과는 작업 상태를 바꾸지 않는다."""
 
-    def __init__(self, port, tell_failure=False):
-        """port는 ai/speak의 ActionPort다. tell_failure면 물품 작업의 실패와 보류도 읽는다."""
-        self.port, self.tell_failure = port, tell_failure
-        self.spoken = ''  # 마지막으로 처리한 질문 ID나 실패한 작업 ID
+    def __init__(self, port, announce=False, notice_seconds=30.0):
+        """port는 ai/speak의 ActionPort다. announce면 물품 작업의 실패와 보류, 채점의 진행과 결과도 읽는다.
+
+        채점이 끝나지 않으면 notice_seconds마다 채점 중이라고 다시 말한다.
+        """
+        self.port, self.announce, self.notice_seconds = port, announce, notice_seconds
+        self.spoken = ''  # 마지막으로 처리한 질문 ID나 (작업 ID, phase)
+        self.spoken_at = port.now()  # 마지막으로 말하게 한 시각
         self.calls = []  # 재생 중이거나 중단을 기다리는 목표. 마지막이 최신이다
 
     def follow(self, state):
         """상태를 발행할 때마다 호출한다. 읽을 말이 바뀌면 이전 재생을 중단하고 새로 읽게 한다."""
-        failure = failure_sentence(state) if self.tell_failure else ''
-        current = state.prompt_id or failure and state.task_id
+        sentence = announcement(state) if self.announce else ''
+        current = state.prompt_id or sentence and (state.task_id, state.phase)
+        now = self.port.now()
         if current == self.spoken:
-            return
-        self.spoken = current
+            if not sentence or state.phase != 'GRADING' or now - self.spoken_at < self.notice_seconds:
+                return
+            sentence = GRADE_NOTICE
+        self.spoken, self.spoken_at = current, now
         for call in self.calls:
             call.cancel()
         if current:
             self.calls.append(ActionCall(self.port, Speak.Goal(
-                task_id=state.task_id, step_id=str(uuid.uuid4()), text=state.question or failure),
+                task_id=state.task_id, step_id=str(uuid.uuid4()), text=state.question or sentence),
                 self.done))
 
     def done(self, outcome):

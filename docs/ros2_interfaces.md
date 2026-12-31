@@ -72,7 +72,7 @@ string detail
 
 시연은 종류별 한 개를 대상으로 한다. `current_object_id`·`completed_ids`·`unresolved_ids`에는 `math_book`·`mechanical_pencil`·`eraser` 등 품목 종류 키를 넣는다. 검증한 대상만 완료로 표시하고 제외된 품목은 미확인으로 세지 않는다. 세션·관측·로봇 목표·피드백·`held_object_id`는 개별 ID(예시 `book_7`)를 사용한다. 같은 종류를 여러 개 이송하려면 표시 규칙을 다시 정한다. 후퇴는 `operation=RETREAT`, `phase=EXECUTING`, `stage=RETREATING`으로 구분한다.
 
-`grades`는 채점·힌트 작업에서만 채우고 정답은 넣지 않는다. HINT 요청 전에는 각 결과의 `hint`를 비워서 발행한다. `request_text`는 호출어 “선생님”을 뺀 요청 문장(예: “다 풀었어요”), `page`는 Scene에서 읽은 쪽수, `problem_number`는 HINT·SOLVE의 대상 문항이다. `check_state`는 SOLVE에서만 채우고, `answer`는 SOLVE의 `check_state=PASSED`일 때만 채운다. `phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
+`grades`는 채점·힌트 작업에서만 채우고 정답은 넣지 않는다. HINT 요청 전에는 각 결과의 `hint`를 비워서 발행한다. `request_text`는 호출어 “선생님”을 뺀 요청 문장(예: “다 풀었어요”), `page`는 교재에 인쇄된 쪽수(채점은 `GradeResult.page`, 풀이는 Scene에서 읽은 값), `problem_number`는 HINT·SOLVE의 대상 문항이다. `check_state`는 SOLVE에서만 채우고, `answer`는 SOLVE의 `check_state=PASSED`일 때만 채운다. `phase`는 전체 상태, `stage`는 하위 동작이다. 예를 들어 EXECUTING 중 LIFTING을 표시한다. `completed_ids`는 검증을 마친 품목이다. `WAITING_USER`에서만 질문 필드를 채운다. 질문이 끝나면 질문과 선택지를 지우고, 다음 작업으로 넘어갈 때 이전 문제와 풀이를 지운다. 원본 음성·전체 페이지·API 키는 상태에 포함하지 않는다.
 
 판서 경로만 확인한 작업은 `phase=PREVIEWED`, `code=PREVIEW_ONLY`로 종료하는 안을 제안한다. 결과를 표시할 때까지 해당 작업과 단계 ID를 유지한다. `RobotState.state=WRITING`은 실제 판서 중일 때만 쓴다.
 
@@ -170,6 +170,7 @@ sensor_msgs/RegionOfInterest roi
 
 ```text
 string candidate_id
+string page
 string problem_number
 string problem_text
 string student_answer
@@ -181,7 +182,9 @@ string[] concept_ids
 string[] cause_concept_ids
 ```
 
-`grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 INCORRECT와 BLANK 문항에 한 개씩 채점할 때 미리 만든다. INCORRECT에는 처음 잘못된 지점에서 다음 한 단계를, BLANK에는 풀이를 시작할 첫 단계를 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념으로 다음 단계를 안내한다. CORRECT와 UNCERTAIN에서는 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
+`page`는 교재에 인쇄된 쪽 번호(`130`)이고 읽지 못하면 비운다. `grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 채점할 때 미리 만드는 1~2문장이다. BLANK에는 핵심 개념과 첫 단계를, INCORRECT에는 마지막으로 맞은 곳과 그다음에 필요한 개념을 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념을 안내한다. UNCERTAIN은 인쇄된 문제를 믿을 수 있을 때만 같은 방법으로 만든다. 맞게 풀다가 답을 쓰지 않은 문항이 여기에 든다. CORRECT이거나 문제를 믿을 수 없거나 모르는 꼴이면 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
+
+`problem_text`는 `ai/solve`에 그대로 넘겨 풀이를 만들 수 있는 글이다. 안내문이 있어야 뜻이 정해지는 문제는 묻는 것을 뒤에 붙인다. 예: `x+5=3-8x (일차방정식이면 ○, 아니면 ×)`, `-6/7 (역수 구하기)`, `2x-7 (x=-3일 때 식의 값)`, `84 (소인수분해하기)`. `(안내문을 알 수 없음)`이나 `(○, ×로 답하기)`가 붙은 문제는 `ai/solve`가 `NOT_IMPLEMENTED`를 반환한다.
 
 ### msg/Scene.msg
 
@@ -353,7 +356,7 @@ string detail
 string stage
 ```
 
-AI는 `observation_id`로 촬영한 페이지를 찾는다. 해당 관측이 없으면 `STALE_OBSERVATION`을 반환하고 작업 관리자가 다시 촬영한다. 채점·피드백과 함께 힌트도 미리 만들어 반환한다. 작업 관리자는 해당 채점 시도와 문항에 연결해 힌트를 보관한다. HINT 요청 때 해당 힌트만 `TaskState.grades[].hint`로 웹에 표시하고 같은 문장을 `Speak`로 읽는다. 힌트를 위해 `grade`나 `solve`를 다시 호출하거나 판서를 요청하지 않는다. `code=OK`는 채점 처리가 끝났다는 뜻이며 모든 문항이 확정됐다는 뜻이 아니다.
+AI는 `observation_id`로 촬영한 페이지를 찾는다. 현재는 로봇이 저장한 사진 묶음의 이름(`left/20261230_180541`)이다. `detail`에는 학생에게 들려줄 요약 문장을 담으며 정답은 넣지 않는다. 해당 관측이 없으면 `STALE_OBSERVATION`을 반환하고 작업 관리자가 다시 촬영한다. 채점·피드백과 함께 힌트도 미리 만들어 반환한다. 작업 관리자는 해당 채점 시도와 문항에 연결해 힌트를 보관한다. HINT 요청 때 해당 힌트만 `TaskState.grades[].hint`로 웹에 표시하고 같은 문장을 `Speak`로 읽는다. 힌트를 위해 `grade`나 `solve`를 다시 호출하거나 판서를 요청하지 않는다. `code=OK`는 채점 처리가 끝났다는 뜻이며 모든 문항이 확정됐다는 뜻이 아니다.
 
 ### action/Speak.action · 신규 제안
 
@@ -389,7 +392,7 @@ string detail
 string stage
 ```
 
-`check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. `board_lines`에는 숫자, `x`, `+`, `-`, `=`, `²`, 공백만 쓴다. `²`는 숫자나 `x` 바로 뒤에만 쓸 수 있다. 괄호·분수·루트는 실물에서 확인한 뒤 추가하고, 그 전에는 음성으로 설명한다. `explanation`은 음성 해설로도 읽으므로 말로 들었을 때 이해되는 문장으로 쓴다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
+`check_state`는 PASSED / FAILED / UNKNOWN이다. 검산을 통과하고 판서할 줄이 있을 때만 WRITE를 검토한다. `board_lines`는 최대 3줄이고 로봇의 `math_font.write_math`가 받는 LaTeX이다. 숫자, 문자, `+`, `-`, `×`, `=`, 괄호, `\frac{}{}`를 쓴다. 예: `\left(-\frac{9}{20}\right)×2`. 말로만 설명하는 ○×문제는 빈 목록이다. 이때는 판서 없이 음성만 재생한다. `explanation`은 음성 해설로도 읽으므로 말로 들었을 때 이해되는 문장으로 쓴다. AI가 반환하는 내용에는 로봇 좌표나 드라이버 호출이 없다.
 
 ### action/ExecuteMotion.action (설계 초안, 미구현)
 

@@ -5,14 +5,14 @@
         .venv/bin/python scripts/page_scan.py hover    5 cm 더 높은 곳에서 훑는 시늉을 하고 HOME. 찍지 않는다
         .venv/bin/python scripts/page_scan.py scan     종이 앞 210 mm(좁으면 220까지)에서 훑으며 찍고 HOME
         --page left 또는 right   한 쪽만 훑는다. 못 읽은 쪽을 다시 훑을 때 쓴다
-        --shots 20               단마다 찍을 장수. 안 적으면 왼쪽 30(한 쪽에 60장), 오른쪽 15(30장)
+        --shots 20               단마다 찍을 장수. 안 적으면 30(한 쪽에 60장)
 
 모두 HOME에서 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
 왼쪽과 오른쪽은 문제를 푸는 사람 기준이다. 사람은 -Y 쪽에 앉으므로 왼쪽 쪽은 X가 작은 쪽, 쪽의 위는 Y가 큰 쪽이다.
 두 쪽 모두 왼쪽 단의 맨 위에서 시작해 오른쪽 단의 맨 아래에서 끝난다. 단마다 위에서 아래로 훑으며, 사진 번호도 위가 01이다.
 단 사이는 HOME을 거치지 않고 바로 옮긴다. 단마다 가운데를 화면 가운데에 두고 종이를 정면으로 본다.
 책등 옆처럼 많이 휜 단은 세로로 두 줄(a, b)로 나눠, 줄마다 깊이로 잰 각도에 맞춰 절반씩 찍는다.
-찍을 때는 글씨가 번지지 않게 멈춘다. 사진은 바로 읽을 수 있게 180도 돌려 PHOTOS/scan_id에 left_1_01.png처럼 남긴다. 나눈 단은 left_2a_01.png, left_2b_01.png다.
+찍을 때는 글씨가 번지지 않게 멈춘다. 사진은 바로 읽을 수 있게 180도 돌려 쪽마다 다른 폴더(PHOTOS/left/scan_id, PHOTOS/right/scan_id)에 left_1_01.png처럼 남긴다. 나눈 단은 left_2a_01.png, left_2b_01.png다.
 집게는 96 mm로 연 채 훑는다. RG2는 닫을수록 손끝이 내려와, 닫으면 손끝이 종이에서 2 mm까지 가까워진다.
 
 비전에 보내는 신호: TOPIC에 std_msgs/String으로 JSON을 보낸다. 예) {"event": "start", "page": "left", "column": 1, ...}
@@ -51,12 +51,12 @@ DISTANCES_MM = (NEAR_MM, 215., 220.)  # 집게가 종이와 가까우면 비전�
 EDGE_MM = 10.                 # 쪽의 위와 아래가 화면 안으로 들어올 여유
 RAISES_MM = (0., 40., 80., 120.)  # HOME으로 갈 때 먼저 위로 빼 볼 높이
 CLEAR_MM = 20.                # 집게와 카메라가 책, 연필꽂이에서 떨어져 있어야 하는 거리
-PAGE_SHOTS = dict(left=30, right=15)  # 단마다의 기본 장수. 왼쪽 쪽은 맨 위와 맨 아래 문제가 2~3장에만 찍혀 늘렸다(2026-12-30).
+PAGE_SHOTS = dict(left=30, right=30)  # 단마다의 기본 장수. 15장이면 맨 위와 맨 아래 문제가 몇 장에만 찍혀 늘렸다(2026-12-30, 오른쪽은 AI 담당 요청).
 SHOTS = (2, 40)               # 받아들이는 단마다의 장수
 SETTLE_S = .25                # 멈춘 뒤 이만큼 지나 들어온 사진만 쓴다.
 STEP = dict(line_speed_mm_s=60., line_acc_mm_s2=200.)   # 찍는 자리 사이(약 11 mm)를 옮기는 속도. 멈춰서 찍으므로 글씨가 번지지 않는다.
 MOVE = dict(joint_speed_deg_s=60., joint_acc_deg_s2=80.)  # 큰 이동. 펜, 지우개 작업과 같다.
-KEEP_SCANS = 20               # 훑은 사진은 최근 것만 이만큼 남긴다. 한 쪽에 40 MB쯤이다.
+KEEP_SCANS = 20               # 훑은 사진은 쪽마다 최근 것만 이만큼 남긴다. 한 번에 55 MB쯤이다.
 LAST = PHOTOS/'last_book.json'  # 지난번 책 자리. 다음에는 여기부터 봐서 한 번에 찾는다.
 PAGES = dict(left='왼쪽', right='오른쪽')
 
@@ -441,7 +441,7 @@ class Shooter:
 
     def __init__(self, node, camera, scan_id, shots):
         from sensor_msgs.msg import Image
-        self.node, self.folder, self.shots, self.frames = node, PHOTOS/scan_id, shots, []
+        self.node, self.scan_id, self.folder, self.shots, self.frames = node, scan_id, None, shots, []
         self.saver, self.saving = ThreadPoolExecutor(1), []
         self.sub = node.create_subscription(Image, camera+'/color/image_raw', self.keep, 1)
 
@@ -473,10 +473,11 @@ class Shooter:
 
     def shoot(self, key, number):
         """한 장 찍고 저장할 경로를 반환한다. 저장은 로봇이 다음 자리로 가는 동안 뒤에서 한다. number는 쪽의 위에서부터 센 번호다."""
+        self.folder = PHOTOS/key[0]/self.scan_id  # 왼쪽 쪽과 오른쪽 쪽을 다른 폴더에 둔다.
         photo = self.take()
         if not self.folder.exists():
             self.folder.mkdir(parents=True)
-            clean_old(PHOTOS)
+            clean_old(self.folder.parent)
         path = self.folder/f'{key[0]}_{key[1]}{key[2]}_{number:02d}.png'
         self.saving.append(self.saver.submit(save_upright, path, photo))
         return str(path)
@@ -683,7 +684,7 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('find', 'hover', 'scan'))
     parser.add_argument('--page', choices=('both', *PAGES), default='both')
-    parser.add_argument('--shots', type=int, help='단마다 찍을 장수. 안 적으면 왼쪽 30, 오른쪽 15')
+    parser.add_argument('--shots', type=int, help='단마다 찍을 장수. 안 적으면 30')
     parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()

@@ -114,6 +114,13 @@ def test_small_digits_are_not_number(config):
     assert find_marks(find_ink(image, config), config) == []
 
 
+@pytest.mark.parametrize('width, found', [(16, True), (13, False)])
+def test_narrow_number(config, ink, width, found):
+    """1이 가늘어 폭이 좁은 01과 11도 번호 후보로 찾는지 확인한다. 높이는 21픽셀이다."""
+    ink[100:121, 80:86] = ink[100:121, 80 + width - 6:80 + width] = 1
+    assert find_marks(ink, config) == ([(80, 100, 80 + width, 121)] if found else [])
+
+
 @pytest.mark.parametrize('second, complete', [('(2)', True), ('②', True), ('x', False)])
 def test_parts_after_blank(config, second, complete):
     """(1) 아래에 긴 빈 곳이 있어도 (2)까지 자르고, (2)를 못 찾으면 온전하지 않다고 하는지 확인한다."""

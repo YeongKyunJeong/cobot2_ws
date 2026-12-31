@@ -64,7 +64,7 @@ ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{t
 
 모의 단계의 `detail`은 `모의 실행`으로, AI에 요청한 단계는 `AI 노드에 요청했습니다.`로 표시합니다. `PREVIEWED`는 실제 판서 성공이 아니며 SVG도 만들지 않습니다.
 
-`hybrid:=true`에서는 해석과 풀이가 AI 노드의 결과로 정해집니다. 현재 AI 노드는 `2x+3=11`만 풀 수 있어 4번은 `CHECK_FAILED`가 아니라 `NOT_IMPLEMENTED`로 끝납니다. 모의 관측에는 YAML의 문항을 그대로 씁니다.
+`hybrid:=true`에서는 해석과 풀이가 AI 노드의 결과로 정해집니다. AI 노드가 문제를 직접 계산하므로 4번은 `CHECK_FAILED`가 아니라 `x=2`로 풀립니다. AI가 모르는 꼴의 문제는 `NOT_IMPLEMENTED`로 끝납니다. 모의 관측에는 YAML의 문항을 그대로 씁니다.
 
 ## HMI 없이 음성으로 물건 옮기기
 
@@ -87,7 +87,8 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | --- | --- | --- |
 | `robot_mode` | `sim` | `off`는 해석만, `sim`은 모의 로봇, `real`은 실제 로봇. `real`은 아래처럼 로봇 서버를 따로 실행해야 합니다. |
 | `control_mode` | 없음 | `vision` 또는 `grasp`. 생략하면 [robot_server.yaml](../assistant_robot/config/robot_server.yaml)의 값을 쓰고, 그것도 비었으면 시작하지 않습니다. |
-| `voice` | `false` | 마이크로 듣고 질문과 실패 사유를 말합니다. |
+| `voice` | `false` | 마이크로 듣고 질문, 실패 사유, 채점 결과를 말합니다. |
+| `grade` | `false` | 페이지 채점 노드를 함께 띄웁니다. `voice:=true`, `ai:=true`와 함께 씁니다. [음성으로 채점하기](#음성으로-채점하기) |
 | `ai` | `true` | AI를 Docker 등에서 이미 실행 중이면 `false`로 둡니다. |
 | `robot_server` | `true` | 로봇 PC에서 서버를 따로 실행하면 `false`로 둡니다. |
 
@@ -110,7 +111,57 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 - 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
 - **책 반납은 지원하지 않습니다.** 펜과 지우개만 정리하고 책은 `unresolved_ids`에 남겨 `NOT_IMPLEMENTED`로 끝냅니다. 따라서 책을 가져온 세션은 "정리해 주세요"로 닫히지 않습니다. 새 세션이 필요하면 현장을 확인하고 다시 시작합니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
 - 로봇 상태가 `server_lost_seconds` 동안 새로 오지 않거나 결과와 상태가 다르면 `BLOCKED`로 두고 다음 품목을 보내지 않습니다. 성공은 같은 `task_id`·`step_id`의 상태가 `READY`이고 `can_execute=true`일 때만 인정합니다.
-- 풀이, 채점, 힌트는 이 구성에서 `NOT_IMPLEMENTED`입니다.
+- 풀이는 이 구성에서 `NOT_IMPLEMENTED`입니다. 채점과 힌트는 `voice:=true`일 때만 됩니다.
+
+## 음성으로 채점하기
+
+"선생님, 다 풀었어요"라고 하면 로봇이 그 쪽을 촬영하고, AI가 채점한 결과를 말합니다. `voice_robot.launch.py`에서 `voice:=true`일 때만 연결합니다. 물러나 달라고 말할 수 없으면 로봇을 움직이지 않기 위해서입니다.
+
+| 순서 | `phase` · `stage` | 하는 일 | 말 |
+| --- | --- | --- | --- |
+| 1 | `WAITING_USER` · `SELECT_PAGE` | 요청문에 "왼쪽"이나 "오른쪽"이 없을 때만 묻기. 음성 노드는 보내기 전에 먼저 묻습니다 | "왼쪽 페이지인가요, 오른쪽 페이지인가요?" |
+| 2 | `EXECUTING` · `SPEAKING` | 안내를 끝까지 말하기 | "촬영할게요. 책에서 손을 떼고 물러나 주세요." |
+| 3 | `EXECUTING` · `VIEWING` | [page_scan_wait.py](../../scripts/page_scan_wait.py)에 촬영 요청. **Enter 없이 3초 뒤 로봇이 움직입니다** | 없음 |
+| 4 | `GRADING` · `GRADE` | `ai/grade`에 사진 묶음의 채점 요청 | "사진을 다 찍었어요. 채점하는 데 몇 분 걸려요. 잠시만 기다려 주세요." 그 뒤 30초마다 "채점 중입니다." |
+| 5 | `SUCCEEDED` | `grades`에 문항별 결과, `page`에 인쇄된 쪽 번호(못 읽으면 빈 글), `detail`에 요약 문장 | "채점했어요. 아홉 문제 중 다섯 문제를 맞았어요. …" |
+
+로봇 없이 시험하기 — 가짜 촬영기가 이 PC에 저장된 사진을 지금 찍은 것처럼 알립니다. 도메인과 탐색 범위는 위와 같이 맞춥니다.
+
+```bash
+ros2 launch assistant_manager voice_robot.launch.py robot_mode:=sim control_mode:=vision voice:=true grade:=true
+python3 src/assistant_ai/vision/scan_replay.py    # 다른 터미널
+```
+
+실제 로봇으로 실행하기 — **아직 로봇과 이어서 확인하지 않았습니다.** 비상정지를 누를 사람이 곁에 있을 때만 켭니다. 채점 노드는 사진 폴더를 직접 읽으므로 2번은 1번과 같은 PC에서 실행합니다.
+
+```bash
+# 1. 로봇 드라이버와 카메라를 켠 PC
+source scripts/pen_env.bash && .venv/bin/python scripts/page_scan_wait.py
+# 2. 같은 PC. cobot2_ws에서 실행하고 도메인과 RMW를 1번과 같게 맞춘다
+ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mode:=vision robot_server:=false voice:=true grade:=true
+```
+
+- **시작 전 확인:** 촬영 프로그램이나 채점 노드가 꺼져 있으면 물러나라고 말하기 전에 `ROBOT_NOT_READY`나 `SERVER_UNAVAILABLE`로 끝냅니다. 로봇 서버가 켜져 있고 로봇이 물건을 들었거나 정지 상태면 `BLOCKED`입니다.
+- **취소:** 촬영 프로그램에 취소가 없어, 촬영 중에 취소하면 다 찍고 돌아온 뒤 `CANCELED`가 됩니다. 위험하면 비상정지를 누릅니다. 채점 중 취소는 바로 멈춥니다.
+- **채점 중 안내:** 촬영이 끝났는데 채점이 `grade_notice_seconds`(30초) 안에 끝나지 않으면 "채점 중입니다."라고 말하고, 끝날 때까지 같은 간격으로 되풀이합니다. 채점은 1분 넘게 걸리는데 아무 말이 없으면 로봇이 멈춘 것으로 보이기 때문입니다. 2026-12-30에 잰 채점 시간(95초, 141초)이면 서너 번 말합니다. 30초는 **임시값**이며 실제로 들어 보고 정합니다. 결과가 나오면 하던 안내를 끊고 결과를 말합니다.
+- **실패:** 촬영하지 못했으면 `SCAN_FAILED`이고 이유는 `detail`에 있습니다. 촬영 프로그램이 도중에 꺼지거나 `scan_limit_seconds`(240초) 안에 끝나지 않으면 로봇이 멈췄는지 알 수 없으므로 `BLOCKED`, `ROBOT_LOST`로 둡니다. 2026-12-30 실제 촬영은 돌아오기까지 한 쪽에 1분 5~20초 걸렸습니다.
+- **토픽:** 이름은 [manager.yaml](config/manager.yaml)의 `scan_topic`에 있고 `page_scan.py`, `page_scan_wait.py`에 적힌 이름과 같아야 합니다. 시험이 이를 검사합니다. 로봇 담당이 임시로 정한 이름이라 바뀔 수 있습니다.
+
+## 음성으로 힌트 듣기
+
+채점한 뒤 "선생님, 7번 힌트 주세요"라고 하면 그 문항의 힌트를 말하고 `grades`에 그 문항 하나를 싣습니다. 힌트는 [AI가 채점할 때 만든 문장](../assistant_ai/README.md#힌트-만들기)이고 [hint_flow.py](assistant_manager/hint_flow.py)가 보관합니다. 다시 촬영하거나 채점하지 않으며 로봇도 움직이지 않습니다. 채점처럼 `voice:=true`일 때만 연결합니다.
+
+| 상황 | 동작 | 말 |
+| --- | --- | --- |
+| 힌트가 있는 문항 | `GRADING` · `SPEAKING` → `SUCCEEDED` | "7번 힌트예요. …" |
+| 같은 힌트를 또 부탁 | 다시 말하고 `code`를 `HINT_REPEATED`로 둠 | 위와 같음 |
+| 번호를 말하지 않았거나 그 쪽에 없는 번호 | `WAITING_USER`. 힌트가 있는 번호 가운데 고르게 함 | "몇 번 힌트를 드릴까요?" |
+| 채점한 적이 없음 | `WAITING_USER`. "네"면 같은 작업에서 채점을 시작 | "먼저 채점할까요?" |
+| 맞은 문항이거나 힌트를 만들지 못함 | `FAILED`, `NO_HINT` | "2번은 이미 맞은 문제예요." |
+
+- **공개 시점:** 채점 결과를 발행할 때는 `hint`를 비웁니다. 힌트가 있는지는 요청하기 전에 알 수 없습니다.
+- **두 쪽을 채점했을 때:** 쪽마다 따로 보관하고, 같은 번호가 있으면 가장 최근에 채점한 쪽의 힌트를 말합니다. 같은 쪽을 다시 채점하면 새 결과로 바꿉니다.
+- **지우는 때:** 학습 세션이 바뀌면 이전 힌트를 쓰지 않습니다. 작업 관리자를 다시 켜도 사라집니다.
 
 ## 교재 준비와 정리 시험
 
@@ -173,6 +224,8 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | `SERVER_LOST` | 처리 중이던 액션 서버가 사라지거나 다시 시작됨 |
 | `GOAL_REJECTED` | 액션 서버가 요청을 거절함 |
 | `ACTION_FAILED` | 액션이 사유 코드 없이 비정상 종료되거나 통신 오류가 남 |
+| `SCAN_FAILED` | 페이지를 촬영하지 못했거나, 촬영한 사진을 알려 오지 않음 |
+| `SPEAK_FAILED` | 물러나 달라는 안내를 끝까지 말하지 못해 촬영하지 않음 |
 | `ROBOT_LOST` | 동작 목표를 보낸 뒤 결과를 알 수 없거나 로봇 상태가 끊김. `BLOCKED`로 보류 |
 
 **물품 작업에서 작업 관리자가 만드는 코드** (04단계 [요청서](../../docs/planning/PM/04_교재_준비_정리_및_로봇_비전_연동_개발_요청서.md))
@@ -202,9 +255,11 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | [item_flow.py](assistant_manager/item_flow.py) | 준비·가져오기·정리 순서와 세션의 원래 칸 기록 |
 | [delivery_flow.py](assistant_manager/delivery_flow.py) | 로봇이 스스로 찾아 옮길 때의 순서와 위치 기록 |
 | [items.py](assistant_manager/items.py) | 품목 목록 변환, 관측과 파지 기준점 검사 |
+| [grade_flow.py](assistant_manager/grade_flow.py) | 채점의 안내, 촬영, 채점 순서 |
+| [scan_worker.py](assistant_manager/scan_worker.py) | 페이지 촬영 요청, 결과와 사진 묶음 이름 받기 |
 | [robot_worker.py](assistant_manager/robot_worker.py) | 관측·동작 액션 요청, 로봇 상태 감시, 정지·보유 판정 |
 | [book_test_node.py](assistant_manager/book_test_node.py) | 시험용 모의 비전·로봇 서버 |
-| [question.py](assistant_manager/question.py) | 질문과 실패 안내 문장, 선택지 문구 |
+| [question.py](assistant_manager/question.py) | 질문, 실패와 채점 안내 문장, 선택지 문구 |
 
 ```bash
 colcon test --packages-select assistant_manager --event-handlers console_direct+
@@ -230,4 +285,4 @@ colcon test-result --test-result-base build/assistant_manager --verbose
 | 책 반납 지원 | `manager.yaml`의 `return_items`와 로봇 서버의 지원 품목 |
 | 그리퍼 상태와 현장 확인이 필요한 코드 | `robot_worker.py`의 `EMPTY_GRIPS`, `UNSAFE_CODES`, `judge_motion()` |
 
-미구현 범위는 실제 관측·이송·판서, 채점·힌트, `BLOCKED` 복구, 지우기, 학생 전환, 재시작 후 복구입니다.
+미구현 범위는 풀이용 관측·판서, `BLOCKED` 복구, 지우기, 학생 전환, 재시작 후 복구입니다.

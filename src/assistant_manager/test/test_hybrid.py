@@ -7,14 +7,14 @@ from collections import defaultdict
 import pytest
 import rclpy
 from action_msgs.msg import GoalStatusArray
-from assistant_interfaces.action import InterpretRequest, SolveProblem, Speak
+from assistant_interfaces.action import GradePage, InterpretRequest, SolveProblem, Speak
 from assistant_interfaces.srv import CancelTask
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.task import Future
 from support import (LATCHED, Client, launched, launched_manager, make_manager, reply, settle,
                      submit)
 
-KINDS = {'interpret': InterpretRequest, 'solve': SolveProblem, 'speak': Speak}
+KINDS = {'interpret': InterpretRequest, 'solve': SolveProblem, 'speak': Speak, 'grade': GradePage}
 SOLUTION = {'code': 'OK', 'answer': 'x=42', 'explanation': '시험 풀이', 'check_state': 'PASSED',
             'board_lines': ['x=40+2', 'x=42']}
 
@@ -34,7 +34,8 @@ class FakeAi:
         self.reject, self.abort, self.no_cancel = set(), set(), set()
         self.results = {
             'interpret': {'code': 'OK', 'intent': 'SOLVE', 'problem_number': '3'},
-            'solve': dict(SOLUTION), 'speak': {'code': 'OK', 'completed': True}}
+            'solve': dict(SOLUTION), 'speak': {'code': 'OK', 'completed': True},
+            'grade': {'code': 'OK', 'detail': '채점했어요.'}}
         self.servers = {}
         for name in kinds:
             self.open(name)
@@ -142,14 +143,14 @@ def check_real_ai(client):
     client.until(lambda: calls['solve'])
     assert len(calls['solve']) == 1
     assert (done.answer, done.check_state, done.code) == ('x=4', 'PASSED', 'PREVIEW_ONLY')
-    assert list(done.board_lines) == ['2x+3=11', '2x=8', 'x=4']
+    assert list(done.board_lines) == ['2x=11-3', '2x=8', 'x=4']
     assert 'SVG는 생성되지 않았습니다' in done.detail
 
-    # 고정 예제가 아닌 4번은 미구현이고, 연결하지 않은 의도도 성공이 아니다.
+    # 4번은 YAML에 적힌 틀린 답(x=3)이 아니라 AI가 계산한 답이다. 연결하지 않은 의도는 성공이 아니다.
     task = submit(client, 'r2', '4번 풀어 주세요').task_id
     assert reply(client, client.reach(task, 'WAITING_USER'), 'confirm') == 'OK'
-    failed = client.reach(task, 'FAILED')
-    assert (failed.code, failed.stage, failed.answer) == ('NOT_IMPLEMENTED', 'SOLVE', '')
+    done = client.reach(task, 'PREVIEWED')
+    assert (done.answer, list(done.board_lines)) == ('x=2', ['5x=9+1', '5x=10', 'x=2'])
     task = submit(client, 'r3', '다 풀었어요').task_id
     failed = client.reach(task, 'FAILED')
     assert (failed.intent, failed.code) == ('GRADE', 'NOT_IMPLEMENTED')

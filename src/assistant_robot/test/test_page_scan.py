@@ -232,18 +232,20 @@ def test_closed_gripper_stops_before_moving(monkeypatch):
         ps.drive(arm, SimpleNamespace(read=lambda: (0, 0, 40.)), spot, [('J', spot, '', None)], {}, None)
 
 
-def test_photos_are_saved_upright_before_the_end_signal(tmp_path):
+def test_photos_are_saved_upright_before_the_end_signal(tmp_path, monkeypatch):
     import cv2
+    monkeypatch.setattr(ps, 'PHOTOS', tmp_path)
     shooter = ps.Shooter.__new__(ps.Shooter)
-    shooter.folder, shooter.saver, shooter.saving = tmp_path, ps.ThreadPoolExecutor(1), []
+    shooter.scan_id, shooter.saver, shooter.saving = '20261230_180000', ps.ThreadPoolExecutor(1), []
     photo = np.zeros((72, 128, 3), np.uint8)
     photo[:10, :10] = 255
     shooter.take = lambda: photo
     path = shooter.shoot(('left', 2, 'b'), 3)
     shooter.finish()
-    assert path.endswith('left_2b_03.png')
+    assert path == str(tmp_path/'left/20261230_180000/left_2b_03.png')
     assert np.array_equal(cv2.imread(path), photo[::-1, ::-1])
-    shooter.folder = tmp_path/'none'
+    assert shooter.shoot(('right', 1, ''), 1) == str(tmp_path/'right/20261230_180000/right_1_01.png')
+    shooter.finish()
     shooter.saving = [shooter.saver.submit(ps.save_upright, tmp_path/'none'/'a.png', photo)]
     with pytest.raises(ValueError, match='저장하지 못함'):
         shooter.finish()
@@ -333,10 +335,11 @@ def test_book_that_cannot_be_measured_ends_at_home(monkeypatch, tmp_path, answer
     assert len(spots) == count and homes == [f'자리 {count}']
 
 
-def test_left_page_gets_more_photos():
+def test_both_pages_get_sixty_photos():
     shooter = ps.Shooter.__new__(ps.Shooter)
     shooter.shots = None
-    assert [shooter.count(k) for k in (('left', 1, ''), ('left', 2, 'a'), ('left', 2, 'b'), ('right', 1, ''))] == [30, 15, 15, 15]
+    assert [shooter.count(k) for k in (('left', 1, ''), ('left', 2, 'a'), ('left', 2, 'b'))] == [30, 15, 15]
+    assert [shooter.count(k) for k in (('right', 1, ''), ('right', 2, ''))] == [30, 30]
 
 
 @pytest.mark.parametrize('box, wanted', [((300, 400, 500, 700), 'NotSeen'), ((0, 300, 0, 500), 'cut')])

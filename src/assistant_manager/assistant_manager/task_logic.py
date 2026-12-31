@@ -24,14 +24,16 @@ def new_id():
 class TaskLogic:
     """작업 관리자의 판단을 맡는 객체. 현재 상태는 state에 있고 바뀔 때마다 on_change를 부른다."""
 
-    def __init__(self, worker, on_change, items=None):
+    def __init__(self, worker, on_change, items=None, grading=None):
         """worker는 하위 단계 실행기, on_change는 상태 발행 함수다. IDLE 상태로 시작한다.
 
-        items는 물품 준비·정리를 맡는 ItemFlow다. 없으면 해당 의도를 NOT_IMPLEMENTED로 끝낸다.
+        items는 물품 준비·정리를 맡는 ItemFlow, grading은 채점과 힌트를 맡는 GradeFlow다.
+        없으면 해당 의도를 NOT_IMPLEMENTED로 끝낸다.
         """
-        self.items = items
-        if items:
-            items.logic = self
+        self.items, self.grading = items, grading
+        for flow in (items, grading):
+            if flow:
+                flow.logic = self
         self.worker, self.on_change = worker, on_change
         self.state = TaskState(phase='IDLE', code='OK', detail=worker.describe(''))
         self.session_id = ''
@@ -175,12 +177,18 @@ class TaskLogic:
             self.not_implemented()
 
     def start_grade(self):
-        """채점 진입점. 촬영과 채점, 힌트 보관은 이후 단계에서 연결한다."""
-        self.not_implemented()
+        """채점 진입점. 안내, 촬영, 채점의 순서를 맡은 GradeFlow로 넘긴다."""
+        if self.grading:
+            self.grading.begin()
+        else:
+            self.not_implemented()
 
     def start_hint(self):
-        """힌트 진입점. 보관한 힌트 공개는 채점을 연결한 뒤 구현한다."""
-        self.not_implemented()
+        """힌트 진입점. 채점할 때 받아 둔 힌트를 맡은 HintFlow로 넘긴다."""
+        if self.grading:
+            self.grading.hints.begin()
+        else:
+            self.not_implemented()
 
     # 풀이 ------------------------------------------------------------------
 

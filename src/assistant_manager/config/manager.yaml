@@ -13,6 +13,7 @@
     interpret_action: ai/interpret
     solve_action: ai/solve
     speak_action: ai/speak      # speak:=true에서만 사용
+    grade_action: ai/grade      # 음성을 켠 로봇 연동에서만 사용
     # 아래 두 시간은 state_period_seconds 간격으로 확인한다. 응답이 늦는 것은 실패로 보지 않는다.
     server_wait_seconds: 10.0   # 요청할 때 서버가 없으면 이만큼 기다린 뒤 실패로 끝낸다(초)
     server_lost_seconds: 5.0    # 처리 중이던 서버가 이만큼 계속 안 보이면 실패로 끝낸다(초)
@@ -26,8 +27,11 @@
     # voice_robot.launch.py에서만 켜는 로봇 연동. 비어 있으면 쓰지 않는다. launch가 off, sim, real로 바꾼다.
     robot_mode: ""
     robot:                      # 접속 이름. assistant_robot의 robot_server.yaml과 같아야 한다
-      sim: {execute_action: test/robot/execute, state_topic: test/robot/state}
-      real: {execute_action: robot/execute, state_topic: robot/state}
+      # scan_topic은 페이지 촬영 프로그램(scripts/page_scan_wait.py)의 진행 토픽. 요청과 결과는 뒤에 _request, _result가 붙는다
+      sim: {execute_action: test/robot/execute, state_topic: test/robot/state, scan_topic: test/robot/page_scan}
+      real: {execute_action: robot/execute, state_topic: robot/state, scan_topic: robot/page_scan}
+    scan_limit_seconds: 240.0   # 촬영 요청 뒤 이만큼 결과가 없으면 로봇이 멈췄는지 모르는 것으로 보고 BLOCKED로 둔다(초)
+    grade_notice_seconds: 30.0  # 촬영이 끝난 뒤 채점이 끝날 때까지 이 간격으로 "채점 중입니다."라고 말한다(초)
     return_items: ["pen", "eraser"]   # 로봇이 돌려놓을 수 있는 품목. 없는 품목은 NOT_IMPLEMENTED로 남긴다
 
     # 물품 준비·가져오기·정리. 구역 이름은 로봇·비전 담당과 합의한 뒤 바꾼다.

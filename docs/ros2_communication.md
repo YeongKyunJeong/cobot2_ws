@@ -100,7 +100,7 @@ flowchart LR
 | --- | --- | --- |
 | `/assistant/ai/interpret` | InterpretRequest · AI | 최종 요청문 → 해석 중 → PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP, 과목, 문항 번호, 가져오거나 정리할 물품의 `class_ids` 또는 확인용 선택지 |
 | `/assistant/ai/observe` | Observe · AI | 구역·찾을 대상·관측 목적 → 촬영·검출·판독 → 시각이 있는 Scene과 후보 목록 |
-| `/assistant/ai/grade` · 신규 제안 | GradePage · AI | 푼 페이지의 관측 ID → 판독·채점·피드백·힌트 생성 → 문항별 채점 상태, 피드백, 힌트 |
+| `/assistant/ai/grade` | GradePage · AI | 푼 페이지의 관측 ID → 판독·채점·피드백 생성 → 문항별 채점 상태와 피드백, 미리 만든 힌트, 들려줄 요약 문장(`detail`) |
 | `/assistant/ai/speak` · 신규 제안 | Speak · AI | 읽을 문장 → 재생 중 → 재생 완료 여부 |
 | `/assistant/ai/solve` | SolveProblem · AI | 확정 문항과 판독문 → 해설 생성·검산 → 설명, 답, 판서용 줄 목록, 검산 상태 |
 | `/assistant/robot/execute` | ExecuteMotion · 로봇 제어 | 품목 하나 가져오기·돌려놓기(`FETCH_ITEM`·`RETURN_ITEM`), 관측 자세 이동·물체 이송·판서·후퇴 중 한 동작 → 접근·파지·이송 등 → 동작 결과와 물체 보유 상태 |
@@ -127,10 +127,18 @@ flowchart LR
 
 ### 채점 · “다 풀었어요”
 
+**현재 구현(2026-12-30)** · `voice_robot.launch.py`에서는 로봇 담당의 페이지 촬영 프로그램이 촬영과 복귀를 함께 맡는다. 작업 관리자는 `execute(VIEW)`, `observe(READ_PAGE)`, `execute(RETREAT)`를 요청하지 않고, 물러나 달라는 안내를 끝까지 말한 뒤 아래 토픽으로 촬영을 요청한다. 실행법은 [작업 관리자 README](../src/assistant_manager/README.md#음성으로-채점하기)에 있다. 토픽 이름은 임시이며, 그 아래 1~5번은 원래 설계다.
+
+| 토픽 (`std_msgs/msg/String`) | 방향 | 내용 |
+| --- | --- | --- |
+| `/assistant/robot/page_scan_request` | 작업 관리자 → 촬영 프로그램 | `left` 또는 `right`. 문제 푸는 사람 기준 |
+| `/assistant/robot/page_scan` | 촬영 프로그램 → 작업 관리자, AI 채점 노드 | JSON. `start`를 받으면 채점 노드가 저장되는 사진에서 문제를 미리 찾는다. `end`에 저장한 사진과 `scan_id`가 있다. 관측 ID는 `left/<scan_id>` |
+| `/assistant/robot/page_scan_result` | 촬영 프로그램 → 작업 관리자 | JSON `{"page", "ok", "message"}`. 로봇이 돌아와 멈춘 뒤 한 번 |
+
 1. 학생이 푸는 동안 로봇은 촬영 자세에서 기다리지 않고 물러나 있는다. `interpret`에서 `GRADE`를 얻으면 “촬영할게요. 책에서 손을 떼고 물러나 주세요”라고 안내한다. 현장 안전 절차로 학생이 작업 구역에서 벗어난 것을 확인한 뒤 관측 자세로 이동하고 `observe(READ_PAGE)`로 페이지를 촬영한다. 음성 안내는 안전 확인을 대신하지 않는다. `PAGE_UNREADABLE`이면 한 번 다시 촬영하고, 또 실패하면 로봇이 물러나 정지한 것을 확인한 뒤 책을 바로 놓아 달라고 안내한다.
-2. `grade`에 관측 ID를 전달해 문항별 채점 상태와 피드백, 틀리거나 비워 둔 문항의 힌트를 한 개씩 받는다. 작업 관리자는 힌트를 보관하고 요청 전에는 발행하지 않는다. AI는 학생 답을 정답으로 가정하지 않고 문제를 직접 풀어 검산한 답과 비교한다. 판독이나 검산이 불확실하면 `UNCERTAIN`이다.
+2. `grade`에 관측 ID를 전달해 문항별 채점 상태와 피드백, 맞지 않은 문항의 힌트를 한 개씩 받는다. 작업 관리자는 힌트를 보관하고 요청 전에는 발행하지 않는다. AI는 학생 답을 정답으로 가정하지 않고 문제를 직접 풀어 검산한 답과 비교한다. 판독이나 검산이 불확실하면 `UNCERTAIN`이다.
 3. 결과를 `task/state`에 싣고 `speak`로 짧은 피드백을 재생한다. 정답은 싣지 않는다. 촬영을 위해 이동한 로봇은 `execute(RETREAT)`로 물러난다. 후퇴와 정지를 확인한 뒤에만 재풀이를 안내하고 채점 작업을 `SUCCEEDED`로 끝낸다. 재촬영 실패로 종료할 때도 후퇴 여부를 확인한다. 안전 상태가 불확실하면 이동을 보류하고 현장 확인을 요청한다.
-4. “3번 힌트 주세요”는 `HINT` 작업이다. 작업 관리자가 보관한 해당 문항의 힌트를 `task/state`의 `grades[].hint`로 학생 웹에 표시하고 같은 문장을 `speak`로 읽는다. 추가 촬영, 채점, 풀이 생성, 판서는 하지 않는다. 같은 문항의 힌트를 또 요청하면 다시 풀거나 풀이를 요청하도록 안내한다. 아직 채점하지 않았으면 “먼저 채점할까요?”라고 묻는다.
+4. “3번 힌트 주세요”는 `HINT` 작업이다. 작업 관리자가 보관한 해당 문항의 힌트를 `task/state`의 `grades[].hint`로 학생 웹에 표시하고 같은 문장을 `speak`로 읽는다. 추가 촬영, 채점, 풀이 생성, 판서는 하지 않는다. 같은 문항의 힌트를 또 요청하면 다시 읽고 `code=HINT_REPEATED`로 구분한다. 드릴 힌트가 없으면 `NO_HINT`로 끝낸다. 아직 채점하지 않았으면 “먼저 채점할까요?”라고 묻는다.
 5. 다시 “다 풀었어요”라고 하면 새 작업과 새 관측으로 채점한다. 이전 채점 결과를 덮어쓰지 않고 새 시도로 남긴다.
 
 ### 풀이 · “3번 풀이해 주세요”

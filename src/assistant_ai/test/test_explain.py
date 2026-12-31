@@ -18,7 +18,7 @@ def test_answer(latex, answer):
     """OCR이 돌려주는 여러 표기에서 정확한 답을 구하고, 문장 수를 지키며, 힌트에 답을 말하지 않는다."""
     result, hint, steps, board = explain(latex)
     assert result == answer
-    assert 1 <= len(steps) <= 5 and steps[-1].endswith(f'답은 {answer}입니다.')
+    assert 1 <= len(steps) <= 5 and re.search(rf'답은 {answer}(?:, 소수로는 -?[\d.]+)?입니다\.$', steps[-1])
     assert re.sub(r'\\frac\{(\d+)\}\{(\d+)\}', r'\1/\2', board[-1]).lstrip('=') == answer
     assert len(board) <= 3 and not set('÷/^') & set(''.join(board))
     assert 1 <= hint.count('.') <= 2 and not any(letter.isdigit() for letter in hint)
@@ -30,7 +30,7 @@ def test_longest():
     assert (answer, len(steps)) == ('7/8', 5)
 
 
-@pytest.mark.parametrize('text', ['', '4', '-9/20', '3+', '2x+3', '4÷0', '3/0', r'(\text{-}2)^3×3', '(1+2)×3', '□÷8'])
+@pytest.mark.parametrize('text', ['', '4', '-9/20', '3+', '2x+3', '4÷0', '3/0', r'(\text{-}2)^3×3', '((1+2)×3', '4÷(1-1)', '□÷8'])
 def test_unknown(text):
     """다룰 수 없는 식이나 0으로 나누는 식은 답을 지어내지 않는다."""
     assert explain(text) is None

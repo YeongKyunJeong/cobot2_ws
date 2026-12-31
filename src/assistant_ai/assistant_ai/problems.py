@@ -53,6 +53,7 @@ def find_marks(ink, config):
     boxes = np.array([(x, y, x + w, y + h) for x, y, w, h, area
                       in cv2.connectedComponentsWithStats(ink)[2][1:] if area >= 8]).reshape(-1, 4)
     low, high = config['digit_height']
+    narrow, wide = config['number_width']
     height, width = ink.shape
     marks = []
     for x0, y0, x1, y1 in boxes:
@@ -67,7 +68,7 @@ def find_marks(ink, config):
         mark = (x0, y0, x1, y1) if x1 - x0 >= 0.95 * tall else None  # 두 숫자가 붙어서 찍힌 번호
         for a0, b0, a1, b1 in line if mark is None else ():
             if (-1 <= a0 - x1 <= config['digit_gap'] * tall and max(abs(b0 - y0), abs(b1 - y1)) <= 0.2 * tall
-                    and 0.9 * tall <= a1 - x0 <= 1.75 * tall):
+                    and narrow * tall <= a1 - x0 <= wide * tall):
                 mark = x0, min(y0, b0), a1, max(y1, b1)
                 break
         if mark and mark[0] > 0 and mark[1] > 0 and mark[2] < width and mark[3] < height:

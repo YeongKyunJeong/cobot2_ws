@@ -9,6 +9,7 @@
   <depend>action_msgs</depend>
   <depend>builtin_interfaces</depend>
   <depend>rclpy</depend>
+  <depend>std_msgs</depend>
   <exec_depend>assistant_ai</exec_depend>
   <exec_depend>assistant_robot</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
