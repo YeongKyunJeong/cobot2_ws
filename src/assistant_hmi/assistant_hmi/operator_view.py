@@ -2,7 +2,7 @@
 
 입력은 LearningService의 상태, 출력은 JSON으로 보낼 dict다. 학생 정보와 해설은 관리자 앱에서 쓰지 않으므로 넣지 않는다.
 """
-from .messages import ITEM_INTENTS, ROBOT_CODES, SERVER_CODES, error_source, item_statuses
+from .messages import ITEM_INTENTS, ROBOT_CODES, SERVER_CODES, error_source, is_in_place, item_statuses
 from .path_block import can_clear, is_blocked
 from .records import FINAL_PHASES
 from .recovery import is_recovered, recovery_view
@@ -68,6 +68,8 @@ def guide(state):
     if state['phase'] == 'FAILED' and is_blocked(state):
         return ('막은 물건을 치운 뒤 다시 요청하세요. 학생 화면에도 안내했습니다.' if can_clear(state) else
                 '원래 있는 물건에 막혔습니다. 책꽂이, 연필꽂이, 매트가 정해진 자리에 있는지 확인하세요.')
+    if is_in_place(state):
+        return '이미 제자리에 있어 옮기지 않았습니다. 조치할 것은 없습니다.'
     if code in SERVER_CODES:
         return SERVER_GUIDES[error_source(state)]
     if code == 'NOT_FOUND' and state['intent'] in ITEM_INTENTS:

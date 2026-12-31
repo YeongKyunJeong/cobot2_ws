@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[3]
 LOCK = ROOT / 'build/pen_real.lock'     # 로봇 담당의 모든 로봇 프로그램이 움직이는 동안 잡는 잠금
 STEP_SECONDS = 3      # 이동 한 번의 길이. 신호와 백엔드가 모두 끊겨도 이보다 오래 움직이지 않는다.
 CHECKS = 6            # 이동 한 번에서 관절 한계와 높이를 확인할 지점 수
+QUICK, SOFT = 1, 2     # 두산의 정지 방법. QUICK은 바로 서서 덜컥거리고, SOFT는 속도를 줄이며 선다.
+SOFT_SECONDS = 1.0    # 부드럽게 멈추기를 기다리는 시간. 이 안에 서지 않으면 급히 세운다.
 REPLY = 2.0           # 드라이버의 답을 기다리는 시간(초)
 WATCH = 0.2           # 관리자 화면의 위치와 연결을 확인하는 간격(초)
 GRIP_SECONDS = 20     # 그리퍼 도구가 끝나기를 기다리는 시간. 도구는 보통 몇 초 안에 끝난다.
@@ -78,6 +80,7 @@ class RealRobot:
         self.gripper = config.get('gripper_command') or [sys.executable, str(ROOT / 'scripts/gripper.py')]
         self.lock_file, self.lock_path = None, Path(config.get('lock_file') or LOCK)
         self.mover = self.stopping = self.sent = None
+        self.soft = False       # 지금 하는 정지를 부드럽게 하는지
         self.inhibited = self.limited = self.failed = self.gripping = False
         self.problem, self.state, self.gripper_state = '', None, 'UNKNOWN'
         self.clients = {}
@@ -370,26 +373,30 @@ class RealRobot:
 
     # 정지 ------------------------------------------------------------------
 
-    def stop(self):
-        """이 화면에서 시킨 이동을 멈춘다. 다른 프로그램의 이동은 건드리지 않는다."""
+    def stop(self, soft=False):
+        """이 화면에서 시킨 이동을 멈춘다. soft면 속도를 줄이며 선다. 다른 프로그램의 이동은 건드리지 않는다."""
         if self.moving:
             self.mover.cancel()
             if self.sent:
-                self.halt()
+                self.halt(soft)
 
-    def halt(self):
-        """정지를 요청하고 멈췄는지 확인하기 시작한다. 이미 하고 있으면 그대로 둔다."""
+    def halt(self, soft=False):
+        """정지를 요청하고 멈췄는지 확인하기 시작한다. 부드럽게 멈추는 중에 급한 정지가 오면 급히 세운다."""
+        self.soft = soft and (self.soft or not self.halting)
         if not self.halting:
             self.stopping = asyncio.create_task(self._confirm_stop())
 
     async def _confirm_stop(self):
-        """멈춘 것을 확인할 때까지 정지를 다시 요청한다. 확인하지 못하면 새 이동을 막는다."""
-        end, still = time.monotonic() + 4, 0
-        while time.monotonic() < end:
+        """멈춘 것을 확인한다. 부드러운 정지는 한 번만, 급한 정지는 멈출 때까지 요청한다. 확인하지 못하면 새 이동을 막는다."""
+        begin, still, asked = time.monotonic(), 0, False
+        while (spent := time.monotonic() - begin) < 4:
             # 이동 요청이 아직 답을 받지 못했으면 정지가 먼저 도착했을 수 있어 다시 보낸다.
             late = self.sent is not None and not self.sent.done()
             try:
-                await self.call('move_stop', stop_mode=1)
+                soft = self.soft and spent < SOFT_SECONDS
+                if not soft or not asked:    # 줄어드는 중에 다시 보내면 감속이 끊긴다.
+                    await self.call('move_stop', stop_mode=SOFT if soft else QUICK)
+                    asked = not late
                 still = still + 1 if not late and (await self.call('check_motion')).status == 0 else 0
             except ManualError:
                 still = 0

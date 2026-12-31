@@ -24,7 +24,7 @@ URL, BASE = '/api/operator/robot/', '/dsr01/dsr_controller2/'
 
 
 class FakeDriver:
-    """요청한 속도로 목표까지 움직이고 move_stop에 멈추는 가짜 두산 드라이버다."""
+    """요청한 속도로 목표까지 움직이고 move_stop에 멈추는(부드러운 정지는 brake초 뒤) 가짜 두산 드라이버다."""
 
     def __init__(self):
         """홈에서 100mm쯤 떨어진 대기 상태로 시작한다."""
@@ -34,6 +34,7 @@ class FakeDriver:
         self.joints = np.radians([5.0, 10, 95, 0, 75, 5])
         self.state, self.mode, self.tcp, self.tool = 1, 1, 'GripperDA_v1', 'rg2'
         self.goal, self.speed, self.seen, self.stops, self.deaf = None, 0, [], 0, False
+        self.brake, self.until = 0.3, None      # 부드러운 정지가 끝날 시각
         self.stuck, self.line = False, None     # line은 (시작 자세, 끝 자세, 걸리는 초, 시작 시각)이다.
         self.node, group = open_node('fake_doosan', read_config([])), ReentrantCallbackGroup()
         for name, (folder, kind) in SERVICES.items():
@@ -53,6 +54,13 @@ class FakeDriver:
 
     def tick(self):
         """목표 쪽으로 조금 움직이고 관절 값을 보낸다."""
+        slow = 1        # 부드럽게 멈추는 동안 남은 속도의 비율
+        if self.until:
+            slow = max(0, (self.until - time.monotonic()) / self.brake)
+            if self.line:       # 이미 간 만큼은 그대로 두고 앞으로 갈 빠르기만 줄인다.
+                self.line = *self.line[:3], self.line[3] + 0.02 * (1 - slow)
+            if not slow:
+                self.goal = self.line = self.until = None
         if self.line and not self.stuck:
             begin, end, seconds, at = self.line
             part = min(1, (time.monotonic() - at) / seconds)
@@ -66,7 +74,7 @@ class FakeDriver:
         elif self.goal is not None and not self.stuck:
             way = self.goal - self.joints
             far = np.abs(way).max()
-            self.joints = self.joints + way * min(1, self.speed * 0.02 / max(far, 1e-9))
+            self.joints = self.joints + way * min(1, self.speed * slow * 0.02 / max(far, 1e-9))
             if far < 1e-6:
                 self.goal = None
         names = ['joint_1', 'joint_2', 'joint_4', 'joint_5', 'joint_3', 'joint_6']
@@ -91,7 +99,11 @@ class FakeDriver:
             from std_msgs.msg import Float64MultiArray
             reply.task_pos_info = [Float64MultiArray(data=[*self.tip, 2.0])]
         elif name == 'move_stop' and not self.deaf:
-            self.goal, self.line, self.stops = None, None, self.stops + 1
+            self.stops += 1
+            if ask.stop_mode == 2 and self.goal is not None:
+                self.until = time.monotonic() + self.brake
+            else:
+                self.goal = self.line = self.until = None
         elif name == 'move_joint':
             assert self.mode == 1 and ask.sync_type == 1
             self.speed, self.goal = np.radians(ask.vel), np.radians(np.array(ask.pos))
@@ -254,6 +266,31 @@ def test_long_hold_and_lost_signal(driver, desk):
     assert lines[0].pos[2] - start <= 10 * STEP_SECONDS + 0.01 and lines[0].vel[0] == 10
     until(lambda: driver.goal is None, 1.5)
     assert still(driver) and view(client)['moving'] == ''
+
+
+def test_release_is_soft_and_the_rest_is_quick(driver, desk):
+    """손을 떼면 부드러운 정지를 한 번만 보낸다. 신호가 끊기거나, 긴급 정지거나, 제때 서지 않으면 급히 세운다."""
+    client, _ = desk
+    turn_on(client)
+    robot = client.app.state.service.manual.robot
+
+    def modes(act, brake, release):
+        """X로 움직이다 act를 하고 멈출 때까지 보낸 정지 방법들을 반환한다."""
+        driver.brake, before = brake, len(driver.seen)
+        assert press(client, 'X', 0.5, release=release)['moving']
+        act()
+        until(lambda: driver.goal is None and not robot.halting, 3)
+        assert still(driver) and not robot.inhibited
+        return [ask.stop_mode for name, _, ask in driver.seen[before:] if name == 'move_stop']
+    assert modes(lambda: None, 0.5, True) == [2]
+    assert set(modes(lambda: None, 0.5, False)) == {1}
+    late = modes(lambda: None, 9, True)
+    assert late[0] == 2 and set(late[1:]) == {1}
+    driver.brake = 9
+    press(client, 'X', 0.5)
+    asked = time.monotonic()
+    assert send(client, 'stop').status_code == 200 and time.monotonic() - asked < 0.7
+    assert driver.goal is None and view(client)['locked']
 
 
 def test_backend_death_is_bounded(driver, desk):

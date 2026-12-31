@@ -64,6 +64,7 @@ class LearningService:
         self.seen = set()           # 이미 기록을 시작했거나 무시하기로 한 작업 번호
         self.holding, self.held = 0, []   # 주인을 확인하는 동안 미뤄 둔 상태
         self.last_phase = 'INTERPRETING'
+        self.left = ''              # 로그아웃하기 전에 끝난 작업. 다시 로그인한 화면에는 보이지 않는다.
         self.started = 0.           # 현재 작업을 처음 안 시각(초). 이보다 오래된 사진은 쓰지 않는다.
         self.block = None           # 길이 막혀 끝난 작업의 {task_id, place, photo(JPEG 또는 None)}
         self.finding = None         # 막은 물건의 사진을 찾는 작업
@@ -99,6 +100,12 @@ class LearningService:
         if student_id != self.desk_student:
             self.desk_student = student_id
             self.on_student(student_id)
+
+    def start_fresh(self, student_id):
+        """새로 로그인한 학생의 화면을 처음부터 시작한다. 진행 중인 작업과 채점 기록은 그대로 둔다."""
+        if self.state and self.owner == student_id and not self.manager.active:
+            self.left = self.state['task_id']
+            self.chat.clear()
 
     async def submit(self, student_id, request_id, text):
         """학생의 요청을 작업 관리자에게 보내고 접수 결과를 반환한다. 기록은 첫 상태를 받을 때 시작한다.
@@ -275,7 +282,7 @@ class LearningService:
         state = self.state
         active, notice = self.manager.active, GATE_NOTICES.get(self.manual.gate(), '')
         busy = active or bool(notice)
-        if not state or self.owner != student_id:
+        if not state or self.owner != student_id or state['task_id'] == self.left and not active:
             return {'task_id': None, 'phase': 'IDLE', 'desk_busy': busy, 'devices': self.devices.view(),
                     'mode': self.manager.mode, 'notice': notice, 'voice': self._voice(student_id),
                     'scenarios': self.manager.can_choose_scenario, 'message':

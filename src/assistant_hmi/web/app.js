@@ -114,7 +114,7 @@ function headline(view) {
   if (!view.task_id) {
     if (view.notice) return ['잠시 기다려 주세요', ''];
     if (view.desk_busy) return [view.message, '끝나면 바로 시작할 수 있어요.'];
-    return [`${state.student.name}님, 한 페이지를 풀어 볼까요?`, '다 풀면 “선생님, 다 풀었어요”라고 말해 주세요.'];
+    return [`${state.student.name}님, 한 페이지를 풀어 볼까요?`, ''];
   }
   if (view.prompt) return ['', ''];
   if (view.phase === 'BLOCKED') return [view.message, '작업이 멈췄어요. 로봇은 저절로 다시 움직이지 않아요.'];
@@ -153,6 +153,20 @@ function sheetContent(view) {
   return [`지난번에 푼 ${pagesOf(rows, '문제')}`, rows];
 }
 
+/** 지금 하기 알맞은 말의 묶음을 고른다. 추천일 뿐이며 다른 말도 언제든 할 수 있다. */
+function nextStep(view) {
+  if (!view.task_id || view.phase !== 'SUCCEEDED') return 'START';
+  if (view.intent === 'GRADE') return view.grades.some(grade => grade.grade_state !== 'CORRECT') ? 'STUCK' : 'END';
+  return { CLEANUP: 'START', RETURN: 'START' }[view.intent] ?? 'DONE';
+}
+
+/** 말하는 방법에서 지금 할 말을 눈에 띄게 하고, 틀린 문제가 있으면 그 번호로 예를 든다. */
+function renderGuide(view) {
+  const step = nextStep(view), wrong = (view.grades ?? []).find(grade => grade.grade_state !== 'CORRECT');
+  document.querySelectorAll('.say').forEach(box => box.classList.toggle('now', box.dataset.step === step));
+  document.querySelectorAll('.which').forEach(spot => { spot.textContent = wrong?.problem_number || '3'; });
+}
+
 /** 현재 작업의 질문, 채점 결과, 해설, 물건 상태를 공부 화면에 표시한다. */
 function renderStage(view) {
   const running = !!view.task_id && !view.finished, solving = view.intent === 'SOLVE';
@@ -161,6 +175,7 @@ function renderStage(view) {
   $('request').textContent = view.request_text ? `“${view.request_text}”` : '';
   $('message').textContent = title;
   $('message-note').textContent = note;
+  $('call').hidden = !!view.task_id || !!view.notice || view.desk_busy;
   $('grown').hidden = running || !grown.names.length || grown.task !== view.task_id;
   $('grown').textContent = grown.names.join(',  ');
 
@@ -200,10 +215,6 @@ function renderStage(view) {
   const mixed = new Set(found.map(row => row.page)).size > 1;
   const rows = found.map(row => ({ ...row, pageNote: mixed && row.page ? `${row.page}쪽` : '' }));
   $('grades').hidden = !rows.length;
-  // 아직 보여 줄 결과가 없는 학생에게는 말하는 방법을 넓은 자리에 크게 보여 준다.
-  const empty = !rows.length && !view.task_id && !view.desk_busy;
-  if (empty !== $('stage').contains($('guide'))) (empty ? $('stage').append($('guide')) : $('ask-form').after($('guide')));
-  if (empty) $('guide').open = true;
   $('grades-title').textContent = sheetTitle;
   const content = JSON.stringify(rows);
   if (drawnSheet !== content) {
@@ -263,7 +274,6 @@ function renderChat(lines) {
   const box = $('chat-lines'), content = JSON.stringify(lines);
   $('chat').hidden = !lines.length;
   if (drawnChat === content) return;
-  if (!drawnChat || drawnChat === '[]') $('guide').open = !lines.length;
   const follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 8, seen = box.lastChild?.dataset.id ?? 0;
   drawnChat = content;
   box.replaceChildren(...lines.map(({ id, who, text }) => {
@@ -294,7 +304,7 @@ function render() {
   $('ask').hidden = !view || busy;
   showVoice(online ? view?.voice : null);
   showDevices(online ? view?.devices : null);
-  if (view) { renderStage(view); renderChat(view.chat ?? []); renderBlocked(view); }
+  if (view) { renderStage(view); renderGuide(view); renderChat(view.chat ?? []); renderBlocked(view); }
   if (page === 'records') renderRecords();
 }
 
@@ -326,4 +336,6 @@ $('logout').onclick = () => attempt(async () => {
 });
 
 // 새로고침했을 때 이미 로그인했으면 바로 복원한다.
-api('me').then(enter, () => openGate(enter));
+// 로그인하면 새로고침해 처음 화면부터 시작한다.
+history.scrollRestoration = 'manual';
+api('me').then(enter, () => openGate(() => location.reload()));

@@ -49,6 +49,15 @@ def test_student_message(changes, words):
     assert words in student_message(state(**changes))
 
 
+def test_already_in_place():
+    """이미 제자리에 있는 것은 로봇 고장이 아니라고 알린다. 로봇이 보류 중이면 멈춤을 먼저 알린다."""
+    done = state(phase='FAILED', code='PLAN_FAILED', intent='RETURN', current_object_id='eraser',
+                 detail='지우개가 이미 제자리에 있음')
+    assert student_message(done) == '지우개는 이미 제자리에 있어요' and '조치할 것은 없습니다' in guide(done)
+    assert error_source(done) == 'ITEM'
+    assert '제자리' not in student_message({**done, 'phase': 'BLOCKED'})
+
+
 @pytest.mark.parametrize('stage, source, words', [
     ('TRANSFER', 'ROBOT', '로봇 제어'), ('VERIFY', 'CAMERA', '비전'), ('INTERPRET', 'AI', 'API 키')])
 def test_operator_sees_which_side_failed(stage, source, words):
@@ -100,6 +109,10 @@ def test_fetch_return_and_cleanup(env):
     assert (first['intent'], first['completed_ids']) == ('FETCH', ['pen', 'eraser'])
     assert (row := run('펜 정리해 주세요'))['intent'] == 'RETURN' and row['completed_ids'] == ['pen']
     assert run('수학책 정리해 주세요', 'FAILED')['events'][-1]['code'] == 'NO_RECORD'
+    run('펜 정리해 주세요', 'FAILED')      # 가져온 기록이 없는 물건도 찾아보고 알린다.
+    assert '펜을 찾지 못했어요' in wait(client, 'FAILED')['message']
     last = run('정리해 주세요')
     assert (last['completed_ids'], last['session_id']) == (['eraser'], first['session_id'])
+    assert run('지우개 정리해 주세요', 'FAILED')['events'][-1]['code'] == 'PLAN_FAILED'
+    assert wait(client, 'FAILED')['message'] == '지우개는 이미 제자리에 있어요'
     assert run('수학책 주세요')['session_id'] != first['session_id']
