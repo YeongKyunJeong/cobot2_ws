@@ -199,7 +199,12 @@ class ManualPage(QWidget):
         robot, task = (view['equipment']['robot'], view['task']) if view else ({}, None)
         busy = bool(task and task['phase'] not in (
             'SUCCEEDED', 'PREVIEWED', 'CANCELED', 'FAILED'))
-        unsure = robot.get('gripper_state') == 'UNKNOWN'
+        real = 'safety_state' in manual     # 실제 로봇은 로봇 서버가 꺼져 있어도 백엔드가 직접 읽은 상태를 쓴다.
+        if real:
+            robot = {**robot, 'safety_state': manual['safety_state']}
+            if robot.get('gripper_state') in (None, 'UNKNOWN'):
+                robot['gripper_state'] = manual['gripper_state']
+        unsure = robot.get('gripper_state') == 'UNKNOWN' and not real
         ready = online and manual['on'] and not manual['locked']
         teach = manual['method'] == 'TEACH'
         title, reason, tone = self._situation(manual, robot, busy, unsure)
@@ -237,15 +242,17 @@ class ManualPage(QWidget):
             return ('백엔드 연결 안 됨', '로봇 상태를 알 수 없어 조작할 수 없습니다. 위험하면 현장의 '
                     '비상정지 버튼을 누르세요.', 'bad')
         if not manual['available']:
-            return ('여기서는 로봇을 조작할 수 없습니다', '로봇 제어부와 연결돼 있지 않습니다. 위험하면 현장의 '
-                    '비상정지 버튼을 누르세요.', 'plain')
+            return '여기서는 로봇을 조작할 수 없습니다', manual.get('problem', ''), 'plain'
         if manual['locked']:
-            if robot['safety_state'] == 'EMERGENCY_STOP':
+            if robot.get('safety_state') == 'EMERGENCY_STOP':
                 return ('비상정지 버튼이 눌려 있습니다',
                         '할 일: 주변을 확인하고 현장의 버튼을 직접 풀어 주세요.', 'bad')
             step = '정지 해제를 누른 뒤 운영 현황에서 복구를 실행하세요.' if busy else \
                 '정지 해제를 누르고 주변을 확인하세요.' if manual['on'] else '수동 모드를 켜세요.'
-            return '로봇이 멈춰 있습니다', f'할 일: {step}', 'bad'
+            problem = manual.get('problem')
+            return '로봇이 멈춰 있습니다', f"{problem + ' ' if problem else ''}할 일: {step}", 'bad'
+        if manual.get('problem'):
+            return '수동 조작을 확인하세요', manual['problem'], 'warn'
         if busy:
             return ('자동 작업 중이라 잠겨 있습니다',
                     '작업이 끝나거나 취소된 뒤 수동 모드를 켤 수 있습니다.', 'plain')

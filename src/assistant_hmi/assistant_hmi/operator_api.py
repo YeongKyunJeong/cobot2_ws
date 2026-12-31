@@ -147,19 +147,19 @@ def add_operator_routes(app, store, operator_key, forget_student):
     @app.post('/api/operator/robot/stop', **operator_only)
     async def robot_stop():
         """모드와 관계없이 로봇을 멈추고 잠근다. 물리 비상정지 버튼을 대신하지 않는다."""
-        service().manual.stop_now()
+        await service().manual.stop_now()
         return {'ok': True}
 
     @app.post('/api/operator/robot/manual', **operator_only)
     async def robot_manual(body: Switch):
         """수동 모드를 켜거나 끈다."""
-        service().manual.switch(body.on)
+        await service().manual.switch(body.on)
         return {'ok': True}
 
     @app.post('/api/operator/robot/method', **operator_only)
     async def robot_method(body: Method):
         """버튼 조작과 직접교시를 바꾼다. 로봇은 움직이지 않는다."""
-        service().manual.choose(body.method)
+        await service().manual.choose(body.method)
         return {'ok': True}
 
     @app.post('/api/operator/robot/hold', **operator_only)
@@ -176,13 +176,13 @@ def add_operator_routes(app, store, operator_key, forget_student):
     @app.post('/api/operator/robot/unlock', **operator_only)
     async def robot_unlock():
         """현장을 확인한 뒤 정지를 해제한다. 로봇은 움직이지 않는다."""
-        service().manual.unlock()
+        await service().manual.unlock()
         return {'ok': True}
 
     @app.post('/api/operator/robot/gripper', **operator_only)
     async def robot_gripper(body: Switch):
         """그리퍼를 열거나(on) 닫는다."""
-        service().manual.grip(body.on)
+        await service().manual.grip(body.on)
         return {'ok': True}
 
     @app.get('/api/operator/accounts', **operator_only)

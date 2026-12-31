@@ -38,13 +38,16 @@ things:
 # 자리. at은 물건 가운데의 위치, turn은 (긴 변의 방향 yaw, 기울기 pitch, 굴림 roll), floor는 닿는 바닥
 places:
   eraser_tray: {thing: eraser, at: [448, -111, 10.5], turn: [173, 0, 0], floor: desk}
-  desk_eraser: {thing: eraser, at: [715, -470, 6.5], turn: [90, 0, 0], floor: student_desk, flip: true, room: [10, 40]}
+  # desk_eraser와 desk_pen은 모드 1(이현석)이 갖다주는 자리와 같다(2026-12-30). 나무 책상 위라 desk_moved를 더하지 않는 실제 로봇 좌표다.
+  # 모드 1의 자리(assistant_robot/config/taught_poses.yaml의 eraser_place, pen_place)를 바꾸면 여기도 바꾼다. test_robot_mode.py가 같은지 본다.
+  # 전 값: desk_eraser at [715, -470, 6.5], turn [90, 0, 0], room [10, 40] / desk_pen at [650, -398, 2.5], turn [90, 0, 0]. 둘 다 floor student_desk
+  desk_eraser: {thing: eraser, at: [223.1, -264.5, 10.5], turn: [179, 0, 0], floor: desk, flip: true}
   board_eraser_home: {thing: board_eraser, at: [269, 84, 24.5], turn: [93, 0, 0], floor: mat}
   board_start: {thing: board_eraser, at: [420, 100, 34], turn: [90, 0, 0], floor: board, flip: true}
   # 컵에 기대 있는 펜. 아래 끝과 위 끝은 스캔에서 잰 값이다. 꽂을 때는 컵 가운데에 세워서 놓는다.
   cup_pen: {thing: pen, ends: [[320, -62, 8], [319, -131, 121]], floor: desk}
   cup_drop: {thing: pen, at: [319, -88, 84], turn: [0, -90, 0], floor: desk, spin: true, flip: true}
-  desk_pen: {thing: pen, at: [650, -398, 2.5], turn: [90, 0, 0], floor: student_desk, flip: true, release: 6}
+  desk_pen: {thing: pen, at: [354.7, -282.7, 6.5], turn: [92.2, 0, 0], floor: desk, flip: true, release: 6}
   # 책은 세 축으로 적는다: 책 윗변 쪽, 책등 쪽, 앞표지 쪽
   shelf_book: {thing: math_book, at: [801, -128, 151.5], turn: [[0, 0, 1], [-1, 0, 0], [0, -1, 0]], floor: desk}
   desk_book: {thing: math_book, at: [497, -505, 2.5], turn: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], floor: student_desk}

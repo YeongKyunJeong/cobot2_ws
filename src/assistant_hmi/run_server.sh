@@ -30,6 +30,13 @@ if [ -n "$setup" ]; then
   fi
   set +u   # ROS 설정 파일이 정하지 않은 변수를 쓴다.
   source "$setup"
+  # 관리자의 수동 조작은 두산 메시지가 필요하다. 드라이버 전체가 아니라 메시지 패키지만 더한다.
+  if ! ros2 pkg prefix dsr_msgs2 > /dev/null 2>&1; then
+    for driver in "${DOOSAN:-}" "$HOME"/ws_cobot_pjt/ws_dsr/install/setup.bash "$HOME"/ws_cobot_pjt/ws_cobot_pjt/ws_dsr/install/setup.bash; do
+      messages="$(dirname "$driver")/dsr_msgs2/share/dsr_msgs2/package.bash"
+      if [ -f "$messages" ]; then source "$messages"; break; fi
+    done
+  fi
   set -u
 fi
 exec ../../.venv/bin/python -m assistant_hmi.server "$@"

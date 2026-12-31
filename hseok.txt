@@ -1,5 +1,69 @@
 # Cobot2 · M0609 + RG2
 
+## 인수인계 · 새 버전 파일 (2026-12-31)
+
+12-30에 모드 1(이현석)의 새 버전 `scripts/route_run.py`를 만들었다. 전 버전은 그대로 있고 따로 쓸 수 있다.
+
+| | 전 버전 | 새 버전 |
+| --- | --- | --- |
+| 실행 | 물건마다 `eraser_vision.py`, `desk_vision.py`, `book_vision.py`, `page_scan.py`, `pen_write.bash` | `route_run.py` 하나 |
+| 시작과 끝 | HOME | 책상 전체가 보이는 자세(`desk_all`) |
+| 물건 찾기 | 저장한 자리로 가서 본다 | 책상 전체를 자동으로 한 장 찍고, 지우개는 찾은 자리로 바로 간다 |
+| 장애물 | 못 피한다 | 사진에서 찾아 피해 간다. 못 피하면 멈춘다 |
+
+집기, 놓기, 쓰기, 지우기, 찍기는 새 버전도 전 버전의 코드를 불러서 한다. 전 버전 파일을 지우거나 함수를 바꾸면 새 버전도 멈춘다.
+HMI와 `robot_mode.py`는 아직 전 버전을 쓴다. 새 버전은 터미널에서 직접 실행한다.
+
+### 실행
+
+```bash
+cd ~/cobot2_ws && source scripts/pen_env.bash     # 터미널마다 한 번
+.venv/bin/python scripts/route_run.py eraser      # 이름은 아래 표
+```
+
+로봇과 카메라가 먼저 켜져 있어야 한다: `bash scripts/hmi.bash robot`, `bash scripts/hmi.bash camera` (터미널 하나씩, 두 번 켜지 않는다).
+
+| 이름 | 하는 일 | 새 버전 실물 확인 |
+| --- | --- | --- |
+| `look` | 사진만 찍고 찾은 것을 보여 준다 | 됨 |
+| `eraser` | 지우개 갖다주기 | 12-30 21:47 완주(61초) |
+| `eraser_return` | 지우개 정리 | 옮겨 둔 자리에서 집는 것까지. 완주 기록 없음 |
+| `pen` / `pen_return` | 펜 갖다주기 / 정리 | 12-30 21:42 완주(62초) / 21:43 완주(51초) |
+| `book` | 책 꺼내기 | 12-30 21:45 완주(60초) |
+| `board` / `scan` / `write '2x=10'` | 판 지우기 / 책 훑으며 찍기 / 판서 | 시험 전 |
+| `resume` | 지우개를 쥔 채 멈췄을 때 바로 아래에 내려놓기 | 시험 전 |
+| `home` | HOME으로 돌아가기. 전 버전이나 HMI를 쓰기 전에 한다 | 기록 없음 |
+
+- `--hover`: 집거나 찍지 않고 그 위까지만 간다(`write`는 없음). `--fast`: 원래 속도. 안 붙이면 천천히 간다. `--auto`: Enter 없이 끝까지 간다.
+- 찾은 물건과 장애물은 `datasets/eraser_route/last_look.png`에 그린다. 기록은 `log/route_run.log`와 전 버전의 로그에 남는다.
+
+### ⚠ 아직 확인 안 된 것과 주의할 것
+
+- **장애물을 돌아서 가는 것**과 **놓을 곳이 막혔을 때 옆 빈 자리에 놓는 것**은 가짜 로봇 시험만 통과했다. 실물 기록이 없다. 처음에는 `--auto`와 `--fast` 없이 비상정지에 손을 두고 한다.
+- 옆 빈 자리(26 cm 안)에 놓는 것은 `eraser`만 된다. 다른 동작은 놓을 곳이 막히면 멈춘다.
+- 사진을 찍은 뒤에 들어온 손이나 옮긴 물건, 투명한 물건은 못 피한다. 약 17 cm보다 낮은 물건은 위로 지나간다.
+- 지우개는 팔이 닿으면 어디에 두어도 되지만, 펜 정리는 저장한 자리에서 36 cm, 보드 지우개는 20 cm 안이어야 한다.
+- 12-30 21:42 `eraser_return`: 폭 24.0 mm로 닫았는데 카메라가 "제자리에 남아 있음"으로 보고 집게를 열었다. 잡았을 때 폭과 같아 잘못 본 것일 수 있다. 원인은 아직 모른다.
+
+### 새로 만든 파일
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `scripts/route_run.py` | 새 버전. 위 표의 동작을 모두 한다 |
+| `scripts/eraser_route.py` | 처음 만든 지우개 전용 시험판. `route_run.py`가 장애물 찾기를 여기서 가져다 쓰므로 지우지 않는다. 실행은 `route_run.py`로 한다 |
+| `scripts/hmi.bash` | 로봇, 카메라, 서버, 음성, 웹을 켠다. 이름 없이 실행하면 모두 켠다 |
+| `scripts/voice_cpu.py` | GPU 없는 노트북에서 음성 노드를 켠다. 유료 LLM은 부르지 않는다. `hmi.bash voice`가 쓴다 |
+| `src/assistant_robot/test/test_route_run.py`, `test_eraser_route.py` | 새 버전의 가짜 로봇 시험(105개, 12개) |
+
+### 고친 파일
+
+| 파일 | 바뀐 것 |
+| --- | --- |
+| `scripts/pen_pick.py` | 보드 지우개를 집은 직후 꺼지던 버그를 고쳤다. 고친 뒤 실물은 시험 전 |
+| `scripts/book_pick.py`, `book_vision.py` | 책 앞에 빈손으로 멈췄을 때도 `back`으로 돌아온다 |
+| `src/assistant_grasp/config/scene.yaml` | (정욱 씨 파일) 모드 2가 펜과 지우개를 놓는 자리를 모드 1과 같게 했다. 전 값은 파일 안에 적어 두었다 |
+| `src/assistant_grasp/config/capture.yaml` | (정욱 씨 파일) 그 자리를 보는 자세 2개를 더했다. 훑는 사진이 11장에서 13장이 된다 |
+
 ## 인수인계 · 로봇 제어 코드 구분 (2026-12-30)
 
 로봇 제어 코드는 두 벌이다. 이현석 것은 `scripts/`와 `src/assistant_robot/`, 정욱 씨 것은 `src/assistant_grasp/`에 있다.
@@ -18,17 +82,17 @@
 
 - 모드 2는 `scripts/mode2.py`가 정욱 씨 코드를 고치지 않고 불러 갖다주기나 정리 하나만 한다. 우리 드라이버와 카메라를 그대로 쓴다. 가짜 로봇 시험만 했고 실물은 시험 전이다.
 - ⚠ 모드 2는 실물에서 한 번도 안 돌려봤다. 처음에는 `--step`으로 단계마다 확인한다.
-- ⚠ 학생 책상에 놓는 자리가 두 모드에서 다르다. 정리는 가져온 모드로 한다. `--mode`를 안 적으면 저절로 그렇게 한다.
+- 펜과 지우개를 갖다주는 자리는 두 모드가 같다(모드 1 기준, 2026-12-30). ⚠ 책은 다르다. 정리는 가져온 모드로 한다. `--mode`를 안 적으면 저절로 그렇게 한다.
 
 ⚠ 로봇은 한 대다. 두 코드를 동시에 실행하지 않는다. `robot_mode.py`로 켜면 서로 막아 주지만, 정욱 씨의 `real_test.sh`를 직접 켜면 막지 못한다.
-⚠ 이현석의 카메라 코드는 정욱 씨의 `segment.py`, `locate.py`, `shelf.py`, `book_pose.py`, `reach.py`를 가져다 쓴다. `src/assistant_grasp`를 지우거나 이 파일들의 함수를 바꾸면 같이 멈춘다.
+⚠ 이현석의 카메라 코드는 정욱 씨의 `segment.py`, `locate.py`, `shelf.py`, `book_pose.py`, `reach.py`를 가져다 쓴다. `route_run.py`는 `route.py`, `choose.py`, `scan.py`, `arm_shape.py`도 쓴다. `src/assistant_grasp`를 지우거나 이 파일들의 함수를 바꾸면 같이 멈춘다.
 
 ### 차이
 
 | | 이현석 | 정욱 씨 |
 | --- | --- | --- |
 | 잡는 방식 | 직접 가르친 자세가 기준. 카메라로 물건이 옮겨진 만큼 고친다 | 카메라로 잰 물건에서 잡을 자리를 매번 계산해 고른다 |
-| 이동 길 | 정해 둔 길 | 물건에 닿지 않는 길을 계산해 찾는다(`route.py`) |
+| 이동 길 | 정해 둔 길. 새 버전(`route_run.py`)은 막히면 피해 간다 | 물건에 닿지 않는 길을 계산해 찾는다(`route.py`) |
 | 실행 | 물건마다 명령 하나씩 | `real_test.sh` 하나로 네 물건을 이어서 |
 
 ### 이현석 (실행 기록 기준)
@@ -41,8 +105,8 @@
 | 펜 돌려놓기 | `desk_vision.py pen_return hover`, `pen_return cycle` | 12-30 완주 |
 | 보드 지우개로 판 지우기 | `desk_vision.py board hover`, `board cycle` | 12-30 완주. 누르는 힘이 35 N을 넘어 멈춘 적이 두 번 있다 |
 | 지우개 갖다주기 | `eraser_vision.py hover`, `cycle` | 12-29 완주 |
-| 지우개 돌려놓기 | `eraser_vision.py return_hover`, `return` | 시험 전 |
-| 책 꺼내기 | `book_vision.py hover`, `cycle` | 12-29 완주 |
+| 지우개 돌려놓기 | `eraser_vision.py return_hover`, `return` | 12-30 완주 |
+| 책 꺼내기 | `book_vision.py hover`, `cycle` | 12-30 빨라진 코드로 완주(40초) |
 | 판서 | `bash scripts/pen_write.bash '식'` | 근의 공식 완주. 12-29에 속도를 더 올렸고 작업자가 확인했다. 한글은 못 쓴다 |
 | 책 훑으며 찍기 | `page_scan.py hover`, `scan --page left|right|both` | 12-30 두 쪽 61장 완주 |
 | 신호로 한쪽만 찍기 | `page_scan_wait.py --stage hover`, 빼면 실제로 찍음 | 시험 전 |
@@ -67,7 +131,8 @@
 ### 한쪽에만 있는 것
 
 - 이현석: 판서, 책 훑으며 찍기
-- 정욱 씨: 책을 책장에 다시 꽂기, 장애물을 피하는 길 찾기
+- 정욱 씨: 책을 책장에 다시 꽂기
+- 장애물을 피하는 길 찾기는 정욱 씨의 `route.py`다. 이현석의 `route_run.py`도 이것을 가져다 쓴다.
 
 ## 작업 기록 · 2026-12-28
 
@@ -322,6 +387,25 @@ ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o
 
 ### 12월 30일 카메라로 보드 지우개와 책상의 펜 찾기 (실물 시험 전)
 
+- 22:10 route_run.py eraser: 놓을 곳이 막혀 있으면 둘레 26 cm 안의 빈 책상(나무 책상, 학생 책상)을 사진에서 찾아 가장 가까운 곳에 놓게 했다. 전에는 집기 전에 멈췄다(21:47, 21:48, 21:50 실물).
+  놓는 높이와 기울기는 저장한 값 그대로다. 지금 지우개 자리보다 8 cm 넘게 가까워지는 곳만 고르고, 없으면 집지 않고 멈춘다. 돌려놓기(eraser_return)는 제자리가 막히면 전처럼 멈춘다.
+  책 사이에서 깊이가 튀어 없는 기둥(높이 39 cm)이 생기던 것(21:50 실물 2번)을 eraser_route.py around에서 거른다. 21:29~21:50 사진 14장에서 그 기둥만 없어졌다.
+  가짜 로봇 시험과 저장한 사진 계산으로만 확인. 실물 확인 전. 21:47 실물은 물체가 길 밖이라 원래 길로 갖다주기를 끝까지 성공했다(61초).
+- 21:45 route_run.py: 지우개를 옮겨 둔 자리로 바로 가게 고쳤다. 전에는 저장한 자리에서 150 mm 넘게 옮기면 카메라가 찾고도 버리고 옛 자리로 갔다(21:26, 21:27, 21:29 실물).
+  21:31 실물 eraser_return: 옮겨 둔 (524, -225)에서 집는 데 성공(폭 23.7 mm). 위치 2 위에 도착한 뒤 0.79 mm 어긋남(한도 0.5)으로 멈췄다. 관절값을 계산 모형으로만 구한 탓이라 로봇의 계산값에 맞추게 고쳤다.
+  학생 책상 (495, -450)은 보는 자세가 닿지 않아 멈췄다(21:30). 카메라를 물건 둘레로 돌려서 보게 했다. 지우개를 쥔 채 멈췄을 때 이어 가는 resume도 넣었다.
+  고친 뒤에는 가짜 로봇 시험만 통과했다(test_route_run 96개, test_eraser_route 12개). 실물 확인 전.
+- 21:05 실물: eraser_route.py cycle로 지우개 갖다주기를 끝까지 성공했다(59초, 천천히, Enter 있음).
+- 21:24 [실험] 모드 1의 모든 동작을 책상 전체 자세에서 시작하고 피해 가게 하는 scripts/route_run.py를 만들었다(look, eraser, eraser_return, pen, pen_return, book, board, scan, write, home).
+  집기, 놓기, 쓰기, 지우기는 원래 프로그램의 main을 그대로 실행하고, 그 아래의 Arm만 SafeArm으로 바꿔 끼운다. 원래 프로그램은 전처럼 따로 쓸 수 있다.
+  관절 이동은 막혔을 때만 돌아간다. 곧은 이동은 새 물건에 닿을 길이면 멈춘다. 집기 전에 놓을 곳까지의 길을 미리 본다. 보드 둘레에 새 물건이 있으면 쓰거나 지우지 않는다.
+  가짜 로봇 시험 75개(동작 8가지 x 물건 놓은 자리 8곳 포함)로만 확인. 실물 확인 전. 판서는 시작한 뒤 묻지 않는다.
+- 21:24 보드 지우개(desk_vision board cycle)가 지우개를 집은 직후 IndexError로 꺼지는 버그를 고쳤다(scripts/pen_pick.py run). 18:11에 합친 ff35c67에서 생겼고, 마지막 실물 성공은 17:23이다.
+- 21:00 [실험] 책상 전체 자세에서 시작해 피해 가는 길로 지우개를 갖다주는 scripts/eraser_route.py를 새로 만들었다(look, hover, cycle, home). eraser_vision.py는 그대로다.
+  책상 전체 자세(desk_all)에서 한 장 -> 피해 가는 길 -> 지우개 위에서 한 장 -> 저장한 방식으로 집기 -> 피해 가는 길로 저장한 놓는 곳 -> 책상 전체 자세. 길 찾기는 assistant_grasp/route.py다.
+  시험 12개(가짜 로봇과 카메라, src/assistant_robot/test/test_eraser_route.py)로만 확인. 실물 확인 전이고 desk_all로 자동으로 가는 것도 처음이다.
+  길을 막을 만큼 높은 물건은 약 17 cm부터다. 그보다 낮으면 위로 지나간다. 사진 뒤에 들어온 손과 투명한 물건은 피하지 못한다.
+  처음에는 20도/s로 천천히 간다. --fast면 eraser_vision.py와 같은 속도다. 기록은 log/eraser_route.log, 그림은 datasets/eraser_route/last_look.png.
 - `scripts/desk_vision.py board|pen|pen_return ref|hover|cycle`. 물건을 저장한 자리에 두고 ref를 한 번 해야 hover와 cycle이 된다. 기준은 `config/board_eraser_ref.yaml`, `config/pen_return_ref.yaml`에 저장된다. 사진은 `datasets/desk_vision`, 기록은 `log/desk_vision.log`.
 - 보드 지우개: 찾은 자리에서 집어 저장한 자리 위로 온 뒤 `board_erase.py`의 cycle(ㄹ자 7줄)을 그대로 하고 저장한 제자리에 놓는다. 잡는 높이가 달라지면 누르는 힘이 달라지므로 바닥 높이가 기준과 3 mm 넘게 다르면 멈춘다.
 - 책상의 펜(`pen_return`): 책상에서 찾아 집어 `pen_pick.py return`과 같은 동작으로 연필꽂이에 놓는다. 집는 Z 32.6 mm는 고정이다. 앞뒤는 가리지 않고 손목이 덜 도는 쪽으로 집는다. 잡았는지는 폭으로 본다.
@@ -344,6 +428,17 @@ ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o
 - 11:08, 11:10 board cycle 두 번 완료: 왼쪽을 1 mm 덜 누르게 한 뒤 처음 댄 힘 24.5 N, 21.0 N(전 33~37 N). 7줄 모두 8~24 N.
 - 고정좌표로만 움직이는 코드는 작업 폴더 밖 `~/cobot2_fixed_pose`에 보관하고 깃에서는 뺐다(작업자 요청). `eraser_give.py`, `eraser_return.py`를 지우고 그 순서표와 폭, 힘은 `eraser_vision.py`로 옮겼다. `pen_pick.py`, `board_erase.py`, `book_pick.py`, `moved_grasp.py`는 비전 코드가 집고 놓는 동작을 불러다 쓰므로 남겼다.
 - 불필요한 움직임을 줄였다(작업자 요청). (1) 물건을 본 뒤 HOME에 들르지 않고 바로 집으러 간다: 펜, 책상의 펜, 보드 지우개, 지우개 주기와 돌려놓기. 바로 가는 길이 검사에 걸리면 전처럼 HOME을 거친다. (2) 보드 지우개와 책상의 펜은 처음 본 자리가 화면 가운데에서 40 mm 안이면 다시 재지 않는다(두 번 잰 차이 0.3~1.1 mm). 연필꽂이의 펜(2~6 mm)과 지우개는 전처럼 두 번 잰다. 못 집으면 전처럼 HOME으로 간다. 책은 바꾸지 않았다. 계산과 테스트만 했고 실물은 아직이다.
+- 20:31 모드 2가 펜과 지우개를 놓는 자리를 모드 1과 같게 했다(작업자 요청. 계산과 시험만, 실물 확인 전). 정욱 씨의 real_test.sh도 같은 자리에 놓는다.
+  scene.yaml의 desk_pen은 가운데 X 354.7, Y -282.7, 92.2도, desk_eraser는 X 223.1, Y -264.5, 179도. 전 값은 그 파일에 적어 두었다.
+  새 자리가 책상 훑는 사진에 안 나와 capture.yaml에 보는 자세 2개(갖다주는 자리)를 더했다. 훑는 사진이 11장에서 13장이 된다.
+  모드 1의 놓는 자리를 바꾸면 scene.yaml도 바꿔야 한다. 다르면 test_robot_mode.py가 실패한다.
+- 20:20 빨라진 책 갖다주기 cycle --auto 실물 완주. 첫 움직임부터 HOME까지 84초 -> 40초. 폭 5.3 mm, 잡는 자리는 저장한 곳에서 X -9.4 mm. 자리 잡기를 기다리는 수정이 실물에서 확인됐다. 작업자가 잘됐다고 확인했다.
+- 20:16 20:05에 책 앞에서 멈춘 로봇의 자세를 읽어 보니 목표와 0.006 mm, 0.00도 차이였다. 목표는 맞고 자리 잡기 전에 검사한 것이 원인임을 확인했다.
+  `book_vision.py back`이 책 앞에 빈손으로 멈췄을 때도 HOME으로 오게 했다(시험만 통과, 실물 확인 전).
+- 20:12 HMI와 음성을 한 줄로 켜게 했다: `bash scripts/hmi.bash`. robot, camera, server, voice, web을 탭으로 열고 이미 켜진 것은 건너뛴다. 움직이기 전 Enter는 server 탭에서 누른다.
+  음성은 GPU가 없는 이 노트북에서 CPU로 돈다(`scripts/voice_cpu.py`, 팀의 voice_node는 고치지 않음). Whisper small 한 마디 약 2.3초, large-v3-turbo는 7.7초라 쓰지 않는다.
+  유료 LLM은 키가 있어도 부르지 않는다. 합성한 목소리로 "선생님, 펜 주세요"를 넣어 모의 로봇이 끝까지 갔다. 사람 목소리와 실물 로봇으로는 아직이다.
+  처음 한 번 설치: requirements-voice.txt에서 nvidia 두 줄을 빼고 `.venv-voice`에 설치한 뒤 Whisper small과 Supertonic 모델을 내려받는다(이 PC는 끝남).
 - 20:07 책 갖다주기가 책 앞에서 "unexpected TCP pose"로 멈추던 것을 고쳤다(시험 427개 통과, 실물 확인 전).
   빨라진 코드로 20:00, 20:03, 20:05 세 번 모두 책 앞 10 cm에 도착하자마자 멈췄다. 팔을 뻗은 채 빨리 도착하면 자리 잡는 데 1~2초가 걸리는데 바로 검사한 탓으로 본다.
   pen_real.py의 joint와 line이 도착한 뒤 최대 3초까지 자리 잡기를 기다린다. 한도 0.5 mm, 0.3도는 그대로다. 그래도 어긋나면 몇 mm인지 알린다.

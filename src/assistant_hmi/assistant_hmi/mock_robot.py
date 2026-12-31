@@ -19,6 +19,7 @@ class MockRobot:
     """두산 드라이버처럼 stop을 부를 때까지 계속 움직이는 가짜 로봇이다."""
 
     simulated = False   # Gazebo에 그릴 동작까지 만들면 True
+    failed = False      # 수동 이동이 문제로 멈췄는지. 가짜 로봇은 고장 나지 않는다.
     can_pretend = True  # 손으로 미는 흉내를 낼 수 있는지. 실제 로봇을 연결하는 코드는 False다.
 
     def __init__(self, config):

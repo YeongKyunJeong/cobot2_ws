@@ -112,6 +112,7 @@ def test_empty_hand_never_lifts(monkeypatch):
 
 def test_back_opens_before_leaving(monkeypatch):
     fake = Fake()
+    fake.pose = lambda: GRASP
     poses = run(monkeypatch, book.back, fake)
     assert [n for n, _ in fake.log] == ['command', 'line', 'joint']
     assert fake.log[0][1] is False and np.allclose(fake.log[1][1], poses['front'])
@@ -186,3 +187,11 @@ def test_near_end_stays_on_the_line():
 def test_never_cuts_the_corner_next_to_the_book():
     cfg = book.settings(dict(tcp='t'))
     assert book.groups(cfg, ('grasp', 'front', 'home')) == [['grasp', 'front'], ['front', 'home']]
+
+
+def test_back_from_the_front_does_not_touch_the_gripper(monkeypatch):
+    """책 앞에서 멈췄으면 집게를 움직이지 않고 HOME으로만 간다."""
+    fake = Fake()
+    fake.pose = lambda: book.front_pose(GRASP)
+    run(monkeypatch, book.back, fake)
+    assert [n for n, _ in fake.log] == ['joint']
