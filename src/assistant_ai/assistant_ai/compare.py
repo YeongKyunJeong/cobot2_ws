@@ -18,7 +18,7 @@ BROKEN = (ValueError, ZeroDivisionError, IndexError)
 
 def plain(text):
     """띄어쓰기를 없애고 기호를 우리 계산기의 표기로 맞춘다. 세 자리마다 찍은 쉼표도 없앤다. 예: '1,200 × 2' → '1200×2'"""
-    text = re.sub(r'\s', '', text).translate(SIGNS).replace('<=', '≤').replace('>=', '≥').replace('≦', '≤').replace('≧', '≥').replace('²', '^2').replace('³', '^3')
+    text = re.sub(r'\s', '', text).translate(SIGNS).replace('<=', '≤').replace('>=', '≥').replace('≦', '≤').replace('≧', '≥').replace('²', '^2').replace('³', '^3').replace('°C', '℃')
     return re.sub(r'(?<![\d,(])(\d{1,3}),(?=\d{3}(?![\d,]))', r'\1', text).strip('.∴')
 
 

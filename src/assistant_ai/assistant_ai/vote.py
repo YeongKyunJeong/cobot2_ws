@@ -18,8 +18,9 @@ from assistant_ai.written import split_story
 Shot = namedtuple('Shot', 'image digit wide sharp name notice photo box mark floor foot', defaults=[None] * 6)
 # text는 인쇄된 문제, answer는 학생 답(''은 안 풂, None은 정할 수 없음), reason은 다시 확인할 이유(믿을 수 있으면 빈 글),
 # pairs는 투표에 쓴 사진마다의 (문제, 답), works는 그 사진마다의 학생 풀이, blanks는 네모 칸을 채우는 문제의 칸마다의 blank.Blank,
-# finals는 답의 꼴이 정해져 있지 않은 문제에서 식과 글씨를 따로 읽은 사진마다의 (인쇄된 글, 학생이 쓴 글)이다
-Reading = namedtuple('Reading', 'text answer reason pairs works blanks finals', defaults=[(), (), (), ()])
+# finals는 답의 꼴이 정해져 있지 않은 문제에서 식과 글씨를 따로 읽은 사진마다의 (인쇄된 글, 학생이 쓴 글),
+# fills는 인쇄된 풀이의 칸을 채우는 문제에서 칸마다 쓴 fill.Entry다. blanks와 달리 칸에 들어갈 값을 아직 모른다
+Reading = namedtuple('Reading', 'text answer reason pairs works blanks finals fills', defaults=[(), (), (), (), ()])
 LONG_WORDS = 15  # '어떤 수 x의 4배에서 5를 뺀 값은 …과 같다.'처럼 한글이 이만큼 있으면 수와 식이 같은지로 투표한다. 'a=b이면 a+7=b+7이다.'는 4자다
 UNREAD = '답을 정하지 못함'  # 답은 못 정했지만 인쇄된 문제는 믿을 수 있을 때의 이유
 # 책에 없는 말로 잘못 읽히는 것. 읽은 글은 화면에 그대로 나오고, 처음 보는 문제는 이 글로 푼다

@@ -59,11 +59,17 @@ def test_find_rights(problem, steps, expected):
 
 
 @pytest.mark.parametrize('text,dash,expected', [
-    ('6', 0, 6), ('b', 0, 6), ('②', 0, 2), (r'\(12\)', 0, 12), ('-3', 0.3, -3), ('3', 0.3, -3), ('=3', 0, 3), (r'\frac{1}{2}', 0, Fraction(1, 2)), ('+5', 0.3, 5),
-    ('-3', 0, None), ('3', 0.18, None), ('x', 0, None), ('', 0, None), ('1/0', 0, None)])
+    ('6', 0, 6), ('b', 0, 6), ('②', 0, 2), (r'\(12\)', 0, 12), ('-3', 0.3, -3), ('3', 0.45, -3), ('3', 0.3, None), ('=3', 0, 3), (r'\frac{1}{2}', 0, Fraction(1, 2)), ('+5', 0.3, 5),
+    ('-3', 0, None), ('3', 0.18, None), ('x', 0, None), ('', 0, None), ('1/0', 0, None), ('9', 0.3, 9), ('q', 0.25, 9), ('9', 0.45, None), ('-9', 0.3, -9)])
 def test_read_value(config, text, dash, expected):
-    """글자로 읽힌 숫자를 되돌리고, 부호는 가로획의 길이로 정하고, 어느 쪽인지 모르면 정하지 않는지 확인한다."""
+    """글자로 읽힌 숫자를 되돌리고, 부호는 가로획의 길이로 정하고, 어느 쪽인지 모르면 정하지 않는지 확인한다. 9의 고리는 부호인지 길이로 가릴 수 없다."""
     assert read_value(text, dash, config) == expected
+
+
+@pytest.mark.parametrize('text,dash,expected', [('-3', 0, -3), ('60', 0.3, 60), ('3', 0.45, -3), ('9', 0.45, 9), ('4', 0.3, 4), ('+7', 0.45, 7)])
+def test_read_clear(config, text, dash, expected):
+    """사진 그대로의 획을 읽었으면 모델이 읽은 부호를 믿고, 가로획이 아주 길 때만 빠뜨린 부호로 보는지 확인한다. 60의 0.3은 6 옆에 남은 테두리 조각이다."""
+    assert read_value(text, dash, config, True) == expected
 
 
 @pytest.mark.parametrize('values,expected', [
@@ -74,8 +80,8 @@ def test_settle(config, values, expected):
 
 
 @pytest.mark.parametrize('right,whole,bare,front,expected', [
-    (6, [7, 7, 7], [6, 6, 6], 0, Blank(6, 6, 'O')),  # 테두리와 겹친 6은 그대로 자르면 7로 읽힌다
-    (12, [12, 12, 12], [2, 2, 12], 0, Blank(12, 12, 'O')), (12, [12, 12, 12], [2, 2, 2], 0, Blank(12, None, None)),
+    (6, [7, 7, 7], [6, 6, 6], 0, Blank(6, 6, 'O')), (3, [3, 3, 3], [1, 1, 1], 0, Blank(3, 3, 'O')),  # 한쪽이라도 맞는 값이면 잘못 읽은 것이 마침 맞은 것으로 보지 않는다
+    (12, [12, 12, 12], [2, 2, 2], 0, Blank(12, 12, 'O')), (2, [12, 12, 12], [2, 2, 2], 0, Blank(2, None, None)),  # 2는 12에서 1을 놓친 것일 수 있다
     (-7, [7, 7, 7], [7, 7, 7], 0, Blank(-7, 7, 'X')), (-7, [7, 7, 7], [7, 7, 7], 0.8, Blank(-7, None, None)),  # 부호를 등호 위에 겹쳐 썼을 수 있다
     (6, [5, 5, 5], [5, 5, 5, 6], 0, Blank(6, None, None)), (6, [5, 5, 5], [8, 8, 8], 0, Blank(6, None, None)), (6, [None] * 3, [None] * 3, 0, Blank(6, None, None))])
 def test_judge(config, right, whole, bare, front, expected):
@@ -123,10 +129,10 @@ def run(monkeypatch, config, written, count=5):
     shots = [Shot(image, 21, 26, 40 - index, str(index), None, image, (0, 0, 300, 200), (10, 10, 40, 31), 200) for index in range(count)]
     boxes = [Box(60 + 50 * index, 100, 84 + 50 * index, 121) for index in range(4)]
     monkeypatch.setattr(blank, 'find_boxes', lambda *_: boxes)
-    monkeypatch.setattr(blank, 'take_writing', lambda dark, box, digit, others: Writing(np.full((9, 9 + boxes.index(box), 3), 255, np.uint8) if written[boxes.index(box)] else None, 0, 0, (box.x0 - 6, box.y0 - 6, box.x1 + 7, box.y1 + 7)))
+    monkeypatch.setattr(blank, 'take_writing', lambda image, dark, box, digit, others, followed: Writing(*[np.full((9, 9 + boxes.index(box), 3), 255, np.uint8) if written[boxes.index(box)] else None, 0, 0, np.zeros((9, 9, 3), np.uint8)]))
 
     def read(patches):
-        """줄 전체면 인쇄된 식을, 칸이면 거기 쓴 글을 돌려준다. 칸마다 그대로 자른 사진과 글씨만 뗀 사진이 이어서 오고, 뒤의 것은 폭으로 어느 칸인지 안다."""
+        """줄 전체면 인쇄된 식을, 칸이면 거기 쓴 글을 돌려준다. 칸마다 두 가지로 자른 사진이 이어서 오고, 뒤의 것은 폭으로 어느 칸인지 안다."""
         calls.extend(patches)
         if patches and patches[0].shape[1] > 500:
             return ['x=2를 대입하면\n-2×□+1=9-a×□\n2a=□ ∴ a=□'] * len(patches)

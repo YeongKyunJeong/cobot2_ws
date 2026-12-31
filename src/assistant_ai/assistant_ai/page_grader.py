@@ -113,13 +113,13 @@ class PageGrader:
         ready = [number for number, count in taken.items() if count >= self.config['read_photos'] and count != self.ahead.get((page, number))
                  and self.photos - self.last[page, number] >= PASSED]
         ready = sorted(ready, key=lambda number: (page, number) in self.ahead)[:AHEAD]  # 한 번도 안 읽은 것부터
-        read_numbers(self.take_shots(page, ready), self.read_cut, self.config, lambda part: self.read_once(part, 200), self.each)
+        read_numbers(self.take_shots(page, ready), self.read_cut, self.config, lambda part, length=200: self.read_once(part, length), self.each)
         self.ahead |= {(page, number): taken[number] for number in ready}
         return bool(ready)
 
     def grade(self, page):
         """그 쪽의 문제를 읽고 채점해 {번호: (Reading, Grade)}를 반환한다. 온전히 찍히지 않은 번호는 UNCERTAIN이다."""
         numbers = self.numbers(page)
-        graded = grade_page(self.take_shots(page, numbers), self.read_cut, self.config, lambda part: self.read_once(part, 200), self.tell, self.each)
+        graded = grade_page(self.take_shots(page, numbers), self.read_cut, self.config, lambda part, length=200: self.read_once(part, length), self.tell, self.each)
         missing = Reading('', None, MISSING), Grade('UNCERTAIN', '', MISSING)
         return {number: graded.get(number, missing) for number in numbers}

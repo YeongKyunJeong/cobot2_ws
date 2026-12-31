@@ -2,10 +2,13 @@
 
 맞은 답을 틀렸다고 하는 일이 없도록, 글씨나 정답이 조금이라도 불확실하면 UNCERTAIN(다시 확인)으로 남긴다.
 """
+import logging
 import re
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
+
+import cv2
 
 from assistant_ai import multiple
 from assistant_ai.agree import find_answer, is_asked
@@ -15,6 +18,8 @@ from assistant_ai.circle import read_sign
 from assistant_ai.compare import BROKEN, is_same, plain
 from assistant_ai.equation import INVERSE, NUMBERS, OMIT, ORDER, OTHER, SIMPLIFY, VALUES, evaluate, solve_problem, split_ask
 from assistant_ai.factor import BARE, read_number
+from assistant_ai.fill import EMPTY, has_fills, read_fill
+from assistant_ai.fill_value import BOX, find_values, mark_entries
 from assistant_ai.final import MOST_HANGUL, clean, find_near, is_readable, read_halves, read_sentences, settle, split_equals, vote_printed
 from assistant_ai.hint import Hint, make_hint
 from assistant_ai.long_solution import make_long_solution
@@ -37,6 +42,9 @@ CANNOT = '풀 수 없는 문제'
 SPLIT = '사진마다 다르게 읽힘'
 UNKNOWN = '안내문을 읽지 못함'
 BLURRED = '지수가 흐림'
+DIFFERENT = '칸에 쓴 것과 답이 다름'
+FAILED = '채점하다 오류가 남'
+FAULTS = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError, cv2.error)  # 채점 취소와 모델의 오류(RuntimeError)는 넣지 않는다. 그때는 채점을 멈춰야 한다
 CALCULATED = re.compile(r'[\d./()+\-×÷^\s]*[\d)]\s*[-+×÷^(][\d./()+\-×÷^\s]*')  # 수만 있는 계산식
 OPEN = (INVERSE, SIMPLIFY, OMIT, OTHER, *NUMBERS)  # 수나 식으로 답하는 안내문
 ASKERS = 8  # 한꺼번에 푸는 문제 수. 문장 문제는 GPT의 답을 기다리기만 하므로 함께 묻는다
@@ -105,6 +113,22 @@ def grade_blanks(blanks):
     return Grade('UNCERTAIN', shown, SPLIT if None in marks else UNFINISHED)
 
 
+def grade_fill(fills, kind, words, tell):
+    """인쇄된 풀이의 칸을 채우는 문제('따라해')를 채점한다. 칸에 들어갈 값은 인쇄된 글만 보고 구한다. kind와 words는 grade와 같다.
+
+    답을 적는 밑줄에도 썼으면 그 답도 본다. 칸을 비웠거나 칸을 정하지 못했으면 밑줄의 답으로 정한다. 칸은 모두 맞는데 밑줄의 답만 틀린 것 같으면 다시 확인이다.
+    """
+    if all(entry == EMPTY for entry in fills.entries):
+        result = Grade('BLANK', '', '')
+    else:
+        rights = find_values(fills.text + (f'\n({words.replace(BOX, "빈칸")})' if words else ''), tell)
+        result = grade_blanks(mark_entries(fills.text, rights, fills.entries)) if rights else Grade('UNCERTAIN', '', CANNOT)
+    if not fills.final or result.state == 'INCORRECT':
+        return result
+    final = grade(fills.final, kind, tell, '' if re.search('□|빈칸', words) else words)  # 칸을 채우라는 안내문은 밑줄의 답이 묻는 것이 아니다
+    return final if result.state != 'CORRECT' else Grade('UNCERTAIN', result.answer, DIFFERENT) if final.state == 'INCORRECT' else result
+
+
 def grade_order(reading):
     """두 수 사이의 칸에 부등호를 써넣는 문제를 채점한다. 두 수의 크기는 직접 계산해 견준다."""
     if reading.answer is None:
@@ -150,6 +174,8 @@ def grade(reading, kind='', tell=None, words=''):
     """vote.Reading 하나를 채점해 Grade를 반환한다. kind는 안내문이 묻는 것, words는 안내문의 글, tell은 문장 문제를 푸는 story.Teller다."""
     if kind == ORDER:
         return grade_order(reading)
+    if reading.fills:
+        return grade_fill(reading.fills, kind, words, tell)
     story = split_story(reading.text)
     if reading.finals and not (story and reading.answer):
         return grade_open(reading, kind, words, tell)
@@ -183,6 +209,8 @@ def grade(reading, kind='', tell=None, words=''):
 
 def needs_notice(reading):
     """안내문을 봐야 무엇을 묻는지 알 수 있는 문제인지 판단한다. '…구하시오.', 식 두 개, 수를 계산하는 식은 글만 보고 안다."""
+    if reading.fills:
+        return not is_asked(reading.text)
     if is_long(reading.text):
         return False
     text = re.sub(r'\s', '', reading.text)
@@ -202,7 +230,7 @@ def is_open(reading, kind=''):
     '2x+3x' 옆에 '=5x'를 붙여 쓰면 등식처럼 읽히므로, 안내문(kind)이 식을 간단히 하라고 했으면 등호가 있어도 맞는 것으로 본다.
     """
     texts = [text for text, _ in reading.pairs] or [reading.text]
-    if reading.answer in MARKS or any(answer in MARKS for _, answer in reading.pairs) or reading.blanks or 2 * sum(bool(re.search('[가-힣□①-⑤]', text)) for text in texts) >= len(texts):
+    if reading.answer in MARKS or any(answer in MARKS for _, answer in reading.pairs) or reading.blanks or reading.fills or 2 * sum(bool(re.search('[가-힣□①-⑤]', text)) for text in texts) >= len(texts):
         return False
     return kind in OPEN or bool(VALUES.fullmatch(kind)) or 2 * sum('=' in text and bool(re.search('[a-z]', text)) for text in texts) < len(texts)
 
@@ -293,6 +321,13 @@ def read_again(reading, shots, number, read, config, clean):
     return again._replace(answer=None if lost else again.answer, reason=UNREAD if lost and not reason else reason, pairs=pairs)
 
 
+def can_fill(reading):
+    """풀이의 칸을 채우는 문제일 수 있는지 판단한다. 객관식, ○×문제, 소문항이 있는 문제(마지막 답만 본다)는 아니다."""
+    texts = [text for text, _ in reading.pairs] or [reading.text]
+    marked = reading.answer in MARKS or any(answer in MARKS for _, answer in reading.pairs)
+    return not marked and not any(re.search(r'[①-⑤]|^\s*\(1\)', text, re.M) for text in texts)
+
+
 def read_problem(shots, number, read, config, look, whole=False):
     """문제 하나의 Shot 목록을 읽어 Reading을 반환한다. 답의 꼴이 정해져 있지 않은 문제로 보이면 두 장만 통째로 읽고, 식과 글씨를 따로 읽는다.
 
@@ -304,11 +339,16 @@ def read_problem(shots, number, read, config, look, whole=False):
 
     split = look and not whole
     reading = read_shots(shots, number, read, config, clean, (lambda pairs: is_open(Reading('', None, '', pairs))) if split else None)
-    if split and is_open(reading):
+    boxed = split and can_fill(reading) and has_fills(shots, config)
+    if split and not boxed and is_open(reading):
         return read_open(reading, shots, number, look, config)
+    if boxed and is_long(reading.text) and (filled := read_fill(shots, number, reading, look, config)):
+        return filled
     if look and reading.reason not in ('', UNREAD):
         reading = read_again(reading, shots, number, read, config, clean)
     reading = fill_answer(reading, shots, look, config) if look else reading
+    if boxed and not is_long(reading.text) and not reading.blanks and (filled := read_fill(shots, number, reading, look, config)):
+        return filled  # 방정식 '따라해'는 read_blanks가 먼저 계산으로 채점한다
     return read_open(reading, shots, number, look, config) if split and is_stuck(reading) else reading
 
 
@@ -322,9 +362,18 @@ def check_sign(reading, shots, config):
     return reading._replace(answer=None, reason=reading.reason or UNREAD)
 
 
+def guard(work, spare, *args):
+    """work(*args)의 결과를 반환한다. 코드에서 오류가 나면 기록하고 spare를 반환한다. 문제 하나 때문에 한 쪽을 모두 채점하지 못하는 일을 막는다."""
+    try:
+        return work(*args)
+    except FAULTS:
+        logging.getLogger(__name__).exception('채점하다가 오류가 났습니다. 그 문제는 다시 확인으로 둡니다.')
+        return spare
+
+
 def read_page(shots, read, config, look=None, each=map):
     """{번호: [Shot]}의 문제와 답을 읽어 {번호: Reading}을 반환한다. 인자는 grade_page와 같다."""
-    return dict(zip(sorted(shots), each(lambda number: read_problem(shots[number], number, read, config, look), sorted(shots))))
+    return dict(zip(sorted(shots), each(lambda number: guard(read_problem, Reading('', None, FAILED), shots[number], number, read, config, look), sorted(shots))))
 
 
 def grade_page(shots, read, config, look=None, tell=None, each=map):
@@ -334,7 +383,8 @@ def grade_page(shots, read, config, look=None, tell=None, each=map):
     each는 map처럼 여러 문제를 처리하는 함수다. together.Together.each를 주면 여러 문제를 동시에 읽는다.
     """
     readings = read_page(shots, read, config, look, each)
-    asked = find_notices(shots, [number for number, reading in readings.items() if needs_notice(reading) or reading.finals and not is_long(reading.text) or is_open(reading)], read, config)
+    unknown = [number for number, reading in readings.items() if needs_notice(reading) or reading.finals and not is_long(reading.text) or is_open(reading)]
+    asked = guard(find_notices, {}, shots, unknown, read, config)
     # 문자가 있는 식인데 '값을 구하시오'라고만 읽혔으면 조건('x=3일 때')을 놓친 것이다
     kinds = {number: '' if number not in asked else OTHER if not asked[number].kind and '=' not in reading.text and not CALCULATED.fullmatch(reading.text) else asked[number].kind
              for number, reading in readings.items()}
@@ -345,18 +395,18 @@ def grade_page(shots, read, config, look=None, tell=None, each=map):
             if kind == ORDER:
                 return read_order(shots[number], number, read, config)
             if kind in KINDS.values():
-                return check_sign(read_problem(shots[number], number, read, config, look, True) if reading.finals else reading, shots[number], config)
+                return check_sign(read_problem(shots[number], number, read, config, look, True) if reading.finals or reading.fills else reading, shots[number], config)
             if not reading.finals and is_open(reading, kind):
                 reading = read_open(reading, shots[number], number, look, config)
             return settle_open(reading, kind) if reading.finals else reading
 
-        readings = dict(zip(readings, each(finish, list(readings))))
+        readings = dict(zip(readings, each(lambda number: guard(finish, readings[number], number), list(readings))))
     with ThreadPoolExecutor(ASKERS) as pool:
-        results = dict(zip(readings, pool.map(lambda number: grade(readings[number], kinds[number], tell, asked[number].words if number in asked else ''), readings)))
+        results = dict(zip(readings, pool.map(lambda number: guard(grade, Grade('UNCERTAIN', '', FAILED), readings[number], kinds[number], tell, asked[number].words if number in asked else ''), readings)))
     graded = {}
     for number, reading in readings.items():
         kind, result = kinds[number], results[number]
-        hint = make_hint(reading, result.state, kind)
+        hint = guard(make_hint, Hint(), reading, result.state, kind)
         reason = UNFINISHED if hint.partly and result.reason == UNREAD else result.reason
         reading = reading._replace(answer=result.written) if result.written else reading
         graded[number] = reading, result._replace(hint=hint, reason=reason, kind='unknown' if reading.answer in MARKS and kind in ('', OTHER) else kind, words=asked[number].words if number in asked else '')

@@ -78,12 +78,16 @@ def test_empty_boxes():
     assert empty_boxes(image, [Box(*spot) for spot in SPOTS], DIGIT, [Box(*SPOTS[1])])[112, [150, 260]].max(axis=1).tolist()[0] > 180  # 다른 줄의 칸은 네모까지 가린다
 
 
+def take(image, box=Box(*SPOTS[0]), others=()):
+    """사진에서 칸 하나에 쓴 글씨를 떼어 낸다."""
+    return take_writing(image, measure_dark(image), box, DIGIT, others)
+
+
 def test_take_writing():
     """빈 칸은 None이고, 테두리를 넘은 획은 이어진 채로, 칸 밖의 다른 글씨는 빼고 떼어 내는지 확인한다."""
-    box = Box(*SPOTS[0])
-    assert take_writing(measure_dark(draw()), box, DIGIT).picture is None
-    alone = take_writing(measure_dark(draw([[(164, 104), (164, 134)]])), box, DIGIT).picture
-    beside = take_writing(measure_dark(draw([[(164, 104), (164, 134)], [(196, 104), (196, 130)]])), box, DIGIT).picture
+    assert take(draw()).picture is None
+    alone = take(draw([[(164, 104), (164, 134)]])).picture
+    beside = take(draw([[(164, 104), (164, 134)], [(196, 104), (196, 130)]])).picture
     down = np.flatnonzero((alone.max(axis=2) < 150).any(axis=1))
     assert (np.diff(down) == 1).all() and len(down) > 1.2 * DIGIT * 4  # 아래로 넘친 획이 끊기지 않았다
     assert abs(alone.shape[1] - beside.shape[1]) <= 4
@@ -96,33 +100,60 @@ def test_take_writing():
     ([[(157, 104), (170, 104), (162, 121)]], False)])  # 7의 윗획은 부호가 아니다
 def test_dash(config, strokes, minus):
     """맨 앞 가로획의 길이로 음의 부호가 있는지 갈리는지 확인한다."""
-    dash = take_writing(measure_dark(draw(strokes)), Box(*SPOTS[0]), DIGIT).dash
-    low, high = config['blank_dash']
-    assert dash >= high if minus else dash <= low
+    assert (take(draw(strokes)).dash > config['blank_dash']) == minus
+
+
+def test_keep_natural():
+    """테두리와 옆에 인쇄된 글은 종이색으로 덮이고, 칸을 넘친 획은 사진 그대로 남는지 확인한다."""
+    stroke, beside = [(164, 104), (164, 134)], [(196, 104), (196, 130)]
+    photo, plain = take(draw([stroke, beside])).photo, take(draw([[(164, 108), (164, 116)], beside])).photo
+    dark = photo.max(axis=2) < 150
+    down, across = (np.flatnonzero(dark.any(axis=axis)) for axis in (1, 0))
+    assert (np.diff(down) == 1).all() and len(down) > 1.2 * DIGIT * 4  # 아래로 넘친 획이 끊기지 않았다
+    assert np.ptp(across) < 0.6 * DIGIT * 4  # 테두리도 옆의 획도 없다
+    assert plain.shape[0] < photo.shape[0] and photo[0, 0].min() > 180
 
 
 def test_front():
     """칸 왼쪽에 겹쳐 쓴 획이 있으면 front가 커지는지 확인한다. 부호를 등호 위에 쓴 것인지 의심할 때 쓴다."""
     three = [(160, 104), (166, 104), (161, 112), (166, 116), (159, 121)]
-    box = Box(*SPOTS[0])
-    assert take_writing(measure_dark(draw([three])), box, DIGIT).front < 0.4 < 0.8 < take_writing(measure_dark(draw([three, [(136, 112), (146, 112)]])), box, DIGIT).front
+    assert take(draw([three])).front < 0.4 < 0.8 < take(draw([three, [(136, 112), (146, 112)]])).front
 
 
 @pytest.mark.parametrize('size', [24, 30, 36, 42])
 def test_take_big_writing(size):
     """칸보다 크게 써서 획이 칸의 둘레에만 있어도 빈칸으로 보지 않고, 숫자를 온전히 떼어 내는지 확인한다."""
     x0, y0, x1, y1 = SPOTS[0]
-    picture = take_writing(measure_dark(draw([two((x0 + x1) / 2, (y0 + y1) / 2, size)])), Box(*SPOTS[0]), DIGIT).picture
+    picture = take(draw([two((x0 + x1) / 2, (y0 + y1) / 2, size)])).picture
     rows, columns = (np.flatnonzero((picture.max(axis=2) < 150).any(axis=axis)) for axis in (1, 0))
     assert 0.9 * size * 4 < np.ptp(rows) < 1.25 * size * 4 and 0.55 * size * 4 < np.ptp(columns) < 0.95 * size * 4
     assert (np.diff(rows) == 1).all() and (np.diff(columns) == 1).all()  # 테두리와 겹친 곳에서 끊기지 않았다
 
 
+@pytest.mark.parametrize('gap', [3, 4])
+def test_bar_above_box(gap):
+    """칸의 바로 위에 분수의 가로선이 진하게 인쇄되어 있어도, 빈 칸은 비었다고 하고 쓴 글씨는 남기는지 확인한다. 칸의 자리는 가로선 쪽으로 1픽셀 어긋났다."""
+    x0, y0, x1, y1 = SPOTS[0]
+    bar = [(x0 - 4, y0 - gap), (x1 + 4, y0 - gap)]
+    blank, wrote = (take_writing(image, measure_dark(image), Box(x0, y0 - 1, x1, y1), DIGIT) for image in (draw([bar]), draw([bar, two(164, 112, 15)])))
+    assert blank.picture is None and wrote.picture is not None
+
+
+@pytest.mark.parametrize('spot', SPOTS)
+@pytest.mark.parametrize('across, down', [(0, 0), (1, 1), (-1, -1), (1, -1), (-1, 1)])
+def test_shifted_box(spot, across, down):
+    """다른 사진에서 옮겨 온 칸의 자리가 한 픽셀 어긋나도, 빈 칸은 비었다고 하고 쓴 글씨는 남기는지 확인한다."""
+    x0, y0, x1, y1 = spot
+    box = Box(x0 + across, y0 + down, x1 + across, y1 + down)
+    blank, wrote = (take_writing(image, measure_dark(image), box, DIGIT) for image in (draw(), draw([two((x0 + x1) / 2, (y0 + y1) / 2, 15)])))
+    assert blank.picture is None and wrote.picture is not None
+
+
 def test_nearer_box():
     """두 칸 사이로 넘친 획은 가까운 칸의 글씨로만 보는지 확인한다. 윗줄의 획이 아랫줄 칸의 글씨에 섞이지 않는다."""
     boxes = [Box(*spot) for spot in ((150, 100, 178, 124), (150, 134, 178, 158))]
-    dark = measure_dark(draw([two(164, 112, 32), two(164, 146, 32)], boxes=[box[:4] for box in boxes]))
-    alone, shared = (take_writing(dark, boxes[1], DIGIT, others).picture for others in ((), boxes))
+    image = draw([two(164, 112, 32), two(164, 146, 32)], boxes=[box[:4] for box in boxes])
+    alone, shared = (take(image, boxes[1], others).picture for others in ((), boxes))
     assert shared.shape[0] < alone.shape[0] and shared.shape[0] - 2 * int(0.8 * DIGIT * 4) < 1.2 * 32 * 4
 
 
@@ -139,28 +170,19 @@ def test_wipe_writing():
 def test_pale_stroke():
     """6의 고리가 테두리의 모서리와 겹쳐, 선을 지우면 옅어지는 획도 끊기지 않고 남는지 확인한다. 끊기면 b나 t로 읽힌다."""
     six = [(174, 100), (166, 108), (161, 122), (164, 130), (171, 128), (178, 121), (175, 114), (166, 118), (162, 124)]
-    picture = take_writing(measure_dark(draw([six])), Box(*SPOTS[0]), DIGIT).picture
+    picture = take(draw([six])).picture
     paper = (picture.max(axis=2) > 215).astype(np.uint8)
     assert np.sort(cv2.connectedComponentsWithStats(paper, connectivity=4)[2][1:, cv2.CC_STAT_AREA])[-2] > 100  # 고리 안의 종이가 갇혀 있다
 
 
 def test_digit_beside_box():
     """-3을 크게 써서 3이 칸의 오른쪽 바깥에 놓여도 부호만 남기지 않는지 확인한다. 부호와 숫자가 다 있으면 옆에 인쇄된 글은 더하지 않는다."""
-    box, minus = Box(*SPOTS[0]), [(153, 112), (164, 112)]
-    three = [(183, 96), (192, 97), (184, 111), (193, 120), (182, 130)]
-    outside = take_writing(measure_dark(draw([minus, three])), box, DIGIT)
-    assert outside.picture.shape[1] - 2 * int(0.8 * DIGIT * 4) > 36 * 4 and outside.area[2] > 193
+    minus, three = [(153, 112), (164, 112)], [(183, 96), (192, 97), (184, 111), (193, 120), (182, 130)]
+    outside = take(draw([minus, three]))
+    assert all(np.ptp(np.flatnonzero((picture.max(axis=2) < 150).any(axis=0))) > 36 * 4 for picture in (outside.picture, outside.photo))
     small = [(167, 104), (173, 104), (168, 112), (173, 116), (166, 121)]
-    alone, beside = (take_writing(measure_dark(draw([minus, small, *more])), box, DIGIT) for more in ((), [three]))
+    alone, beside = (take(draw([minus, small, *more])) for more in ((), [three]))
     assert abs(alone.picture.shape[1] - beside.picture.shape[1]) <= 4
-
-
-def test_area():
-    """칸을 그대로 자를 자리가 칸의 둘레를 담고, 글씨가 넘쳤으면 넘친 곳까지 넓어지는지 확인한다."""
-    x0, y0, x1, y1 = SPOTS[0]
-    small, big = (take_writing(measure_dark(draw([two(164, 112, size)])), Box(*SPOTS[0]), DIGIT).area for size in (18, 44))
-    assert small[0] < x0 - 4 and small[1] < y0 - 4 and small[2] > x1 + 4 and small[3] > y1 + 4
-    assert big[1] < 112 - 22 < small[1] and big[3] > 112 + 22 > small[3]
 
 
 def test_empty_close_boxes():

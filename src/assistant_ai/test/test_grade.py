@@ -9,7 +9,9 @@ import yaml
 from assistant_ai import grade as grade_module
 from assistant_ai.agree import WEIGHTS
 from assistant_ai.blank import Blank
-from assistant_ai.grade import BLURRED, CANNOT, SPLIT, UNFINISHED, UNKNOWN, fill_answer, grade, grade_blanks, grade_page, is_open, is_stuck, needs_notice, read_again, settle_open
+from assistant_ai.fill import EMPTY, Entry, Fill
+from assistant_ai.grade import (BLURRED, CANNOT, DIFFERENT, FAILED, SPLIT, UNFINISHED, UNKNOWN, can_fill, fill_answer, grade, grade_blanks, grade_page, is_open, is_stuck, needs_notice, read_again,
+                                read_problem, settle_open)
 from assistant_ai.notice import cut_notice, find_notices, parse_notice
 from assistant_ai.problems import Problem
 from assistant_ai.vote import UNREAD, Reading, Shot
@@ -189,6 +191,73 @@ def test_grade_blanks(marks, state, reason):
     """칸이 모두 맞아야 맞음이고, 하나라도 뚜렷이 틀리면 틀림, 모두 비었으면 안 풂인지 확인한다. ?는 모르는 칸, -는 빈 칸이다."""
     blanks = [Blank(3, 3, {'?': None, '-': ''}.get(mark, mark)) for mark in marks]
     assert grade_blanks(blanks)[:3] == (state, '' if state == 'BLANK' else ', '.join('3' * len(marks)), reason)
+
+
+def entries(*values):
+    """칸마다 두 가지로 똑같이 읽힌 것이다. 빈 글이면 빈 칸, ?면 못 읽은 칸이다."""
+    return tuple(EMPTY if value == '' else Entry(None, None, frozenset()) if value == '?' else Entry(value, value, frozenset({value})) for value in values)
+
+
+FOLLOW = '3x-5=x+7을 푸시오.\n3x-x=7+□, 2x=□ ∴ x=□'  # 시험용으로 지은 문제다. 칸에는 5, 12, 6이 들어간다
+
+
+@pytest.mark.parametrize('values,final,rights,state,reason', [
+    (['5', '12', '6'], None, ['5', '12', '6'], 'CORRECT', ''), (['5', '12', '7'], None, ['5', '12', '6'], 'INCORRECT', ''), (['5', '?', '6'], None, ['5', '12', '6'], 'UNCERTAIN', SPLIT),
+    (['5', '', ''], None, ['5', '12', '6'], 'UNCERTAIN', UNFINISHED), (['', '', ''], None, [], 'BLANK', ''), (['5', '12', '6'], None, [], 'UNCERTAIN', CANNOT),
+    (['', '', ''], '6', [], 'CORRECT', ''), (['', '', ''], '7', [], 'INCORRECT', ''), (['5', '?', '6'], '6', ['5', '12', '6'], 'CORRECT', ''),  # 밑줄에 쓴 답으로 정한다
+    (['5', '12', '6'], '6', ['5', '12', '6'], 'CORRECT', ''), (['5', '12', '6'], '7', ['5', '12', '6'], 'UNCERTAIN', DIFFERENT), (['5', '12', '7'], '6', ['5', '12', '6'], 'INCORRECT', '')])
+def test_grade_fill(monkeypatch, values, final, rights, state, reason):
+    """풀이의 칸을 채우는 문제를 칸마다 채점하고, 답을 적는 밑줄에도 썼으면 함께 보는지 확인한다."""
+    asked = []
+    monkeypatch.setattr(grade_module, 'find_values', lambda text, tell: asked.append(text) or rights)
+    monkeypatch.setattr(grade_module, 'solve_open', lambda text, kind, words, tell: ([('', 'x=6')], []) if not words else (None, CANNOT))  # 칸을 채우라는 안내문은 밑줄의 답과 상관이 없다
+    problem = '3x-5=x+7을 푸시오.'
+    line = final and Reading(problem, final, '', [(problem, final)] * 3, finals=((problem, final),) * 3)  # fill.read_answer가 만드는 모양이다
+    result = grade(Reading(problem, '', '', [], fills=Fill(FOLLOW, entries(*values), line)), words='빈칸 □에 알맞은 수를 쓰시오.')
+    assert (result.state, result.reason) == (state, reason)
+    assert asked == ([f'{FOLLOW}\n(빈칸 빈칸에 알맞은 수를 쓰시오.)'] if any(values) else [])
+
+
+def test_can_fill():
+    """객관식과 ○×문제, 소문항이 있는 문제에서는 칸을 찾지 않는지 확인한다."""
+    assert can_fill(Reading('2x=6', None, UNREAD, [('2x=6', None)])) and not can_fill(Reading('2x=6', 'O', '', [('2x=6', 'O')]))
+    assert not can_fill(Reading(CHOICES, None, UNREAD, [(CHOICES, None)])) and not can_fill(Reading('', None, UNREAD, [('물음에 답하시오.\n(1) 식을 세우시오.', None)]))
+    fills = Fill(FOLLOW, entries('5', '12', '6'))
+    assert not is_open(Reading('2x+3x', None, '', [('2x+3x', None)], fills=fills), 'simplify')
+    assert needs_notice(Reading('x-2=3x+4, x-a=4', None, '', fills=fills)) and not needs_notice(Reading('해를 구하시오.', None, '', fills=fills))
+
+
+@pytest.mark.parametrize('text,has,filled,blanks,expected,called', [
+    (STORY, True, True, [], 'fill', ['has', 'fill']), (STORY, False, True, [], 'old', ['has', 'blanks']), (STORY, True, False, [], 'old', ['has', 'fill', 'blanks']),
+    ('x-2=3x+4, x-a=4', True, True, [], 'fill', ['has', 'blanks', 'fill']), ('x-2=3x+4, x-a=4', True, True, [Blank(-3, -3, 'O')], 'blank', ['has', 'blanks']),
+    (CHOICES, True, True, [], 'old', ['blanks'])])
+def test_read_problem(monkeypatch, config, text, has, filled, blanks, expected, called):
+    """칸이 보이는 문제만 칸을 채우는 문제로 읽고, 짧은 식은 계산으로 채점하는 방법을 먼저 쓰고, 읽지 못하면 하던 대로 읽는지 확인한다."""
+    calls, fills = [], Fill(FOLLOW, entries('5', '12', '6'))
+    monkeypatch.setattr(grade_module, 'read_shots', lambda *_: Reading(text, None, UNREAD, [(text, None)]))
+    monkeypatch.setattr(grade_module, 'has_fills', lambda *_: calls.append('has') or has)
+    monkeypatch.setattr(grade_module, 'read_fill', lambda *_: calls.append('fill') or (Reading('문제', '', '', fills=fills) if filled else None))
+    monkeypatch.setattr(grade_module, 'fill_answer', lambda reading, *_: calls.append('blanks') or reading._replace(blanks=tuple(blanks)))
+    monkeypatch.setattr(grade_module, 'read_open', lambda reading, *_: reading)
+    reading = read_problem([], 1, read, config, read)
+    assert ('fill' if reading.fills else 'blank' if reading.blanks else 'old') == expected and calls == called
+
+
+def test_guard(monkeypatch, config):
+    """문제 하나에서 코드의 오류가 나도 나머지는 채점하고, 채점 취소처럼 다른 예외는 그대로 내는지 확인한다."""
+    def broken(shots, number, *_):
+        """2번에서만 오류가 난다."""
+        if number == 2:
+            raise kind('칸의 수가 다르다')
+        return Reading('x+1=3', '2', '', [('x+1=3', '2')] * 3)
+    monkeypatch.setattr(grade_module, 'read_problem', broken)
+    monkeypatch.setattr(grade_module, 'find_notices', lambda *_: {})
+    kind = IndexError
+    graded = grade_page({1: [], 2: [], 3: []}, None, config)
+    assert [graded[number][1].state for number in (1, 2, 3)] == ['CORRECT', 'UNCERTAIN', 'CORRECT'] and graded[2][1].reason == FAILED
+    kind = RuntimeError
+    with pytest.raises(RuntimeError):
+        grade_page({1: [], 2: []}, None, config)
 
 
 def test_fill_blanks(monkeypatch, config):
