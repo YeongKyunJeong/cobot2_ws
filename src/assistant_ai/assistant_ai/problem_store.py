@@ -7,10 +7,12 @@ import os
 import re
 from pathlib import Path
 
+from assistant_ai.equation import OTHER, add_ask
 from assistant_ai.multiple import split_multiple
 
 MOST = 3000  # 보관할 문제 수. 넘으면 오래된 것부터 버린다
-BOX = re.compile(r'^[^\w\n]*보\s*기[^\w\n]*$', re.M)  # '• 보기 •'처럼 상자의 제목만 있는 줄
+# 보기 상자가 시작하는 곳. '• 보기 •'처럼 제목만 있는 줄이거나, 제목을 못 읽었으면 'ㄱ. …'으로 시작하고 뒤에 'ㄴ.'이 나오는 줄이다
+BOX = re.compile(r'^[^\w\n]*보\s*기[^\w\n]*$|^\W*ㄱ\s*[.:](?=.*?ㄴ\s*[.:])', re.M | re.S)
 
 
 def cut_question(text):
@@ -30,6 +32,14 @@ def cut_printed(text):
         ends = list(re.finditer(r'[시지][오요]\s*[.,]?', part))
         kept.append((part[:ends[-1].end()] if ends else part.split('\n')[0]).strip())
     return '\n'.join([parts[0].strip(), *kept]).strip()
+
+
+def add_notice(text, kind, words):
+    """문제 글 뒤에 무엇을 묻는지 괄호로 묶어 붙인다. kind는 안내문이 묻는 것, words는 안내문의 인쇄된 글이다(grade.Grade와 같다).
+
+    규칙으로 아는 안내문이면 정해 둔 말을, 모르는 안내문이면 인쇄된 글을 붙인다. 안내문이 없으면 그대로다. 예: '-3' → '-3 (다음 수의 절댓값을 구하시오)'
+    """
+    return f'{text} ({words})' if words and kind in ('', OTHER, 'unknown') else add_ask(text, kind)
 
 
 class ProblemStore:

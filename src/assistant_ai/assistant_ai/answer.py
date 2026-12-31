@@ -7,7 +7,7 @@ import re
 from fractions import Fraction
 
 from assistant_ai.multiple import split_multiple
-from assistant_ai.written import read_values, say_values, split_story
+from assistant_ai.written import read_values, say_values, split_story, take_given
 
 HANGUL = re.compile('[가-힣]')
 VALUE = r'[-+]?\d+(?:\.\d+)?(?:/\d+)?'
@@ -23,14 +23,15 @@ def is_long(text):
 def split_work(text):
     """(문제, 풀이, 답을 찾을 수 있는 문제인지)를 반환한다.
 
-    문제는 '…구하시오.'까지이고, 그런 말이 없으면 첫 줄과 이어지는 한글 줄까지다. 나머지는 학생이 쓴 풀이다.
+    문제는 '…구하시오.'와 그 아래에 인쇄된 수나 조건까지이고, 그런 말이 없으면 첫 줄과 이어지는 한글 줄까지다. 나머지는 학생이 쓴 풀이다.
     문제 뒤에 인쇄된 한글 설명이 또 있으면 네모 칸을 채우는 문제다. 칸 안의 글씨는 여러 장에서 똑같이 틀리게 읽혀(6을 7로)
     여기서 답을 찾지 않고 blank.py가 칸마다 따로 읽는다. 선택지와 소문항이 있는 문제의 답도 grade.fill_answer가 사진에서 찾는다.
     """
     if len(set(re.findall('[①-⑤]', text))) > 3 or re.search(r'^\(1\)', text, re.M):
         return text, '', False
-    if asked := re.search(r'구하[시지][오요]\.?', text):
-        problem, work = text[:asked.end()], text[asked.end():]
+    if asked := re.search(r'구하[시지][오요]\.?', text) or re.search(r'[시지][오요]\s*\.?(?=\s*(?:\n|\(단|$))', text):
+        given = '' if '□' in text else take_given(text[:asked.end()], text[asked.end():])[0]
+        problem, work = text[:asked.end()] + given, text[asked.end() + len(given):]
     else:
         lines = [line for line in text.split('\n') if line.strip()]
         count = 1

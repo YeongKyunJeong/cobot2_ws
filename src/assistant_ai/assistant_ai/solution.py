@@ -9,10 +9,11 @@ from fractions import Fraction
 from itertools import product
 from math import lcm
 
-from assistant_ai.equation import EQUATION, INVERSE, MORE, NUMBERS, OMIT, OTHER, SIMPLIFY, VALUES, find_constants, find_phases, gap, parse, put, read_more, root, solve_problem
-from assistant_ai.explain import NUMBER, explain, to_board
+from assistant_ai.equation import EQUATION, INVERSE, MORE, NUMBERS, OMIT, ORDER, OTHER, SIMPLIFY, VALUES, find_constants, find_phases, gap, parse, put, read_more, root, solve_problem
+from assistant_ai.explain import explain, to_board
 from assistant_ai.expression import explain_at, explain_box, explain_expression, explain_omit, make_lines
 from assistant_ai.factor import BARE, explain_factor
+from assistant_ai.order import explain_order
 from assistant_ai.reading import add_particle
 from assistant_ai.steps import find_needs, opens_bracket, split_terms
 
@@ -225,7 +226,7 @@ def explain_mark(text, kind):
                 raise ValueError('보기로 들 수를 찾지 못함')
             sides = [fill_side(side, values) for side in two.split('=')]
             listed = ', '.join(f'{letter}={number}' for letter, number in values.items())
-            return ([f'첫 식이 참이 되는 수를 하나 골라 둘째 식에 넣어 봅니다.', f'{listed}이면 첫 식은 참입니다.',
+            return (['첫 식이 참이 되는 수를 하나 골라 둘째 식에 넣어 봅니다.', f'{listed}이면 첫 식은 참입니다.',
                      f'그런데 둘째 식은 왼쪽이 {sides[0][1]}, 오른쪽이 {sides[1][1]}{add_particle(sides[1][1], "으로", "로")[len(sides[1][1]):]} 서로 다릅니다.'],
                     [f'{side}={value}' if side != value else f'{letters}={value}' for (side, value), letters in zip(sides, two.split('='))])
         first, second = gap(one), gap(two)
@@ -278,6 +279,8 @@ def make_solution(problem, kind=''):
             answer, steps, lines = explain_factor(text, kind)
         elif kind == OMIT:
             answer, steps, lines = explain_omit(text)
+        elif kind == ORDER:
+            answer, steps, lines = explain_order(text)
         elif more := read_more(text):
             found, (_, second, way) = explain(more), MORE.fullmatch(text).groups()
             start = f'{way} 수는 {add_particle(second.lstrip("+"), "을", "를")} {"더해서" if way == "큰" else "빼서"} 구하므로 식은 {more}입니다.'

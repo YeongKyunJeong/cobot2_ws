@@ -5,12 +5,14 @@ GPT-4o는 뒤바뀐 말과 음수가 함께 나오면 여러 번 물어도 똑�
 """
 import re
 from collections import namedtuple
+from fractions import Fraction
 
-from assistant_ai.equation import parse
+from assistant_ai.equation import evaluate, parse
 from assistant_ai.expression import add_up, show_items
 from assistant_ai.reading import add_particle
 
-Mistake = namedtuple('Mistake', 'unknown right_act right_value wrong_act wrong_value result')
+# asked는 바르게 계산한 식을 ax+b라 할 때 묻는 것('a+b')이다. 계산한 답을 그대로 물으면 빈 글이다
+Mistake = namedtuple('Mistake', 'unknown right_act right_value wrong_act wrong_value result asked')
 ACTS = {'더': '+', '뺄': '-', '빼': '-', '뺐': '-', '뺀': '-', '곱': '×', '나': '÷', '나눈': '÷'}
 BACK = {'+': '-', '-': '+', '×': '÷', '÷': '×'}
 SAY = {'+': ('을', '를', '더한'), '-': ('을', '를', '뺀'), '×': ('을', '를', '곱한'), '÷': ('으로', '로', '나눈')}
@@ -19,7 +21,8 @@ VALUE = r'[-+a-z\d./()^]+?'
 ACT = r'(?:더[하해했한]|뺄|빼|뺐|뺀|곱[하해했한]|나[누눠눴눈])'
 KNOWN = re.compile(r'(?:잘못(?:하여|해서|보고)?|실수로).*(?:더|빼|뺐|곱|나누|나눴|나눠)')
 TOLD = re.compile(rf'어떤([가-힣]{{1,4}}?)(?:에서|에|을|를)({VALUE})(?:을|를|으로|로)({ACT})[가-힣]*?(?:할것을|하는데|할것인데|것을),?(?:잘못(?:하여|해서)?|실수로),?'
-                  rf'(?:({VALUE})(?:을|를|으로|로))?({ACT})[가-힣]*?(?:더니|결과가?|니),?({VALUE})(?:이|가)?(?:되었|나왔|이었|였|됐)다\.?(?:이때,?)?바르게계산한(?:답|식|값|결과)(?:[을를]?구하[가-힣]+|[은는])[.?]?')
+                  rf'(?:({VALUE})(?:을|를|으로|로))?({ACT})[가-힣]*?(?:더니|결과가?|니),?({VALUE})(?:이|가)?(?:되었|나왔|이었|였|됐)다\.?(?:이때,?)?바르게계산한(?:답|식|값|결과)'
+                  r'(?:[을를]?구하[가-힣]+|[은는]|[을를]ax\+b(?:라고?)?(?:할때|하면),?(?:상수a,b에대하여)?([-+ab\d×/()]+)의값[을은](?:구하[가-힣]+)?)[.?]?')
 
 
 def is_mistake(text):
@@ -32,8 +35,8 @@ def read_mistake(text):
     found = TOLD.fullmatch(re.sub(r'\s', '', text))
     if not found:
         return None
-    unknown, right, right_act, wrong, wrong_act, result = found.groups()
-    return Mistake(unknown, ACTS[right_act[0]], right, ACTS[wrong_act[0]], wrong or right, result)
+    unknown, right, right_act, wrong, wrong_act, result, asked = found.groups()
+    return Mistake(unknown, ACTS[right_act[0]], right, ACTS[wrong_act[0]], wrong or right, result, asked or '')
 
 
 def wrap(value, first=False):
@@ -68,4 +71,11 @@ def solve_mistake(text):
              f'거꾸로 계산하면 {add_particle(kind, "은", "는")} {back}={before}입니다.',
              f'이제 {attach(told.right_value, *SAY[told.right_act][:2])} 바르게 {MUST[told.right_act]} 합니다.',
              f'계산하면 {fixed}={answer}입니다.']
-    return answer, steps, [f'{back}={before}', f'{fixed}={answer}']
+    lines = [f'{back}={before}', f'{fixed}={answer}']
+    if told.asked:  # 문장은 다섯 개까지라 답을 붙일 자리를 남기고 앞의 두 문장을 잇는다
+        form = parse(answer)
+        known = {'a': form.get('x', Fraction(0)), 'b': form.get('', Fraction(0))}
+        value = str(evaluate(told.asked, known))
+        steps[2:] = [f'이제 {attach(told.right_value, *SAY[told.right_act][:2])} 바르게 {MUST[told.right_act]} 하므로, 계산하면 {fixed}={answer}입니다.', f'a={known["a"]}, b={known["b"]}이므로 {told.asked}={value}입니다.']
+        return value, steps, [*lines, f'{told.asked}={value}']
+    return answer, steps, lines

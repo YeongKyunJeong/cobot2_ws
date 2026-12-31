@@ -13,13 +13,16 @@ INVERSE = 'inverse'  # '역수를 구하시오'. ○×가 아니라 수로 답�
 SIMPLIFY = 'simplify'  # '다음을 계산하시오', '다음 식을 간단히 하시오'. 문자가 있는 식에만 쓴다
 OTHER = 'other'  # 안내문은 읽었지만 다루지 않는 것을 묻는다. 예: '절댓값을 구하시오'. 엉뚱한 풀이를 하지 않도록 풀지 않는다
 OMIT = 'omit'  # '곱셈 기호를 생략하여 나타내시오'
+ORDER = 'order'  # '○ 안에 >, < 중 알맞은 것을 써넣으시오'
 VALUES = re.compile(r'(?:[a-z]=[-+]?[\d./]+(?:,(?=[a-z])|$))+')  # '식의 값을 구하시오'의 조건. 예: 'x=1/2,y=-3'
+SPOKEN = re.compile(r'(?:다음)?(?:[두세네]?(?:자연)?수)?((?:\d+(?:\^\d)?×)*\d+(?:\^\d)?(?:[,와과](?:\d+(?:\^\d)?×)*\d+(?:\^\d)?)*)(?:의|[을를])(소인수분해하|약수의개수를|최대공약수를|최소공배수를)(?:구하)?[시세여][오요라]\.?')
+SPOKEN_KINDS = {'소인수분해': 'factor', '약수의개수': 'count', '최대공약수': 'gcd', '최소공배수': 'lcm'}
 NUMBERS = ('power', 'factor', 'count', 'gcd', 'lcm')  # 자연수(거듭제곱은 분수도) 문제. factor.explain_factor가 푼다
 # 문제 글 뒤에 붙이는 말. 화면에 그대로 나와도 사람이 읽을 수 있게 적는다. 마지막은 ○×로 답했는데 안내문을 못 읽은 문제다
 ASKS = {'linear': '일차방정식이면 ○, 아니면 ×', 'identity': '항등식이면 ○, 아니면 ×', 'solution': '[ ] 안의 수가 해이면 ○, 아니면 ×',
         'true': '옳으면 ○, 아니면 ×', INVERSE: '역수 구하기', SIMPLIFY: '간단히 하기', OMIT: '곱셈, 나눗셈 기호 생략하기',
         'factor': '소인수분해하기', 'count': '약수의 개수 구하기', 'gcd': '최대공약수 구하기', 'lcm': '최소공배수 구하기',
-        'power': '거듭제곱으로 나타내기', OTHER: '안내문을 알 수 없음', 'unknown': '○, ×로 답하기'}
+        'power': '거듭제곱으로 나타내기', ORDER: '□ 안에 알맞은 부등호 써넣기', OTHER: '안내문을 알 수 없음', 'unknown': '○, ×로 답하기'}
 
 
 def add(first, second, sign=1):
@@ -130,6 +133,11 @@ def evaluate(text, known=None):
     return value.get('', Fraction(0))
 
 
+def measure(text):
+    """절댓값이 있을 수도 있는 수를 계산한다. 예: '|-6|' → 6. '÷5/4'처럼 맨 앞의 +가 ÷로 읽힌 것은 +로 본다."""
+    return evaluate(re.sub(r'\|([^|]+)\|', lambda found: f'({abs(evaluate(found[1]))})', re.sub('^÷', '', text)))
+
+
 def root(value, letter):
     """value=0을 만족하는 letter의 값을 구한다. letter에 대한 일차식이 아니면 ValueError다."""
     if letter not in value or not set(value) <= {letter, ''}:
@@ -205,7 +213,12 @@ def add_ask(text, kind):
 
 
 def split_ask(text):
-    """add_ask가 붙인 말을 떼어 (문제 글, 묻는 것)을 반환한다. 붙은 말이 없으면 묻는 것이 빈 글이다."""
+    """add_ask가 붙인 말을 떼어 (문제 글, 묻는 것)을 반환한다. 붙은 말이 없으면 묻는 것이 빈 글이다.
+
+    '12와 18의 최대공약수를 구하시오.'처럼 자연수 문제를 말로 쓴 것도 수와 묻는 것으로 나눈다. 예: ('12,18', 'gcd')
+    """
+    if spoken := SPOKEN.fullmatch(re.sub(r'\s', '', text)):
+        return re.sub('[와과]', ',', spoken[1]), next(kind for words, kind in SPOKEN_KINDS.items() if words in spoken[2])
     for kind, words in ASKS.items():
         if text.endswith(f' ({words})'):
             return text.removesuffix(f' ({words})'), kind

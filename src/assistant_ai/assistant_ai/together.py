@@ -13,23 +13,26 @@ class Together:
         """read_many는 (사진 목록, 최대 글자 수)를 받아 글 목록을 돌려주는 함수, size는 한 번에 묶을 최대 수다."""
         self.read_many, self.size = read_many, size
         self.turn = threading.Condition()
-        self.waiting = []  # 읽기를 기다리는 일. {order, image, length, done, text, error}
+        self.waiting = []  # 읽기를 기다리는 일. 스레드마다 하나다. {order, images, length, done, texts, error}
         self.running = 0  # 일하고 있는 스레드 수
         self.mine = threading.local()  # 지금 스레드가 맡은 일의 순서
 
     def read(self, image, length):
-        """사진 한 장을 읽은 글을 반환한다. each가 맡긴 일 안에서 부르면 다른 일의 사진과 함께 읽는다."""
+        """사진 한 장을 읽은 글을 반환한다. 사진 목록을 주면 글 목록을 반환한다. each가 맡긴 일 안에서 부르면 다른 일의 사진과 함께 읽는다."""
+        if not isinstance(image, list):
+            return self.read([image], length)[0]
         order = getattr(self.mine, 'order', None)
+        job = {'order': order, 'images': image, 'length': length, 'done': threading.Event(), 'texts': [], 'error': None}
         if order is None:
-            return self.read_many([image], length)[0]
-        job = {'order': order, 'image': image, 'length': length, 'done': threading.Event(), 'error': None}
-        with self.turn:
-            self.waiting.append(job)
-            self.turn.notify_all()
+            self.serve([job], length)
+        else:
+            with self.turn:
+                self.waiting.append(job)
+                self.turn.notify_all()
         job['done'].wait()
         if job['error']:
             raise job['error']
-        return job['text']
+        return job['texts']
 
     def each(self, work, items):
         """work(item)을 size개씩 동시에 처리해 순서대로 결과 목록을 반환한다. 하나라도 예외가 나면 새 일을 멈추고 그 예외를 낸다."""
@@ -68,10 +71,12 @@ class Together:
         return results
 
     def serve(self, jobs, length):
-        """each에서 호출한다. 최대 글자 수가 같은 일들의 사진을 한 번에 읽어 나누어 준다."""
+        """최대 글자 수가 같은 일들의 사진을 모아 size장씩 읽고, 일마다 자기 사진의 글을 나누어 준다."""
+        images = [image for job in jobs for image in job['images']]
         try:
-            for job, text in zip(jobs, self.read_many([job['image'] for job in jobs], length)):
-                job['text'] = text
+            texts = [text for start in range(0, len(images), self.size) for text in self.read_many(images[start:start + self.size], length)]
+            for job in jobs:
+                job['texts'], texts = texts[:len(job['images'])], texts[len(job['images']):]
         except Exception as error:
             for job in jobs:
                 job['error'] = error

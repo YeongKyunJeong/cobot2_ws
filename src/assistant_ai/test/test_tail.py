@@ -55,8 +55,20 @@ def test_find_top(config):
 
 
 def test_read_final(config):
-    """세 장이 같으면 멈추고, 쓴 것이 없으면 '', 읽을 수 없으면 None을 사진마다 남기는지 확인한다."""
-    assert read_final(shots(), lambda _: '각각 몇 마리인지 구하시오.\n소: 8마리\n닭: 5마리', config) == ['소 8, 닭 5'] * 3
-    assert read_final(shots(), lambda _: '구하시오.', config) == [''] * 5
+    """세 장이 같으면 멈추고, 쓴 것이 없으면 '', 읽을 수 없으면 None을 사진마다 남기는지 확인한다. 쓴 글도 그대로 준다."""
+    def values(text):
+        """사진마다 답으로 본 수만 모은다."""
+        return [answer for answer, _ in read_final(shots(), text, config)]
+
+    assert values(lambda _: '각각 몇 마리인지 구하시오.\n소: 8마리\n닭: 5마리') == ['소 8, 닭 5'] * 3
+    assert values(lambda _: '구하시오.') == [''] * 5
     texts = iter(['구하시오. 3', '구하시오. 가나', '구하시오. 3', '구하시오. 24 26 28', '구하시오. 3'])
-    assert read_final(shots(), lambda _: next(texts), config) == ['3', None, '3', '24, 26, 28', '3']
+    assert values(lambda _: next(texts)) == ['3', None, '3', '24, 26, 28', '3']
+    assert [final for _, final in read_final(shots(), lambda _: '몇 사분면인지 구하시오. 제2사분면', config)] == ['제2사분면'] * 3
+
+
+def test_below_question(config):
+    """물음 아래에 인쇄된 수는 답에서 빼고, 어디까지 인쇄된 것인지 모르면 읽지 못한 것으로 두는지 확인한다."""
+    question = '다음 수 중 정수의 개수를 구하시오.\n-3, 2.5, 0, 7/2, 4'
+    for below, answer in (('-3, 2.5, 0, 7/2, 4\n3', '3'), ('-3, 2.5, 0, 7/2, 4', ''), ('-3, 25, 0, 7/2, 4\n3', '3'), ('3', None)):
+        assert read_final(shots(), lambda _, below=below: f'정수의 개수를 구하시오.\n{below}', config, question)[0][0] == answer

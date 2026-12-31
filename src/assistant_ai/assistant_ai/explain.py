@@ -18,7 +18,8 @@ def clean(latex):
     """OCR의 LaTeX를 '(-9/20)÷(-6)^2' 꼴로 바꾼다. 등호가 있으면 앞쪽만 쓴다."""
     text = re.sub(r'\\\[|\\\]|\\\(|\\\)|\$|\\[,;! ]|\\(?:left|right|[Bb]igg?[lr]?|underline)(?![a-zA-Z])|\s', '', latex)
     text = re.sub(r'\\[dt]?frac\{(\d+)\}\{(\d+)\}', r'\1/\2', text)
-    text = text.replace(r'\div', '÷').replace(r'\times', '×').replace('{', '').replace('}', '').split('=')[0]
+    text = re.sub(r'\^\{(\w+)\}', r'^\1', text.replace(r'\div', '÷').replace(r'\times', '×').split('=')[0])
+    text = re.sub(r'\\?[}\]]', ')', re.sub(r'\\?[{\[]', '(', text))  # 중괄호와 대괄호로 묶은 계산도 괄호다
     return re.sub(r'(?<=\d),(?=\d)', '.', text)  # 2.1을 2,1로 읽는 일이 잦다
 
 
@@ -68,7 +69,7 @@ def write_lines(flat, results, answer):
 
 
 def to_board(text):
-    """수식 한 줄을 보드에 쓸 LaTeX로 바꾼다. 분수는 세로로 쓰고, 분수를 묶은 괄호는 분수 높이에 맞춘다."""
+    """수식 한 줄을 보드에 쓸 LaTeX로 바꾼다. 분수는 세로로 쓰고, 분수를 묶은 괄호와 절댓값 기호는 분수 높이에 맞춘다."""
     if '\\' in text:
         return text  # 이미 바꾼 줄이다
     while end := re.search(r'\)/(\d+)', text):  # '(4x-2)/6'처럼 식을 수로 나눈 것
@@ -76,7 +77,7 @@ def to_board(text):
         text = f'{text[:start]}\\frac{{{text[start + 1:end.start()]}}}{{{end[1]}}}{text[end.end():]}'
     text = re.sub(r'\((\d+/\d+)\)(?!\^)', r'\1', text)
     text = re.sub(r'(\d+)/(\d+)', r'\\frac{\1}{\2}', text)
-    return re.sub(r'\((-?\\frac[^)]*)\)', r'\\left(\1\\right)', text)
+    return re.sub(r'\|(-?\\frac[^|]*)\|', r'\\left|\1\\right|', re.sub(r'\((-?\\frac[^)]*)\)', r'\\left(\1\\right)', text))
 
 
 def open_groups(text):

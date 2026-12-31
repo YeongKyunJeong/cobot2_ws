@@ -29,6 +29,7 @@ from .reading import to_speech
 from .speaker import Ahead, Voice, play, read_sound
 from .speech import load_model, loudness, split_speech, transcribe
 from .status import LATCHED, Status
+from .tone import soften
 from .voice import Dialog
 
 
@@ -72,7 +73,7 @@ class VoiceNode(Node):
         config = yaml.safe_load((self.sounds / 'sounds.yaml').read_text())
         self.phrases = config['phrases']
         self.voice = Voice(config)
-        self.ahead = Ahead(lambda text: self.voice.say(to_speech(text)))
+        self.ahead = Ahead(lambda text: self.voice.tell(to_speech(soften(text))))  # 다른 노드가 보낸 '~습니다'도 부드럽게 말한다
         self.model = load_model(self.get_parameter('whisper_model').value)
         transcribe(self.model, np.zeros(self.config['sample_rate'], np.float32), None)
 

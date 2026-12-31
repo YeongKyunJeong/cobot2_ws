@@ -67,6 +67,9 @@ def test_results_question_only():
     graded = {5: (Reading(text, '②', ''), Grade('CORRECT', '②', ''))}
     assert grade_node.make_results('left/x', graded)[0].problem_text == '다음 보기 중 짝수의 개수는?'
     assert grade_node.tell_problems(*graded[5])[1] == text
+    steps = '다음은 방정식 2x+1=7을 푸는 과정이다. (?)~(?) 중 등식의 성질을 이용한 곳을 모두 고른 것은?\n2x+1=7\n2x=7-1\n2x=6\nx=3'
+    shown, full = grade_node.tell_problems(Reading(f'{steps}\n①(?)\n②(?)\n③(?)\n④(?), (?)\n⑤(?), (?)', '③', ''), Grade('CORRECT', '③', ''))
+    assert '(가)~(다) 중' in shown and '(?)~(?) 중' in full  # 화면에는 책의 기호로 보이고, 풀이에는 가린 글을 그대로 쓴다
 
 
 class FakeReader:

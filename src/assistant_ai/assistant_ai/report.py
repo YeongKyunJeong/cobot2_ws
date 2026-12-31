@@ -1,9 +1,8 @@
 """채점 결과를 학생에게 들려줄 문장으로 만든다. 정답은 말하지 않는다."""
 from assistant_ai.grade import UNFINISHED
 from assistant_ai.page_grader import MISSING
+from assistant_ai.reading import count_native
 
-ONES = ('', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉')
-TENS = ('', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔')
 # 글씨를 못 읽은 것이 아니라 문제를 풀지 못해 채점하지 못한 이유와, 문항마다 화면에 보일 말
 UNSOLVED = {'풀 수 없는 문제': '아직 채점하지 못하는 문제예요.', '안내문을 읽지 못함': '문제의 안내문을 읽지 못했어요.',
             MISSING: '사진에서 문제를 찾지 못했어요.', UNFINISHED: '맞게 풀고 있어요. 답까지 구해 보세요.'}
@@ -12,8 +11,7 @@ FEEDBACK = {'CORRECT': '맞았어요.', 'INCORRECT': '답이 달라요. 다시 �
 
 def count_problems(count):
     """1~99를 문제를 세는 말로 바꾼다. 예: 9 -> '아홉 문제', 20 -> '스무 문제'."""
-    ten, one = divmod(count, 10)
-    return ('스무' if count == 20 else TENS[ten] + ONES[one]) + ' 문제'
+    return f'{count_native(count)} 문제'
 
 
 def list_numbers(numbers):

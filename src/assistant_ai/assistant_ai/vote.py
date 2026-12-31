@@ -9,7 +9,7 @@ import numpy as np
 from assistant_ai.answer import find_answer, find_work, is_long
 from assistant_ai.equation import solve_problem
 from assistant_ai.multiple import join_multiple, split_multiple
-from assistant_ai.process import hide_labels
+from assistant_ai.process import hide_labels, name_labels
 from assistant_ai.written import split_story
 
 # image는 자른 문제 사진, digit은 번호 글자의 높이, wide는 번호의 폭(픽셀), sharp는 식의 선명도, name은 사진 이름, notice는 번호 바로 위 사진(없으면 None),
@@ -17,11 +17,17 @@ from assistant_ai.written import split_story
 # foot은 쪽 번호와 단원 이름이 인쇄된 줄이 있는 곳(x0, y0, x1, y1)이다. 못 찾았으면 None이다
 Shot = namedtuple('Shot', 'image digit wide sharp name notice photo box mark floor foot', defaults=[None] * 6)
 # text는 인쇄된 문제, answer는 학생 답(''은 안 풂, None은 정할 수 없음), reason은 다시 확인할 이유(믿을 수 있으면 빈 글),
-# pairs는 투표에 쓴 사진마다의 (문제, 답), works는 그 사진마다의 학생 풀이, blanks는 네모 칸을 채우는 문제의 칸마다의 blank.Blank다
-Reading = namedtuple('Reading', 'text answer reason pairs works blanks', defaults=[(), (), ()])
+# pairs는 투표에 쓴 사진마다의 (문제, 답), works는 그 사진마다의 학생 풀이, blanks는 네모 칸을 채우는 문제의 칸마다의 blank.Blank,
+# finals는 답의 꼴이 정해져 있지 않은 문제에서 식과 글씨를 따로 읽은 사진마다의 (인쇄된 글, 학생이 쓴 글)이다
+Reading = namedtuple('Reading', 'text answer reason pairs works blanks finals', defaults=[(), (), (), ()])
+LONG_WORDS = 15  # '어떤 수 x의 4배에서 5를 뺀 값은 …과 같다.'처럼 한글이 이만큼 있으면 수와 식이 같은지로 투표한다. 'a=b이면 a+7=b+7이다.'는 4자다
 UNREAD = '답을 정하지 못함'  # 답은 못 정했지만 인쇄된 문제는 믿을 수 있을 때의 이유
+# 책에 없는 말로 잘못 읽히는 것. 읽은 글은 화면에 그대로 나오고, 처음 보는 문제는 이 글로 푼다
+TYPOS = {'옮지': '옳지', '옮은': '옳은', '동식': '등식', '절맞았어': '절댓값이', '제산 결과': '계산 결과', '볼멘': '볼펜', '방정식을 주시': '방정식을 푸시',
+         '특점': '득점', '짜리 숫': '짜리 슛', '을 펜 수': '을 뺀 수'}
 SYMBOLS = {'²': '^2', '³': '^3', '−': '-', '–': '-', r'\div': '÷', r'\times': '×', r'\square': '□', r'\Box': '□', r'\{': '(', r'\}': ')', '[': '(', ']': ')', '（': '(', '）': ')',
-           r'\lambda': 'x', r'\chi': 'x', 'λ': 'x', 'χ': 'x'}  # 손글씨 x가 이렇게도 읽힌다. 교재에는 λ와 χ가 없다
+           r'\leqslant': '≤', r'\geqslant': '≥', r'\leq': '≤', r'\geq': '≥', r'\neq': '≠', r'\cdots': '…', r'\ldots': '…', r'\pi': 'π',
+           r'\lambda': 'x', r'\chi': 'x', 'λ': 'x', 'χ': 'x'}  # 손글씨 x가 λ, χ로도 읽힌다. 교재에는 λ와 χ가 없다
 
 
 def make_shot(problem, cut, name, notice=None, photo=None, floor=None, foot=None):
@@ -51,6 +57,13 @@ def pick_shots(shots, config):
     return sorted(kept, key=lambda shot: -shot.sharp)
 
 
+def fix_typos(text):
+    """책에 없는 말로 잘못 읽힌 곳을 고친다. 예: '동식의 성질' → '등식의 성질'"""
+    for wrong, right in TYPOS.items():
+        text = text.replace(wrong, right)
+    return text
+
+
 def split_beside(text):
     """식 오른쪽에 나란히 쓴 풀이를 다음 줄로 내린다. 예: '3x+5=2x x=-5' → '3x+5=2x\\nx=-5'.
 
@@ -74,6 +87,7 @@ def tidy(text, number):
     text = re.sub(r'\\text\{([^{}]*)\}', r'\1', text)
     text = re.sub(r'\\underset\{[^{}]*\}\{([^{}]*)\}', r'\1', text)  # 글자 위에 찍은 강조 점
     text = re.sub(r'\\(?:[Rr]ight|long[Rr]ight)arrow', '→', text)
+    text = re.sub(r'\\(?:up|down)arrow|\\circ(?![a-z])', '', text)  # 식 아래에 계산 순서를 그린 화살표와 동그라미
     text = re.sub(r'\\end\{array\}|\\\\', '\n', re.sub(r'\\underline\{([^{}]*)\}', r'\1', text))
     text = re.sub(r'\\(?:left|right|quad|underline|text|therefore|[Bb]igg?[lr]?)(?![a-zA-Z])|\\[,;! ()\[\]]|\$|_{2,}', '', text)
     text = re.sub(r'\\boxed\{([^{}]*=[^{}]*)\}', r' \1 ', text)  # 네모를 친 답. 인쇄된 빈칸 상자에는 등호가 없다
@@ -89,6 +103,7 @@ def tidy(text, number):
     text = re.sub(rf'(?<=[\w)}}])\s*\[\s*({value})\s*\](?!\s*\^)', ' \x01\\1\x02', text)
     for symbol, plain in SYMBOLS.items():
         text = text.replace(symbol, plain)
+    text = fix_typos(text)
     text = text.replace('\x01', '[').replace('\x02', ']')
     text = re.sub(r'(때|이고)\s*\.', r'\1,', text)  # '일 때,'의 쉼표가 마침표로 읽히면 계산기가 풀지 못한다
     text = re.sub(r'\^\s*\{\s*(\w+)\s*\}', r'^\1', text)
@@ -102,7 +117,7 @@ def tidy(text, number):
     # 줄 끝의 '때'가 책이 접힌 곳이나 사진 끝에 걸리면 빠지거나 '^d'로 읽힌다(132쪽 20번)
     text = re.sub(r'(해가\s*x\s*=[^\n가-힣]*\d\s*일)(?!\s*때)[^\n가-힣]*\n\s*(?=상수)', r'\1 때,\n', text)
     text = split_beside(text)
-    return hide_labels(re.sub(r' +', ' ', re.sub(r'\(\s*\)|(?<=[^가-힣,.?]) (?=[^가-힣\[])', '', text)).strip())
+    return name_labels(hide_labels(re.sub(r' +', ' ', re.sub(r'\(\s*\)|(?<=[^가-힣,.?]) (?=[^가-힣\[])', '', text)).strip()))
 
 
 def vote(texts):
@@ -160,7 +175,7 @@ def vote_text(texts):
     """
     problems = [problem for text in texts if (problem := split_multiple(text))]
     if not texts or len(problems) <= len(texts) / 2:
-        return (vote_words if sum(bool(split_story(text)) for text in texts) > len(texts) / 2 else vote_solved)(texts)
+        return (vote_words if sum(bool(split_story(text)) or len(re.findall('[가-힣]', text)) >= LONG_WORDS and '구하' not in text for text in texts) > len(texts) / 2 else vote_solved)(texts)
     body = vote_words([problem.body for problem in problems])
     choices = [vote_words([choice for choice in one if choice]) or '' for one in zip(*(problem.choices for problem in problems))]
     return None if body is None or choices.count('') > 1 else join_multiple(body, choices)
@@ -204,7 +219,7 @@ def read_one(shot, number, read, clean, multiple):
     return max((text, again) if multiple else (again, text), key=count)
 
 
-def read_shots(shots, number, read, config, clean=None):
+def read_shots(shots, number, read, config, clean=None, enough=None):
     """같은 문제의 Shot 목록을 읽어 Reading(문제, 답, 이유)을 반환한다. 믿을 수 있으면 이유가 빈 글이다.
 
     read는 (사진, 번호 글자의 높이)를 받아 글을 돌려주는 함수다. 온전히 읽지 못했으면 빈 글을 돌려주며 투표에서 뺀다.
@@ -212,6 +227,7 @@ def read_shots(shots, number, read, config, clean=None):
     작은 지수는 흐리면 여러 장이 똑같이 틀리므로 투표로 거를 수 없다. 그래서 지수가 있으면 선명도도 본다.
     객관식과 문장 문제(answer.is_long)는 문제 글만 정하고 답은 None으로 둔다. 답은 grade.fill_answer가 사진에서 찾는다.
     clean은 Shot에서 빈 곳에 쓴 답 번호를 지운 사진을 돌려주는 함수다(marking.wipe_written). 객관식일 때만 쓴다.
+    enough는 [(문제, 답)]을 받아 더 읽지 않아도 되는지 정하는 함수다. 두 장부터 물어보고, 그렇다고 하면 이유를 UNREAD로 하여 바로 반환한다.
     """
     picked, pairs, works, text, answer = pick_shots(shots, config)[:config['max_photos']], [], [], None, None
     for index, shot in enumerate(picked, 1):
@@ -222,6 +238,8 @@ def read_shots(shots, number, read, config, clean=None):
             if not re.search(r'[-=+×÷(]$', pair[0]):  # 식을 읽다가 끊긴 것이다
                 pairs.append(pair)
                 works.append(find_work(one))
+                if enough and len(pairs) > 1 and '□' not in one and enough(pairs):
+                    return Reading(pair[0], None if any(answer != '' for _, answer in pairs) else '', UNREAD, pairs, works)
         if index >= min(config['read_photos'], len(picked)):
             done = index == len(picked) and len(pairs) >= config['blank_photos']
             text, answer = vote_text([pair[0] for pair in pairs]), vote_answer([pair[1] for pair in pairs], done)

@@ -1,4 +1,4 @@
-"""방정식을 푸는 과정에서 등식의 성질을 이용한 곳을 고르는 객관식을 푼다(140쪽 06번). ROS와 OCR 모델을 부르지 않는다.
+"""풀이 과정에 붙은 기호 (가), (나), ㉠, ㉡을 다룬다. 등식의 성질을 이용한 곳을 고르는 객관식(140쪽 06번)은 직접 푼다. ROS와 OCR 모델을 부르지 않는다.
 
 과정 옆과 선택지에 폭이 좁게 인쇄된 (가), (나), (다)는 글자를 읽는 모델이 (7), (4), (14)처럼 사진마다 다르게 읽는다. 그래서 기호는 읽지 않고
 자리만 세어, 몇 번째 단계인지로 정한다. 정할 수 없으면 지어내지 않고 None을 반환한다.
@@ -13,6 +13,9 @@ from assistant_ai.reading import add_particle
 NAMES = '가나다라마'
 LABEL = r'\(\s*(?:\d{1,2}|[가-하ㄱ-ㅎ]|[^\w\s()=+\-×÷/^.,])\s*\)'
 ASKED = re.compile(r'과정이다[\s\S]*이용한\s*곳')
+MARK = r'(?:\(\s*[가나다라마ㄱ-ㅁ]\s*\)|[①-⑳㉠-㉻ⓐ-ⓩ◯⓪])'  # 풀이 과정의 빈칸에 인쇄된 기호. ㉠은 ⑦이나 ①로 읽히기도 한다
+NAMED = re.compile(rf'[①-⑤] *{MARK}? *[:;] *([^①-⑤\n]+)')  # 기호가 붙은 선택지 하나('②㉡: +4')
+FILL = re.compile(rf'{MARK}\s*[~～∼]\s*{MARK}(?=\s*에\s*(?:들어갈|알맞은))')
 BROKEN = (ValueError, ZeroDivisionError, KeyError, IndexError)
 
 
@@ -27,10 +30,31 @@ def hide_labels(text):
     return body + re.sub(r'\(\?\)\s*[.,]\s*(?=\(\?\))', '(?), ', re.sub(LABEL, '(?)', text[place:]))
 
 
+def name_labels(text):
+    """'㉠~㉤에 알맞은 것은?'의 빈칸과 선택지에 붙은 기호를 차례대로 (ㄱ), (ㄴ), …으로 고친다(84쪽 07번). 다른 문제나 수가 안 맞는 글은 그대로다.
+
+    동그라미 안의 글자는 사진마다 다르게 읽히지만, 책에서는 빈칸에도 선택지에도 언제나 순서대로 놓인다.
+    """
+    if not (found := FILL.search(text)):
+        return text
+    choices = list(NAMED.finditer(text, found.end()))
+    if len(choices) != 5 or len(re.findall(MARK, text[found.end():choices[0].start()])) != 5:
+        return text
+    names = iter('ㄱㄴㄷㄹㅁ')
+    body = re.sub(rf'\(\s*{MARK}\s*\)|{MARK}', lambda _: f'({next(names)})', text[found.end():choices[0].start()])
+    return f'{text[:found.start()]}(ㄱ)~(ㅁ){body.rstrip()}\n' + '\n'.join(f'{mark}({name}): {choice[1].strip()}' for mark, name, choice in zip('①②③④⑤', 'ㄱㄴㄷㄹㅁ', choices))
+
+
 def find_lines(body):
     """본문에서 식 하나로 된 줄을 차례로 반환한다."""
     lines = [re.sub(r'[\s∴]', '', line) for line in body.split('\n')]
     return [line for line in lines if re.fullmatch(r'[-+\dx()/.×]+=[-+\dx()/.×]+', line)]
+
+
+def show_labels(text):
+    """hide_labels가 가린 '(?)~(?)'를 화면에 보일 때 책에 인쇄된 이름으로 되돌린다. 식이 네 줄이면 단계가 셋이므로 '(가)~(다)'다. 단계를 셀 수 없으면 그대로다."""
+    steps = len(find_lines(text)) - 1
+    return text.replace('(?)~(?)', f'(가)~({NAMES[steps - 1]})') if 1 < steps <= len(NAMES) else text
 
 
 def find_acts(body):

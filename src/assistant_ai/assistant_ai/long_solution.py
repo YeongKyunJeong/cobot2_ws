@@ -6,34 +6,18 @@
 import re
 
 from assistant_ai import multiple
+from assistant_ai.agree import AGAIN
+from assistant_ai.board import write_line
 from assistant_ai.equation import evaluate, find_constants, gap, parse, root
-from assistant_ai.explain import to_board
 from assistant_ai.mistake import is_mistake, solve_mistake
 from assistant_ai.process import explain_used
 from assistant_ai.reading import add_particle
-from assistant_ai.solution import MOST_STEPS, Solution, make_solution, reduce, shorten, tidy
-from assistant_ai.story import EQUATE, FIELDS, READ, TEXT, VALUES, WRITE, lift_letter, plain
+from assistant_ai.solution import MOST_STEPS, Solution, make_solution, reduce, shorten
+from assistant_ai.story import EQUATE, WRITE, lift_letter, plain
 from assistant_ai.written import match_values, split_story
 
-NOTATION = """수식은 분수 1/2, 거듭제곱 2^3, 곱셈 ×, 나눗셈 ÷, 부호와 괄호로만 쓴다. LaTeX와 *는 쓰지 않는다. 2x처럼 문자 앞의 곱셈 기호는 생략한다."""
-CANNOT = """문제 글만으로 풀 수 없으면 can을 false로 한다. 그림, 그래프, 표, 수직선이나 보기, 선택지를 봐야 하는데 글에 없을 때, 글이 깨져 뜻을 알 수 없을 때다.
-짐작해서 풀지 않는다."""
-ANSWERS = """answers에는 구하라고 한 것을 물은 차례대로 넣는다. name은 물은 것의 이름(없으면 빈 글), value는 단위를 뺀 값이다. 예: 8, -3, 1/2, 3x+5, (2, -1), 제4사분면. 소인수분해한 결과는 2^3×3처럼 식 하나로 넣는다.
-물음이 (1), (2)로 나뉘어 있으면 마지막 물음의 답만 넣는다. 답이 여러 개면(약수, 모두 고르기) 하나씩 나누어 작은 것부터 넣는다. 보기에서 고르는 문제면 value에 ㄱ처럼 기호만 넣는다. 선택지 ①~⑤가 있으면 choice에 맞는 번호 하나를 넣고, answers에는 선택지에 적힌 글을 넣는다. 선택지가 없으면 choice는 0이다."""
-AGAIN = f"""너는 수학 문제를 신중하게 푸는 사람이다. work에 문제의 조건을 하나씩 옮겨 적고, 묻는 것이 무엇인지 확인한 다음 푼다.
-부호와 거듭제곱(-2^4은 -16이다), '잘못하여 더했다'처럼 뒤바뀐 말을 조심한다. 구한 답을 조건에 하나씩 넣어 확인하고, 맞지 않으면 다시 푼다.
-{ANSWERS}
-{NOTATION}
-{CANNOT}
-{READ}"""
-FIELDS[AGAIN] = {'work': TEXT, 'can': {'type': 'boolean'}, 'answers': VALUES, 'choice': {'type': 'integer'}}
 BROKEN = (ValueError, ZeroDivisionError, KeyError, IndexError, TypeError)
 UNIT = r'(?:cm|km|mm|[mgL%살세원개명권점자루송이마리년시간분초일]*)'
-
-
-def write_line(equation):
-    """식 하나를 보드에 쓸 LaTeX로 바꾼다. x/12처럼 문자가 있는 분수도 세로로 쓴다."""
-    return re.sub(r'(?<![\w}])(\d*[a-z])/(\d+)|(?<![\w}])(\d+)/([a-z])(?![a-z])', lambda found: rf'\frac{{{found[1] or found[3]}}}{{{found[2] or found[4]}}}', to_board(equation))
 
 
 def finish(steps, words):
@@ -140,7 +124,7 @@ def explain_extreme(problem, mark):
 
 def solve_choices(text, tell):
     """객관식의 Solution을 만든다. 답은 번호(①~⑤)다."""
-    problem = multiple.split_multiple(text)
+    problem = multiple.put_root(multiple.split_multiple(text))
     asked = multiple.squeeze(problem.body)
     kind = next((name for words, name in multiple.ASKS if re.search(words, asked)), '')
     mark = multiple.find_right(text, tell)

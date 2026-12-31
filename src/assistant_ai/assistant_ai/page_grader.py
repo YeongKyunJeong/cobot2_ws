@@ -21,7 +21,7 @@ class PageGrader:
     """사진을 add로 한 장씩 받고 grade로 채점한다. 같은 책을 펼쳐 찍은 사진끼리만 넣는다."""
 
     def __init__(self, read, config, side=None, tell=None, read_marks=None, each=map):
-        """read는 (사진, 최대 글자 수)를 받아 읽은 글을 돌려주는 함수, config는 problems.yaml의 값이다.
+        """read는 (사진, 최대 글자 수)를 받아 읽은 글을 돌려주는 함수, config는 problems.yaml의 값이다. 사진 목록을 주면 글 목록을 돌려준다.
 
         side는 로봇이 찍은 쪽(left, right)이고, 주면 그 쪽의 문제만 모은다. tell은 문장 문제를 푸는 story.Teller이고, 없으면 풀지 않는다.
         read_marks는 번호 후보의 사진 목록을 한 번에 읽는 함수, each는 여러 문제를 동시에 읽는 Together.each다. 없으면 하나씩 읽는다.
@@ -84,11 +84,14 @@ class PageGrader:
         return read_page(self.feet, self.side, self.read, self.config) if self.side else ''
 
     def read_once(self, image, length):
-        """사진을 읽는다. 똑같은 사진을 이미 읽었으면 그 글을 그대로 쓴다."""
-        key = image.shape, length, hashlib.md5(image.tobytes()).digest()
-        if key not in self.said:
-            self.said[key] = self.read(image, length)
-        return self.said[key]
+        """사진을 읽는다. 사진 목록을 주면 한 번에 읽어 글 목록을 반환한다. 똑같은 사진을 이미 읽었으면 그 글을 그대로 쓴다."""
+        images = image if isinstance(image, list) else [image]
+        keys = [(one.shape, length, hashlib.md5(one.tobytes()).digest()) for one in images]
+        new = {key: one for key, one in zip(keys, images) if key not in self.said}
+        if new:
+            self.said.update(zip(new, self.read([*new.values()], length) if images is image else [self.read(image, length)]))
+        texts = [self.said[key] for key in keys]
+        return texts if images is image else texts[0]
 
     def read_cut(self, cut, digit):
         """자른 문제를 읽는다. 선택지가 빠졌으면 투표에 쓰지 않도록 빈 글을 반환한다."""

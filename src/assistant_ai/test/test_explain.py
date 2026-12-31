@@ -13,7 +13,8 @@ from assistant_ai.explain import clean, explain
     (r'3\times(-1)^{2}-5^{2}\div\frac{1}{3}+2', '-70'),
     (r'(-3)^{3}-(-2)^{4}\div(-4)\times5', '-7'),
     (r'-7+\frac{12}{5}\times\left(-\frac{5}{4}\right)', '-10'),
-    (r'(-8)\div\left(\frac{2}{5}\right)=(-8)\times\square', '-20'), ('3+5-10', '-2'), ('3 \\times 4', '12')])
+    (r'(-8)\div\left(\frac{2}{5}\right)=(-8)\times\square', '-20'), ('3+5-10', '-2'), ('3 \\times 4', '12'),
+    ('(-4)×{5-(-2)}+12÷(-3)', '-32'), (r'2-[3-\{4-(5-6)\}]', '4')])
 def test_answer(latex, answer):
     """OCR이 돌려주는 여러 표기에서 정확한 답을 구하고, 문장 수를 지키며, 힌트에 답을 말하지 않는다."""
     result, hint, steps, board = explain(latex)

@@ -14,7 +14,7 @@ from assistant_ai.process import pick_used
 # body는 본문, choices는 ①~⑤의 글 다섯 개(''은 안 읽힌 것), written은 선택지 뒤나 물음 옆에 학생이 더 쓴 글, columns는 한 줄에 놓인 선택지 수(모르면 0)
 Multiple = namedtuple('Multiple', 'body choices written columns')
 # 선택지마다 맞는지 정하는 물음과 그 이름. 앞에서부터 찾는다. '옳'은 '옮'으로도 읽힌다
-ASKS = ((r'일차방정식(?:인|이아닌)것', 'linear'), (r'항등식(?:인|이아닌)것|모든x의값에대하여항상참', 'identity'), (r'안의수가.*방정식의해', 'solution'),
+ASKS = ((r'일차방정식(?:인|이아닌)것', 'linear'), (r'항등식(?:인|이아닌)것|모든x의값에대하여항상참', 'identity'), (r'안의수가.*방정식의해|방정식중(?:에서)?,?해가x=[-+]?[\d./]+(?:인|[이가]아닌)것', 'solution'),
         (r'이항한것', 'move'), (r'등식으로나타낸것', 'write'), (r'[옳옮](?:은|지.{1,2}은)것', 'true'))
 OPPOSITE = re.compile(r'(?:아닌|[옳옮]지.{1,2}은|틀린|잘못된)것은')
 AMOUNT = re.compile(r'(?:[a-z]=)?([-+]?\d+(?:\.\d+)?(?:/\d+)?)(?:[가-힣]{1,3}|[a-z]{1,2}(?:\^[23])?)?')  # '-7/5', 'x=24', '14cm', '3개'
@@ -75,6 +75,12 @@ def read_amount(text):
         return Fraction(found[1]) if found else None
     except ZeroDivisionError:
         return None
+
+
+def put_root(problem):
+    """'다음 방정식 중 해가 x=2인 것은?'의 선택지마다 '[2]'를 붙여 '[ ] 안의 수가 해인 것은?'과 같게 만든다. 다른 물음이면 그대로다."""
+    found = re.search(r'방정식중(?:에서)?,?해가x=([-+]?[\d./]+)', squeeze(problem.body))
+    return problem._replace(choices=[f'{choice} [{found[1]}]' if choice else '' for choice in problem.choices]) if found else problem
 
 
 def restate(body):
@@ -153,7 +159,7 @@ def find_right(text, tell=None, chosen=''):
     """
     if not (problem := split_multiple(text)):
         return None
-    asked = squeeze(problem.body)
+    asked, problem = squeeze(problem.body), put_root(problem)
     kind = next((name for words, name in ASKS if re.search(words, asked)), '')
     if kind == 'write':
         good = check_writing(problem.choices, tell)

@@ -25,11 +25,11 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from .difficulty import rate_problem
-from .equation import OTHER, add_ask
 from .ocr import Reader
 from .page_finder import PageFinder
 from .page_grader import SIDES, PageGrader
-from .problem_store import ProblemStore, cut_printed, cut_question
+from .problem_store import ProblemStore, add_notice, cut_printed, cut_question
+from .process import show_labels
 from .report import feedback, summarize
 from .status import Status
 from .story import Teller, find_key
@@ -51,12 +51,10 @@ def find_photos(folder, observation_id):
 
 def tell_problems(reading, grade):
     """문제 하나의 (채점 결과에 실을 물음, 풀이에 쓸 문제 전체)를 반환한다. 무엇을 묻는지 글에 없으면 안내문을 뒤에 붙인다."""
-    text = cut_printed(reading.text)
-    if not text:
+    if not (text := cut_printed(reading.text)):
         return '', ''
-    words = f' ({grade.words})' if grade.words and grade.kind in ('', OTHER, 'unknown') else ''
-    ask = words if words and grade.kind else add_ask('', grade.kind)
-    return cut_question(text) + ask, text + (ask or words)  # 규칙으로 풀 수 있는 안내문이면 물음에는 붙이지 않는다
+    question = show_labels(cut_question(text))  # 문제 글만 보고 풀 수 있는 안내문(kind가 빈 글)이면 물음에는 붙이지 않는다
+    return add_notice(question, grade.kind, grade.words) if grade.kind else question, add_notice(text, grade.kind, grade.words)
 
 
 def make_results(observation_id, graded, page=''):

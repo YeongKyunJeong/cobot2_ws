@@ -3,7 +3,8 @@ from fractions import Fraction
 
 import pytest
 
-from assistant_ai.written import drop_printed, match_values, read_values, say_values, split_story
+from assistant_ai.answer import find_answer
+from assistant_ai.written import drop_given, drop_printed, match_values, read_values, say_values, split_story, take_given
 
 PARTS = '어떤 수의 두 배에 7을 더한 수는 그 수의 세 배보다 4만큼 크다고 한다.\n(1) 어떤 수를 x라 할 때, 방정식을 세우시오.{}\n(2) 어떤 수를 구하시오.{}'
 ESSAY = '농장에 오리와 염소가 모두 10마리 있는데 다리의 수를 세어 보니 모두 28개였다. 오리와 염소가 각각 몇 마리인지 구하시오.'
@@ -17,6 +18,25 @@ def test_split_story():
     assert split_story('합이 30이고 차가 8인 두 자연수를 구하시오.\n19, 11').final == '19, 11'
     rubric = split_story(ESSAY + '\n채점 기준 1 방정식 세우기\n2x+4(10-x)=28\n채점 기준 2 답 구하기 6, 4')
     assert rubric.problem == ESSAY and rubric.final == '6, 4'  # 채점 기준 줄 옆에 쓴 답
+
+
+@pytest.mark.parametrize('question,given,written', [
+    ('다음 수 중 정수의 개수를 구하시오.', '\n-3, 2.5, 0, 7/2', '\n2'), ('다음 수 중 정수의 개수를 구하시오.', '\n-3, 2.5,\n0, 7/2', '\n2'), ('다음 수 중 정수의 개수를 구하시오.', '', '\n2'),
+    ('다음 조건을 만족하는 수를 구하시오.', '\n(가) 4의 배수이다.\n(나) 30보다 크고\n40보다 작은 수이다.', '\n36'), ('다음 보기 중 옳은 것을 모두 고르시오.', '\n• 보기 •\nㄱ. 3x=x+2x\nㄴ. 2+3=6', '\nㄱ'),
+    ('두 점 사이의 거리를 구하시오.', ' (단, O는 원점(0, 0)이다.)', ' 7'), ('다음을 계산하시오.', '\n8-5×2', '\n=8-10\n=-2'), ('다음 식을 계산하시오.', '\n8-5×2', '=-2'),
+    ('다음 방정식의 해를 구하시오.', '\n3x+5=x-1', '\n2x=-6\nx=-3'), ('다음 수를 소인수분해하시오.', '\n84', '\n2^2×3×7'), ('다음 문장을 등식으로 나타내시오.', '\n어떤 수 x의 두 배는 6이다.', '\n2x=6'),
+    ('어떤 수를 구하시오.', '', '\n3x+5=11\nx=2'), ('다음 두 수의 합을 구하시오.', '', '\n답: 3+5=8')])
+def test_take_given(question, given, written):
+    """물음 아래에 인쇄된 수, 식, 조건, 보기와 단서만 문제로 남기고 학생이 쓴 글은 떼는지 확인한다."""
+    assert take_given(question, given + written) == (given, written)
+    assert find_answer(f'{question}{given}{written}')[0] == (question + given).strip()
+
+
+@pytest.mark.parametrize('final,left', [
+    ('-3, 2.5, 0, 7/2\n2', '2'), ('-3, 2.5, 0,\n7/2\n2', '2'), ('-3, 25, 0, 7/2', ''), ('-3, 2.5, 0, 7/2 2', '2'), ('2', None), ('-8, 2.5, 0, 7/2 2', None)])
+def test_drop_given(final, left):
+    """인쇄된 수를 조금 다르게 읽었어도 빼고, 학생의 답과 가려낼 수 없으면 None인지 확인한다."""
+    assert drop_given(final, '-3, 2.5, 0, 7/2') == left and drop_given(final, '') == final
 
 
 @pytest.mark.parametrize('text,left', [
@@ -45,7 +65,7 @@ def test_read_values(text, expected):
 @pytest.mark.parametrize('written,rights,same', [
     ('8', [('수', 8)], True), ('24, 8', [('수', 8)], True), ('7', [('수', 8)], False), ('8, 24', [('수', 8)], None),
     ('소 8, 닭 5', [('소의 수', 8), ('닭의 수', 5)], True), ('닭 5, 소 8', [('소', 8), ('닭', 5)], True), ('소 5, 닭 8', [('소', 8), ('닭', 5)], False),
-    ('8, 5', [('소', 8), ('닭', 5)], True), ('5, 8', [('소', 8), ('닭', 5)], None), ('소 8', [('소', 8), ('닭', 5)], None), ('1, 2', [('소', 8), ('닭', 5)], False),
+    ('8, 5', [('소', 8), ('닭', 5)], True), ('8, 6', [('소', 8), ('닭', 5)], False), ('5, 8', [('소', 8), ('닭', 5)], None), ('소 8', [('소', 8), ('닭', 5)], None), ('1, 2', [('소', 8), ('닭', 5)], False),
     ('', [('수', 8)], None)])
 def test_match_values(written, rights, same):
     """마지막에 쓴 수로 비교하고, 여러 개면 이름끼리 견주며, 순서가 다르거나 하나만 쓴 답은 정하지 않는지 확인한다."""

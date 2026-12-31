@@ -65,7 +65,8 @@ def test_sharp_photo_first(config):
     (2, '02 5x=1\nx=1 a=-4', '5x=1\nx=1\na=-4'), (2, '02 5x=1\nx=1 a: -4 b: 5\n(5+a)x=3', '5x=1\nx=1\na:-4\nb:5\n(5+a)x=3'), (6, r'06 a=\(\underline{7}\)', 'a=7'),
     (20, '20 상수 a의 값을 구하시오.\n맞힌 개수 개', '상수 a의 값을 구하시오.'),
     (13, '13 해가 x=5이고. 해가 y=1일 때.\n값을 구하시오.', '해가 x=5이고, 해가 y=1일 때,\n값을 구하시오.'),
-    (15, r'15 \(7-(-2)\)' + '\n' + r'\(16\)', '7-(-2)\n16')])
+    (15, r'15 \(7-(-2)\)' + '\n' + r'\(16\)', '7-(-2)\n16'),
+    (4, '04 다음 중 옮지 않은 것은?', '다음 중 옳지 않은 것은?'), (4, '04 절맞았어 5인 수', '절댓값이 5인 수'), (4, r'04 \(a=b\)이고 \(c \neq 0\)이면', 'a=b이고 c≠0이면'), (4, r'04 \(-2 \leq x\)인 정수', '-2≤x인 정수')])
 def test_tidy(number, raw, expected):
     """번호, 안내문, 답 쓰는 칸, 쪽 번호를 지우고 표기를 통일하는지 확인한다."""
     assert tidy(raw, number) == expected
@@ -192,3 +193,19 @@ def test_keeps_work(config):
     written, printed = '12 2x+1=9\n2x=8\nx=4', '12 2x+1=9\n양변에서 1을 빼면\n2x=8'
     assert read_shots(shots(30, 29, 28), 12, lambda *_: written, config).works == ['2x=8\nx=4'] * 3
     assert read_shots(shots(30, 29, 28), 12, lambda *_: printed, config).works == [''] * 3
+
+
+def test_long_sentence():
+    """묻는 말이 없는 긴 문장도 수와 식이 같으면 한글 한두 글자가 다르게 읽힌 사진끼리 정하는지 확인한다."""
+    texts = ['어떤 수 x의 3배에서 5를 뻗 값은 x의 2배에 1을 더한 값과 같다.', '어떤 수 x의 3배에서 5를 뺀 값은 x의 2배에 1을 더한 값과 같다.', '어떤 수 x의 3배에서 5를 뺀 값은 x의 2매에 1을 더한 값과 같다.']
+    assert vote_text(texts) == texts[1] and vote_text([texts[0], texts[1].replace('5', '6'), texts[2].replace('5', '7')]) is None
+
+
+def test_enough(config):
+    """더 읽지 않아도 된다고 하면 두 장만 읽고, 무언가 쓰여 있었는지를 답에 남기는지 확인한다."""
+    def stop(texts):
+        """두 장부터 멈추라고 하고 (읽은 횟수, 문제, 답, 이유)를 반환한다."""
+        calls = []
+        reading = read_shots(shots(30, 29, 28, 27), 12, lambda *_: calls.append(1) or texts[len(calls) - 1], config, enough=lambda pairs: True)
+        return len(calls), reading.text, reading.answer, reading.reason
+    assert stop(['12 3+4'] * 4) == (2, '3+4', '', UNREAD) and stop(['12 3+4', '12 3+4\n7', '', ''])[2] is None

@@ -122,6 +122,16 @@ def test_read_ahead(monkeypatch, config):
     assert grader.grade(0) == plain.grade(0) and read.count(600) == 6
 
 
+def test_read_once(config):
+    """사진 하나를 주면 글 하나, 목록을 주면 글 목록을 받고, 이미 읽은 사진은 다시 읽지 않는지 확인한다."""
+    calls = []
+    grader = PageGrader(lambda image, length: calls.append(image) or ([str(one[0, 0, 0]) for one in image] if isinstance(image, list) else str(image[0, 0, 0])), config)
+    one, two, three = (np.full((4, 4, 3), value, np.uint8) for value in (1, 2, 3))
+    assert grader.read_once(one, 200) == '1' and grader.read_once([two, one, three, two], 200) == ['2', '1', '3', '2']
+    assert grader.read_once([one, two], 200) == ['1', '2'] and grader.read_once([], 200) == []
+    assert [len(call) if isinstance(call, list) else 1 for call in calls] == [1, 2]
+
+
 def test_foot(monkeypatch, config):
     """쪽 번호가 보인 사진에는 그 줄의 자리를 적어 두고, 읽기 전에 그 줄을 지우는지 확인한다."""
     line, wiped = (0, 50, 300, 64), []

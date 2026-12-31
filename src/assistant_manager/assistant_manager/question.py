@@ -17,7 +17,7 @@ SKIPPED = '찾지 못해 넘어갔습니다.'
 SPOKEN_NOTICES = {ALREADY_FETCHED: '이미 가져왔어요. 또 필요하면 다시 가져다 달라고 말해 주세요.',
                   ALREADY_TIDIED: '이미 제자리에 있어요.', NOTHING_TO_TIDY: '정리할 물건을 찾지 못했어요.'}
 GRADE_WAIT = '사진을 다 찍었어요. 채점하는 데 몇 분 걸려요. 잠시만 기다려 주세요.'
-GRADE_NOTICE = '채점 중입니다.'  # 채점이 길어질 때 일정한 간격으로 읽는다
+GRADE_NOTICE = '아직 채점하고 있어요. 조금만 기다려 주세요.'  # 채점이 길어질 때 일정한 간격으로 읽는다
 # 채점이 실패한 코드별로 말할 문장. 없는 코드는 GRADE_FAILED를 읽는다
 GRADE_FAILED = '채점을 끝내지 못했어요. 다시 말해 주세요.'
 GRADE_FAILURES = {

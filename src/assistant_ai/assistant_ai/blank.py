@@ -5,14 +5,17 @@
 """
 import re
 import unicodedata
-from collections import Counter, namedtuple
+from collections import Counter, defaultdict, namedtuple
+from itertools import accumulate
+from os.path import commonprefix
 
 import cv2
 import numpy as np
 
-from assistant_ai.boxes import DIGIT, SCALE, empty_boxes, find_boxes, take_writing
+from assistant_ai.boxes import DIGIT, SCALE, Box, empty_boxes, find_boxes, gather_boxes, split_rows, take_writing, wipe_writing
 from assistant_ai.equation import evaluate, find_phases, gap, put, root
 from assistant_ai.marking import measure_dark
+from assistant_ai.merge import carry_spots, clear_shots
 from assistant_ai.multiple import is_same
 from assistant_ai.vote import tidy
 
@@ -31,17 +34,44 @@ def find_known(problem):
 
 
 def find_steps(text):
-    """칸 안을 지운 사진에서 읽은 글에서 □가 있는 식만 차례로 뽑는다. 예: '2a=□ ∴a=□' → ['2a=□', 'a=□']"""
-    text = re.sub(r'(?<=□)\s*(?=[a-z]\s*=)', '\n', tidy(text, 0).replace('∴', '\n'))  # 한 줄에 나란히 적힌 두 식을 나눈다
-    steps = [step for step in re.findall(r'[^\s가-힣,:①-⑳]+', text) if '□' in step and '=' in step]
-    return tuple(re.sub('x(?=□)', '×', step).rstrip('.') for step in steps)  # 칸 바로 앞의 ×는 x로 읽히기도 한다
+    """칸 안을 지운 사진에서 읽은 글에서 □가 있는 식만 차례로 뽑아 (식들, 그 식의 □가 글 전체에서 몇 번째 □인지, 글 전체의 □의 수)를 반환한다.
+
+    예: '2a=□ ∴a=□' → (('2a=□', 'a=□'), (0, 1), 2)
+    등호 뒤의 칸에 붙은 숫자는 칸 밖으로 넘친 글씨라 뺀다. 예: 'a=□7' → 'a=□'
+    """
+    text = re.sub(r'[☐▢◻◽⬜❏❑⊆⊂⊏⊑]|\\(?:Box|square)(?![a-z])', '□', text)  # 글씨가 닿은 네모는 ⊆로도 읽힌다
+    text = tidy(re.sub(r'(?<==)(\s*□)\s+(?=[a-z])', r'\1\n', text), 0).replace('∴', '\n')
+    text = re.sub(r'(?<![=×x])□\s+(?=[a-z]\s*=)', '□', text)  # 넘친 글씨와 함께 지워진 기호의 자리다. '□ a=4' → '□a=4'
+    text = re.sub(r'(?<==□)\s*(?=[a-z]\s*=)', '\n', text)  # 한 줄에 나란히 적힌 두 식을 나눈다
+    steps, spots = [], []
+    for found in re.finditer(r'[^\s가-힣,，、:①-⑳]+', text):
+        if '□' in found[0] and '=' in found[0]:
+            first, step = text[:found.start()].count('□'), re.sub(r'(?<==□)\d+$|(?<==)\d+(?=□$)', '', found[0].rstrip('.'))
+            steps.append(re.sub('x(?=□)', '×', step))  # 칸 바로 앞의 ×는 x로 읽히기도 한다
+            spots += range(first, first + step.count('□'))
+    return tuple(steps), tuple(spots), text.count('□')
+
+
+def mend_step(step, problem, known):
+    """주어진 해나 앞에서 구한 해를 넣는 줄이면, 넘친 글씨 때문에 빠지거나 더 읽힌 기호 하나를 문제의 식을 보고 바로잡는다. 예: 문제에 x-a=4가 있으면 '□a=4' → '□-a=4'"""
+    for name, _, equation in find_phases(re.sub(r'\s', '', problem).rstrip('.')):
+        goal = equation.replace(f'({known["x"]})', '□') if name in ('substitute', 'put') else ''
+        one, other = step.replace('×', ''), goal
+        same = len(commonprefix([one, other]))
+        same += min(len(commonprefix([one[same:][::-1], other[same:][::-1]])), min(len(one), len(other)) - same)
+        if '□' in goal and max(len(one), len(other)) - same <= 1:
+            return re.sub(r'(?<=[\da-z)])□', '×□', goal)
+    return step
 
 
 def fill_step(step, problem, known):
     """식의 칸마다 들어갈 값을 계산해 목록으로 반환한다. 정할 수 없으면 ValueError다.
 
     칸이 하나면 문자의 값을 넣어 푼다. 여러 개면 모두 같은 수를 넣는 식(주어진 해를 대입하는 줄)일 때만 다룬다.
+    칸에 숫자가 바로 붙은 식은 사이의 기호가 지워졌거나 넘친 글씨가 읽힌 것이다.
     """
+    if re.search(r'□\d|\d□', step):
+        raise ValueError('칸에 숫자가 붙은 식')
     letter = next(letter for letter in 'bcdefgh' if letter not in step and letter not in known)
     value = gap(step.replace('□', letter))
     for name, number in known.items():
@@ -118,52 +148,111 @@ def look_boxes(shots, config):
     return sorted((one for one in seen if one[1]), key=lambda one: -len(one[1]))
 
 
-def match_count(boxes, count, config):
-    """칸을 count개로 맞춘다. 하나 많으면 칸이 아닐 것 같은 것을 뺀다. 맞출 수 없으면 빈 목록이다."""
-    if len(boxes) == count + 1:
-        odd = max(boxes, key=lambda box: box.odd)
-        boxes = [box for box in boxes if box != odd] if odd.odd >= config['blank_odd'] else boxes
-    return boxes if len(boxes) == count else []
+def cut_row(photo, row, slope, digit, scale):
+    """줄 하나의 칸들(row)이 있는 띠만 잘라 scale배로 키운다. slope는 줄의 기울기다. 기울어진 채로 자르면 윗줄이나 아랫줄이 끼어든다."""
+    level, tall = np.mean([box.y0 + box.y1 - slope * (box.x0 + box.x1) for box in row]) / 2, max(box.y1 - box.y0 for box in row) / 2 + 0.3 * digit
+    flat = cv2.warpAffine(photo, np.float32([[1, 0, 0], [-slope, 1, 0]]), photo.shape[1::-1], flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return cv2.resize(flat[max(int(level - tall), 0):int(level + tall) + 1], None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
 
 
-def read_steps(seen, read, config):
-    """칸이 있는 줄에 인쇄된 식을 정한다. 사진 두 장에서 똑같이 읽히고 □의 수가 찾은 칸의 수와 맞아야 한다. 없으면 빈 묶음이다."""
-    votes = Counter()
-    for shot, boxes in seen[:config['max_photos']]:
-        top, bottom = min(box.y0 for box in boxes), max(box.y1 for box in boxes)  # 칸이 있는 줄만 읽는다
-        photo = empty_boxes(shot.image, boxes, shot.digit)[max(int(top - 0.8 * shot.digit), 0):int(bottom + 0.8 * shot.digit)]
-        steps = find_steps(read(cv2.resize(photo, None, fx=config['read_scale'], fy=config['read_scale'], interpolation=cv2.INTER_CUBIC)))
-        if match_count(boxes, ''.join(steps).count('□'), config):
-            votes[steps] += 1
-            if votes[steps] > 1:
-                return steps
-    return ()
+def cut_rows(shot, boxes, spans, config):
+    """사진 하나에서 줄마다 칸을 비우고 잘라 [(줄, 지운 방법들, 자른 사진)]을 반환한다. spans는 {줄: 그 줄에 있는 칸의 범위}다.
+
+    글씨가 칸 밖으로 넘쳤으면 칸 안만 지운 것(0)과 넘친 것까지 지운 것(1)을 따로 만든다. 넘치지 않았으면 둘이 같으므로 한 장만 만든다.
+    """
+    rows = [row for row in split_rows(boxes, shot.digit) if len(row) > 1]
+    slope = np.median([(row[-1].y0 + row[-1].y1 - row[0].y0 - row[0].y1) / (row[-1].x0 + row[-1].x1 - row[0].x0 - row[0].x1) for row in rows]) if rows else 0
+    spilled = wipe_writing(shot.image, boxes, shot.digit)
+    photos = [((0, 1), shot.image)] if spilled is None else [((0,), shot.image), ((1,), spilled)]
+    return [(row, ways, cut_row(empty_boxes(photo, boxes, shot.digit, boxes[span]), boxes[span], slope, shot.digit, config['read_scale']))
+            for row, span in spans.items() for ways, photo in photos]
+
+
+def read_rows(ready, problem, read, config):
+    """칸이 있는 줄을 읽어 (□가 있는 식들, 그 식의 □가 몇 번째 칸인지)를 반환한다. 정하지 못한 줄이 하나라도 있으면 ((), [])다.
+
+    ready는 [(Shot, Box 목록)]이고 칸의 차례는 사진마다 같다. 줄마다 사진 두 장에서 똑같이 읽히고 그 줄의 칸이 모두 식에 있어야 한다. 식이 없는 줄은 말풍선이나 캐릭터를 칸으로 잘못 찾은 것이다.
+    글씨가 칸 밖으로 넘쳤으면 넘친 것까지 지운 사진과 칸 안만 지운 사진에서도 똑같이 읽혀야 한다.
+    앞의 것은 '□+2a=7'의 +까지 지울 수 있고, 뒤의 것은 넘친 획이 글자로 읽힐 수 있다. 하나만 믿으면 맞은 답을 틀렸다고 하게 된다.
+    """
+    known, rows = find_known(problem), split_rows(ready[0][1], ready[0][0].digit)
+    spans = {row: slice(end - len(rows[row]), end) for row, end in enumerate(accumulate(len(boxes) for boxes in rows))}
+    votes, equal, settled = defaultdict(set), set(), {}  # settled는 {줄: (□가 있는 식들, 그 식의 □가 그 줄의 몇 번째 칸인지)}
+    for first, last in ((0, 2), *((index, index + 1) for index in range(2, config['max_photos']))):  # 두 장은 언제나 필요하므로 한 번에 읽는다
+        if not (left := {row: span for row, span in spans.items() if row not in settled}):
+            break
+        parts = [(index, *part) for index, (shot, boxes) in enumerate(ready[first:last], first) for part in cut_rows(shot, boxes, left, config)]
+        for (index, row, ways, _), text in zip(parts, read([picture for *_, picture in parts])):
+            found, spots, count = find_steps(text)
+            equal |= {row} if '=' in text else set()
+            if text and (count == len(rows[row]) == len(spots) or not found):
+                steps = tuple(mend_step(step, problem, known) for step in found)
+                votes[row, steps, spots] |= {(index, way) for way in ways}
+                if all(len(set(sides)) > 1 for sides in zip(*votes[row, steps, spots])):
+                    settled.setdefault(row, (steps, spots))
+    found, places = (), []
+    for row, span in spans.items():
+        steps, spots = settled.get(row, ((), ()))
+        if row in equal and not steps:
+            return (), []
+        found, places = found + steps, places + [span.start + spot for spot in spots]
+    return found, places
+
+
+def carry_boxes(base, boxes, shots):
+    """base에서 찾은 칸들을 다른 사진들로 옮겨 사진마다 Box 목록을 차례로 구한다. 맞추지 못했거나 칸이 사진 밖으로 나간 사진은 빈 목록이다."""
+    corners = [spot for box in boxes for spot in ((box.x0, box.y0), (box.x1, box.y0), (box.x1, box.y1), (box.x0, box.y1))]
+    for shot, spots in zip(shots, carry_spots(base, corners, shots)):
+        sides = [(four[[0, 3], 0].mean(), four[:2, 1].mean(), four[1:3, 0].mean(), four[2:, 1].mean()) for four in spots.reshape(-1, 4, 2)] if spots is not None else []
+        inside = all(min(x0, y0) >= 0 and x1 < shot.image.shape[1] and y1 < shot.image.shape[0] and min(x1 - x0, y1 - y0) > 0.5 * shot.digit for x0, y0, x1, y1 in sides)
+        yield [Box(*(int(round(float(side))) for side in four)) for four in sides] if inside else []
 
 
 def read_blanks(problem, shots, read, config):
     """칸을 채우는 문제를 채점해 칸마다의 Blank를 차례로 반환한다. 그런 문제가 아니거나 들어갈 값을 모르면 빈 목록이다.
 
-    read는 자른 사진을 읽는 함수다. 모든 칸이 맞게 읽히면 남은 사진은 읽지 않는다.
+    read는 자른 사진의 목록을 한 번에 읽어 글 목록을 돌려주는 함수다. 세 장에서 맞게 읽힌 칸은 남은 사진에서 읽지 않는다.
+    테두리는 흐려서 한 장에서는 칸을 다 찾지 못할 때가 많다. 그래서 여러 장을 겹친 사진에서 먼저 찾고, 찾은 자리를 다른 사진으로 옮긴다.
     """
     seen = look_boxes(shots, config)
-    steps = read_steps(seen, read, config) if len(seen) > 1 else ()
+    if len(seen) < 2:
+        return []
+    clear = clear_shots(shots, config)
+    base, found = (clear[0], gather_boxes([boxes for _, boxes in look_boxes(clear, config)], clear[0].digit)) if clear else seen[0]
+    if not found:  # 한 장씩에서만 보인 것은 획이 우연히 이룬 네모다
+        return []
+    own = {id(shot): boxes for shot, boxes in seen if len(boxes) == len(found)}
+    photos = [*clear, *(shot for shot, _ in seen)][:config['blank_reads'] + 2]
+    ready = [(shot, boxes) for shot, moved in zip(photos, carry_boxes(base, found, photos)) if (boxes := moved or own.get(id(shot)))][:config['blank_reads']]
+    try:
+        steps, places = read_rows(ready, problem, read, config) if len(ready) >= config['read_photos'] else ((), [])
+    except ValueError:  # 푸는 차례를 모르는 문제다
+        return []
     if not (rights := find_rights(problem, steps)):
         return []
-    ready = [(shot, found) for shot, boxes in seen if (found := match_count(boxes, len(rights), config))][:config['blank_reads']]
-    whole, bare, fronts, empty, blanks = [[] for _ in rights], [[] for _ in rights], [[] for _ in rights], Counter(), []
-    for index, (shot, boxes) in enumerate(ready, 1):
-        dark, scale, edge = measure_dark(shot.image), DIGIT * SCALE / shot.digit, int(0.3 * shot.digit)
-        for spot, box in enumerate(boxes):
-            writing = take_writing(dark, box, shot.digit)
-            if writing.picture is None:
-                empty[spot] += 1
-                continue
-            part = shot.image[max(box.y0 - edge, 0):box.y1 + edge + 1, max(box.x0 - edge, 0):box.x1 + edge + 1]
-            whole[spot].append(read_value(read(cv2.resize(part, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)), writing.dash, config))
-            bare[spot].append(read_value(read(writing.picture), writing.dash, config))
-            fronts[spot].append(writing.front)
-        blanks = [judge(right, whole[spot], bare[spot], config, np.median(fronts[spot] or [0])) if 2 * empty[spot] <= index else Blank(right, '', '')
-                  for spot, right in enumerate(rights)]
-        if index >= config['read_photos'] and all(blank.mark == 'O' for blank in blanks):
+    whole, bare, fronts, empty = [[] for _ in rights], [[] for _ in rights], [[] for _ in rights], Counter()
+    blanks, left = [None] * len(rights), range(len(rights))  # left는 아직 맞다고 정하지 못한 칸이다
+    for group in (ready[:config['read_photos']], ready[config['read_photos']:]):
+        if not left:
             break
-    return blanks if len(ready) >= config['read_photos'] else []
+        parts = []  # (칸, 떼어 낸 글씨, 칸을 그대로 자른 사진)
+        for shot, boxes in group:
+            boxes = [boxes[place] for place in places]
+            dark, scale = measure_dark(shot.image), DIGIT * SCALE / shot.digit
+            for spot in left:
+                writing = take_writing(dark, boxes[spot], shot.digit, boxes)
+                if writing.picture is None:
+                    empty[spot] += 1
+                    continue
+                x0, y0, x1, y1 = writing.area
+                parts.append((spot, writing, cv2.resize(shot.image[y0:y1, x0:x1], None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)))
+        texts = read([picture for _, writing, part in parts for picture in (part, writing.picture)])
+        for (spot, writing, _), as_is, alone in zip(parts, texts[::2], texts[1::2]):
+            whole[spot].append(read_value(as_is, writing.dash, config))
+            bare[spot].append(read_value(alone, writing.dash, config))
+            fronts[spot].append(writing.front)
+        for spot in left:
+            blanks[spot] = (judge(rights[spot], whole[spot], bare[spot], config, np.median(fronts[spot] or [0])) if empty[spot] <= len(bare[spot])
+                            else Blank(rights[spot], '', ''))
+        left = [spot for spot in left if blanks[spot].mark != 'O']
+    return blanks

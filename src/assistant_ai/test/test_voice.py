@@ -6,7 +6,7 @@ import pytest
 from test_logic import KEYWORDS
 
 from assistant_ai.intent import ask_tidy, find_tidy, interpret
-from assistant_ai.speaker import Ahead, trim_tail
+from assistant_ai.speaker import Ahead, Voice, measure_tail, trim_tail
 from assistant_ai.speech import transcribe
 from assistant_ai.voice import Dialog
 
@@ -244,3 +244,32 @@ def test_ahead():
     assert ahead.get('질문') == '<질문>'
     ahead.prepare('')
     assert not ahead.made
+
+
+def make_sound(tail, rate=1000):
+    """0.3초 동안 크게 울리다가 tail초에 걸쳐 고르게 잦아드는 소리를 만든다. tail이 0이면 뚝 끊긴다."""
+    size = int(rate * tail)
+    level = np.concatenate([np.ones(300), np.linspace(1, 0, size), np.zeros(50 if tail else 0)])
+    return (level * np.sin(np.arange(len(level)))).astype(np.float32)
+
+
+def test_measure_tail():
+    """잦아드는 시간이 길수록 크고, 소리가 남은 채 끝나면 0인지 확인한다."""
+    assert measure_tail(make_sound(0), 1000) == 0 < measure_tail(make_sound(0.1), 1000) < measure_tail(make_sound(0.4), 1000)
+    assert measure_tail(np.zeros(500, np.float32), 1000) == measure_tail(np.zeros(0, np.float32), 1000) == 0
+
+
+def test_tell():
+    """문장마다 세 번씩 합성해 말끝이 가장 부드러운 것을 쓰고, 앞뒤의 조용한 시간을 잘라 정한 만큼만 쉬며, 마지막 문장은 '요~'로 끝내는지 확인한다."""
+    voice, said = Voice.__new__(Voice), []
+    voice.rate, voice.config = 1000, {'tries': 3, 'together': 1, 'pause_seconds': 0.3, 'echo_seconds': 0.05, 'echo_level': 0}
+
+    def make(text):
+        """세 번 가운데 두 번째의 말끝을 가장 길게 만든다. 앞뒤에는 조용한 시간이 0.5초씩 있다."""
+        said.append(text)
+        return np.concatenate([np.zeros(500), make_sound((0.2, 0.5, 0)[len(said) % 3 - 1]), np.zeros(500)]).astype(np.float32)
+
+    voice.make = make
+    audio = voice.tell('답은 영 점 오예요. 맞았어요!\n잘했어요.')
+    assert said == [text for text in ('답은 영 점 오예요.', '맞았어요!', '잘했어요~') for _ in range(3)]
+    assert abs(len(audio) - (3 * (100 + 800 + 100) + 2 * 300 + 50)) <= 40

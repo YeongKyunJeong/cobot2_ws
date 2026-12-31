@@ -8,7 +8,7 @@ import re
 from collections import namedtuple
 from fractions import Fraction
 
-from assistant_ai.equation import INVERSE, MORE, NUMBERS, OMIT, OTHER, SIMPLIFY, VALUES, find_constants, read_more
+from assistant_ai.equation import INVERSE, MORE, NUMBERS, OMIT, ORDER, OTHER, SIMPLIFY, VALUES, find_constants, read_more
 from assistant_ai.explain import explain
 from assistant_ai.expression import explain_at, explain_box, explain_expression, explain_omit, say_brackets
 from assistant_ai.factor import BARE, explain_factor
@@ -139,7 +139,7 @@ def make_hint(reading, state, kind=''):
     맞은 문제에는 개념만 있고 힌트가 없다.
     """
     text = re.sub(r'\s', '', reading.text).rstrip('.')
-    if reading.reason not in ('', UNREAD) or not text or kind == OTHER or not kind and BARE.fullmatch(text):
+    if reading.reason not in ('', UNREAD) or not text or kind in (ORDER, OTHER) or not kind and BARE.fullmatch(text):
         return Hint()
     if kind in MARKS:
         concepts, words = MARKS[kind]

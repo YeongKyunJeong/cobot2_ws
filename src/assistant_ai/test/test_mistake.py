@@ -20,6 +20,13 @@ def test_solve_mistake(told, answer, lines):
     assert solution.answer == answer and len(solution.steps) == 5 and solution.steps[-1] == f'따라서 답은 {answer}입니다.'
 
 
+def test_asked_value():
+    """바르게 계산한 식을 ax+b라 하고 a, b로 만든 값을 물어도 다섯 문장 안에서 답하는지 확인한다."""
+    text = '어떤 식에서 2x+5를 빼어야 할 것을 잘못하여 더하였더니 7x-1이 되었다. 바르게 계산한 식을 ax+b라 할 때, a+b의 값을 구하시오.'
+    solution = make_long_solution(text)
+    assert solution.answer == '-8' and len(solution.steps) <= 5 and solution.lines[-1].endswith('a+b=-8')
+
+
 @pytest.mark.parametrize('text', [
     '어떤 수에 3을 더해야 할 것을 잘못하여 뺐더니 5가 되었다. 어떤 수를 구하시오.',
     '7에서 어떤 수를 빼야 할 것을 잘못하여 더했더니 -2가 되었다. 바르게 계산한 답을 구하시오.'])

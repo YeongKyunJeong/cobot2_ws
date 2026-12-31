@@ -114,8 +114,8 @@ def test_solve():
 
 def test_introduce():
     """안내에 문항 번호를 넣고, 번호를 모르면 빼는지 확인한다."""
-    assert introduce('9', CONFIG['solve_intro']) == '9번 문제를 풀어 볼게요. 먼저 식을 잘 봐 주세요.'
-    assert introduce('', CONFIG['solve_intro']) == '문제를 풀어 볼게요. 먼저 식을 잘 봐 주세요.'
+    assert introduce('9', CONFIG['solve_intro']) == '9번 문제를 풀어볼게요. 먼저 식을 잘 봐 주세요.'
+    assert introduce('', CONFIG['solve_intro']) == '문제를 풀어볼게요. 먼저 식을 잘 봐 주세요.'
 
 
 NUMBERS = [('q2', '2번'), ('q3', '3번')]

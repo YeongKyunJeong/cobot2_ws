@@ -75,3 +75,11 @@ def test_grade(text, kind, written, state):
 def test_ask(kind):
     """문제 글 뒤에 붙인 '묻는 것'을 그대로 되찾는지 확인한다."""
     assert split_ask(add_ask('84', kind)) == ('84', kind)
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('84를 소인수분해하시오.', ('84', 'factor')), ('12와 18의 최대공약수를 구하시오.', ('12,18', 'gcd')), ('두 자연수 2^2×3, 2×3^2의 최소공배수를 구하세요.', ('2^2×3,2×3^2', 'lcm')),
+    ('다음 수 72의 약수의 개수를 구하여라.', ('72', 'count')), ('12와 18의 합을 구하시오.', ('12와 18의 합을 구하시오.', ''))])
+def test_split_spoken(text, expected):
+    """자연수 문제를 말로 써도 수와 묻는 것으로 나누고, 다른 물음은 그대로 두는지 확인한다."""
+    assert split_ask(text) == expected

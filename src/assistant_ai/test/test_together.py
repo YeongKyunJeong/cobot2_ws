@@ -35,10 +35,18 @@ def test_batches_repeat():
     assert seen[0] == [([0, 2], 5), ([1, 3], 6), ([10, 11, 12, 13], 7)] and all(one == seen[0] for one in seen)
 
 
-def test_read_alone():
-    """each 밖에서 부르면 바로 한 장을 읽는지 확인한다."""
+def test_read_list():
+    """한 일이 사진 목록을 주면 다른 일의 사진과 이어 size장씩 읽고, 일마다 자기 글만 순서대로 받는지 확인한다."""
     together, batches = make()
-    assert together.read('a', 3) == 'a:3' and batches == [(['a'], 3)]
+    assert together.each(lambda item: together.read([f'{item}{part}' for part in range(item)], 5), [3, 1, 2]) == [['30:5', '31:5', '32:5'], ['10:5'], ['20:5', '21:5']]
+    assert batches == [(['30', '31', '32', '10'], 5), (['20', '21'], 5)]
+
+
+def test_read_alone():
+    """each 밖에서 부르면 바로 읽는지 확인한다. 사진 목록은 size장씩 나누어 읽는다."""
+    together, batches = make(2)
+    assert together.read('a', 3) == 'a:3' and together.read(['a', 'b', 'c'], 3) == ['a:3', 'b:3', 'c:3']
+    assert batches == [(['a'], 3), (['a', 'b'], 3), (['c'], 3)]
 
 
 @pytest.mark.parametrize('work', [lambda together, item: together.read('bad' if item == 2 else item, 5), lambda together, item: 1 // (item - 2)])

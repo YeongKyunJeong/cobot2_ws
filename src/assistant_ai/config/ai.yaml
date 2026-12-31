@@ -49,7 +49,7 @@
     llm_model: gpt-4o
     llm_timeout_seconds: 4.0
     # 판서를 시작할 때 읽을 안내. N은 문항 번호다. 풀이는 답을 쓰기 시작할 때 읽는다
-    solve_intro: "N번 문제를 풀어 볼게요. 먼저 식을 잘 봐 주세요."
+    solve_intro: "N번 문제를 풀어볼게요. 먼저 식을 잘 봐 주세요."
     # 음성 대화. 값을 정한 이유는 README.md의 "설정값을 정한 이유"에 기록한다.
     wake_word: "선생님"
     call_hint: "선생님 수학책"   # 호출을 기다릴 때 Whisper에 미리 알려 주는 단어

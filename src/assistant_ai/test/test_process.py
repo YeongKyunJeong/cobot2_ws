@@ -3,7 +3,7 @@ import pytest
 
 from assistant_ai.long_solution import make_long_solution
 from assistant_ai.multiple import find_right
-from assistant_ai.process import hide_labels
+from assistant_ai.process import hide_labels, name_labels, show_labels
 
 BODY = '다음은 방정식 2x+9=5x-3을 푸는 과정이다. (7)～(14) 중 등식의 성질 (a=b\n.이고 c\\neq0이면 a/c=b/c이다. 를 이용한 곳을 모두 고른 것은?\n'
 LINES = '2x+9=5x-3\n2x-5x=-3-9\n-3x=-12\nx=4\n'
@@ -31,3 +31,22 @@ def test_explain():
     """풀이에서 단계마다 한 일을 (가), (나), (다)로 말하는지 확인한다."""
     solution = make_long_solution(hide_labels(BODY + LINES + CHOICES))
     assert '(다)는 양변을 -3으로 나눈 것입니다.' in solution.steps and solution.lines == ['-3x=-12', 'x=4']
+
+
+def test_show_labels():
+    """화면에 보일 물음에는 가린 기호 대신 책의 이름을 쓰고, 단계를 셀 수 없으면 짐작하지 않는지 확인한다."""
+    question = hide_labels(BODY + LINES + CHOICES).split('①')[0]
+    assert '(?)~(?) 중' in question and '(가)~(다) 중' in show_labels(question) and '?)' not in show_labels(question)
+    assert show_labels('(?)~(?) 중 고른 것은?') == '(?)~(?) 중 고른 것은?'
+
+
+@pytest.mark.parametrize('fronts', ['⑦⑧⑨⑩⑪', '①②③④⑤', '㉠㉡㉢㉣㉤', '     '])
+def test_name_labels(fronts):
+    """빈칸과 선택지의 기호가 어떻게 읽혀도 차례대로 이름을 붙이고, 수가 맞지 않거나 다른 물음이면 그대로 두는지 확인한다."""
+    choices = ''.join(f'{mark}{front.strip()}: {words}\n' for mark, front, words in zip('①②③④⑤', fronts, ('결합', '+2', '교환', '-7', '-14')))
+    body = '다음은 계산하는 과정이다. ⑦~⑩에 알맞은 것은?\n(+3)×(-2) 곱셈의 ⑦법칙\n=(②)×(+3) 곱셈의 ⑨법칙\n=(-2)×(①)\n=③\n'
+    named = name_labels(body + choices)
+    assert named == ('다음은 계산하는 과정이다. (ㄱ)~(ㅁ)에 알맞은 것은?\n(+3)×(-2) 곱셈의 (ㄱ)법칙\n=(ㄴ)×(+3) 곱셈의 (ㄷ)법칙\n=(-2)×(ㄹ)\n=(ㅁ)\n'
+                     '①(ㄱ): 결합\n②(ㄴ): +2\n③(ㄷ): 교환\n④(ㄹ): -7\n⑤(ㅁ): -14')
+    other = body.replace('=③\n', '') + choices
+    assert name_labels(other) == other and name_labels('값은?\n①1②2③3④4⑤5') == '값은?\n①1②2③3④4⑤5'
