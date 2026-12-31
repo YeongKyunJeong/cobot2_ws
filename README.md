@@ -1,11 +1,319 @@
-# Cobot2 · M0609 + RG2
+# Cobot2 · 학습 비서 로봇
 
-Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 사용하는 팀 워크스페이스입니다.
-워크스페이스 루트가 Git 저장소입니다. **팀 패키지는 `src/` 바로 아래에 추가하고, 빌드에는 `--symlink-install`을 사용합니다.**
+학생이 "선생님, 펜 주세요"처럼 말하면 두산 M0609 로봇팔이 물건을 가져다주고, 푼 문제를 촬영해 채점하고, 풀이를 보드에 써 주는 팀 프로젝트입니다. 이 문서만 보고 새 PC에 환경을 만들고 실행할 수 있게 순서대로 적었습니다. 2027년 1월 4일까지 통합하고 1월 5일에 시연합니다.
 
-## 학습 비서 프로젝트 문서
+> ⚠️ **실제 로봇 모드에서는 요청하면 확인 없이 바로 로봇이 움직입니다.** 비상정지 버튼을 바로 누를 수 있는 사람이 곁에 있을 때만 실행하세요.
 
-| 확인할 내용 | 바로가기 |
+**바로가기** · [준비물](#1-준비물) · [설치](#2-설치-처음-한-번) · [실행](#3-실행) · [사용법](#4-사용법) · [멈췄을 때](#5-로봇이-멈췄을-때) · [pull한 뒤](#6-git-pull한-뒤) · [문제 해결](#7-문제-해결) · [구조와 문서](#8-프로젝트-구조)
+
+## 1. 준비물
+
+무엇까지 볼지에 따라 필요한 것이 다릅니다.
+
+| 실행 방법 | 볼 수 있는 것 | 필요한 설치 단계 | 장비 |
+| --- | --- | --- | --- |
+| **A. 화면만** | 준비, 채점, 힌트, 풀이, 정리의 전체 화면 흐름(모두 흉내) | 2-1 ~ 2-4 | 없음 |
+| **B. 모의 로봇** | 실제 작업 관리자와 명령 해석, 가짜 로봇의 물건 옮기기 | 2-1 ~ 2-4 | 없음 |
+| **C. 실제 로봇** | 음성, 물건 옮기기, 촬영과 채점, 판서 | 2-1 ~ 2-7 | 아래 전부 |
+
+**PC** · Ubuntu 24.04, ROS 2 Jazzy Desktop, Docker. C에는 NVIDIA GPU와 약 20 GB의 디스크 여유가 더 필요합니다. RTX 4060 Laptop(8 GB)에서 사용하고 있습니다.
+
+**장비(C)** · 두산 M0609, OnRobot RG2, 손목의 RealSense D435i(USB 3), 마이크와 스피커, 비상정지 버튼
+
+| 장비 | 주소 | 바꾸는 곳 |
+| --- | --- | --- |
+| M0609 제어기 | `192.168.1.100`, 포트 `12345` | [scripts/hmi.bash](scripts/hmi.bash) |
+| RG2 | `192.168.1.1`, 포트 `502` | [robot_server.yaml](src/assistant_robot/config/robot_server.yaml), [pen_real.py](src/assistant_robot/assistant_robot/pen_real.py), [manual.yaml](src/assistant_hmi/config/manual.yaml) |
+| 이 PC의 유선랜 | `192.168.1.x` / `255.255.255.0`. 위 두 주소와 겹치지 않게 | Ubuntu 네트워크 설정 |
+
+**물건의 자리와 로봇 자세는 팀 책상에서 잰 값입니다**([config](src/assistant_robot/config/)). 다른 책상이나 다른 로봇에서는 그대로 실행하지 말고 자세와 위치를 먼저 다시 재야 합니다.
+
+## 2. 설치 (처음 한 번)
+
+명령은 모두 저장소 루트(`cobot2_ws`)에서 실행합니다. 다른 ROS 작업공간을 불러오지 않은 새 터미널을 쓰세요.
+
+### 2-1. 기본 프로그램
+
+아래 세 가지는 공식 안내대로 설치합니다.
+
+- [ROS 2 Jazzy Desktop](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html)
+- [Docker Engine과 Compose 플러그인](https://docs.docker.com/engine/install/ubuntu/)
+- C만: NVIDIA 드라이버와 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+
+```bash
+sudo apt install git python3-venv python3-pip python3-opencv python3-pyqt5 gnome-terminal
+sudo usermod -aG docker $USER      # sudo 없이 docker를 쓴다. 로그아웃했다가 다시 로그인해야 적용된다
+```
+
+다시 로그인한 뒤 확인합니다.
+
+```bash
+docker run --rm hello-world
+docker run --rm --gpus all ubuntu nvidia-smi      # C만. GPU 이름이 나오면 된다
+```
+
+### 2-2. 저장소 받기와 빌드
+
+```bash
+mkdir -p ~/Project/Cobot2 && cd ~/Project/Cobot2
+git clone --recurse-submodules https://github.com/YeongKyunJeong/cobot2_ws.git
+cd cobot2_ws
+bash setup.sh --install-deps       # 시스템 패키지 설치, 서브모듈 확인, 빌드, 점검까지 한다. sudo 비밀번호를 묻는다
+source install/setup.bash
+```
+
+`검증 완료`가 나오면 성공입니다.
+
+### 2-3. 비밀번호와 API 키 (`.env`)
+
+```bash
+test -e .env || install -m 600 .env.example .env
+nano .env
+```
+
+| 이름 | 필요한 때 | 값 |
+| --- | --- | --- |
+| `NEO4J_PASSWORD` | **항상** | 학습 기록 DB의 비밀번호. 8자 이상으로 직접 정합니다 |
+| `OPENAI_API_KEY` | 문장으로 된 문제(소금물, 나이 등)를 채점할 때만 | 본인의 OpenAI 키. 비워 두면 그런 문제만 채점하지 못합니다 |
+
+- 등호 앞뒤에 공백을 넣지 않습니다. `NEO4J_PASSWORD`는 DB를 처음 켤 때 정해지며, 나중에 `.env`만 바꾸면 접속되지 않습니다.
+- `.env`는 Git에 올라가지 않습니다. 실제 키를 `.env.example`에 적거나 `git add -f`로 올리지 마세요.
+
+### 2-4. 웹과 로봇 프로그램의 Python 환경 (`.venv`)
+
+```bash
+/usr/bin/python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r src/assistant_hmi/requirements.txt onnxruntime==1.32.0
+```
+
+`onnxruntime`은 로봇이 카메라로 물건을 찾을 때 씁니다. **A와 B는 여기까지 하면 됩니다.** [실행](#3-실행)으로 넘어가세요.
+
+### 2-5. `~/cobot2_ws` 연결 (C)
+
+로봇 스크립트가 `~/cobot2_ws`라는 경로를 씁니다. 같은 이름의 폴더가 이미 있으면 내용을 확인하고 먼저 옮기세요.
+
+```bash
+ls -ld ~/cobot2_ws                 # "그런 파일이나 디렉터리가 없습니다"가 나와야 한다
+ln -s "$PWD" ~/cobot2_ws
+```
+
+### 2-6. 채점 환경 (`.venv-vlm`, C)
+
+라이브러리 약 7 GB, 글씨를 읽는 모델 약 1.8 GB를 내려받습니다.
+
+```bash
+python3 -m venv --without-pip .venv-vlm && touch .venv-vlm/COLCON_IGNORE
+python3 -m pip --python .venv-vlm/bin/python install -r src/assistant_ai/requirements-ocr.txt
+.venv-vlm/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('PaddlePaddle/PaddleOCR-VL-1.6'))"
+```
+
+채점을 쓰지 않으면 건너뛰고, 실행할 때 `grade:=false`를 붙입니다.
+
+### 2-7. 음성 (Docker, C)
+
+이미지 약 6 GB, 모델 약 2 GB입니다. 마이크와 스피커는 PC의 기본 장치를 씁니다.
+
+```bash
+./scripts/cobot2-voice.sh build    # 이미지 만들기
+./scripts/cobot2-voice.sh models   # 모델 내려받기
+./scripts/cobot2-voice.sh test     # 로봇과 연결하지 않는 시험. "선생님" → "펜 주세요"라고 말해 본다. 끝낼 때 Ctrl+C
+```
+
+## 3. 실행
+
+### A. 화면만 보기
+
+```bash
+docker compose --env-file .env -f src/assistant_hmi/docker-compose.yml up -d
+./src/assistant_hmi/run_server.sh --mock
+```
+
+브라우저에서 <http://localhost:8000>을 엽니다. 관리자 앱은 다른 터미널에서 `./src/assistant_hmi/run_operator.sh`로 켭니다.
+
+### B. 모의 로봇으로 실행
+
+터미널 두 개에서 하나씩 실행합니다. 실제 로봇과 통신하지 않습니다.
+
+```bash
+# 터미널 1. 학생 웹과 기록 DB
+source install/setup.bash
+ros2 launch assistant_manager student_web.launch.py mode:=sim
+```
+
+```bash
+# 터미널 2. 작업 관리자, 명령 해석, 모의 로봇, 관리자 앱
+source install/setup.bash
+ros2 launch assistant_manager robot_system.launch.py mode:=sim
+```
+
+웹에서 "펜과 지우개 주세요", "정리해 주세요"를 글자로 보내 봅니다. 음성과 채점은 이 모드에서 켜지지 않습니다.
+
+### C. 실제 로봇으로 실행
+
+**켜기 전에 확인하세요.**
+
+- [ ] 비상정지 버튼을 바로 누를 수 있고, 로봇이 지나는 곳에 사람과 새로 놓인 물건이 없다
+- [ ] 로봇 제어기가 켜져 있고 비상정지가 풀려 있으며, 서보가 켜져 있고 TCP가 `GripperDA_v1`이다
+- [ ] 로봇이 HOME 자세이고 그리퍼가 비어 있다
+- [ ] `ping -c 2 192.168.1.100`과 `ping -c 2 192.168.1.1`이 응답한다
+- [ ] 카메라가 USB 3 포트에 꽂혀 있고, 책·펜·지우개·마카·보드 지우개가 정해진 자리에 있다
+
+```bash
+# 터미널 1. 학생 웹과 기록 DB
+source install/setup.bash
+ros2 launch assistant_manager student_web.launch.py
+```
+
+```bash
+# 터미널 2. 로봇, 카메라, 작업 관리자, AI, 음성, 채점, 관리자 앱
+source install/setup.bash
+ros2 launch assistant_manager robot_system.launch.py
+```
+
+- "로봇 서버"라는 새 창이 하나 열립니다. **닫지 마세요.** 관리자 앱도 함께 열립니다.
+- 통신 설정(도메인 50, Cyclone DDS)은 launch가 직접 맞추므로 따로 정하지 않습니다.
+- 관리자 앱에 로봇, 카메라, AI가 연결됨으로 보이고, 웹의 음성 표시가 '가능'이면 준비된 것입니다.
+
+| 터미널 2에 붙이는 인자 | 쓰는 때 |
+| --- | --- |
+| `grade:=false` | 채점 환경(2-6)이 없을 때 |
+| `voice:=false grade:=false` | 마이크 없이 웹 글자로만 요청할 때. 채점, 힌트, 풀이도 되지 않습니다 |
+| `web_pc:=사용자@주소` | 웹을 켠 다른 PC의 마이크와 스피커를 쓸 때. [SSH 키를 먼저 등록](src/assistant_ai/README.md#웹-pc의-마이크와-스피커-쓰기)합니다 |
+| `operator:=false` | 웹을 다른 PC에서 켤 때. 그 PC의 터미널 1에 `operator:=true`를 붙입니다 |
+
+움직이기 전마다 Enter로 확인하려면 [robot_server.yaml](src/assistant_robot/config/robot_server.yaml)의 `real.ask`를 `true`로 바꿉니다. **페이지 촬영은 이 설정과 상관없이 바로 움직입니다.**
+
+### 끄기
+
+터미널 2에서 `Ctrl+C`를 **한 번** 누르고 끝날 때까지 기다린 뒤, 터미널 1을 끕니다. 로봇이 멈춘 것을 확인한 뒤 드라이버가 꺼집니다. **위험할 때는 Ctrl+C가 아니라 비상정지 버튼을 누르세요.**
+
+DB는 따로 켜져 있습니다. `docker compose --env-file .env -f src/assistant_hmi/docker-compose.yml stop`으로 끄며 기록은 남습니다. `down -v`는 학습 기록을 모두 지웁니다.
+
+## 4. 사용법
+
+1. <http://localhost:8000>에서 학생 계정을 만들고 로그인합니다.
+2. "선생님"이라고 부른 뒤 말하거나, 웹에 글자로 입력합니다.
+
+| 학생의 말 | 하는 일 |
+| --- | --- |
+| "수학책 주세요", "펜과 지우개 주세요" | 말한 물건을 책상으로 가져옵니다 |
+| "펜 다시 주세요" | 이미 가져온 물건도 다시 가지러 갑니다 |
+| "공부 준비해 주세요" | 수학책, 펜, 지우개를 차례로 가져옵니다 |
+| "왼쪽 다 풀었어요" | 왼쪽 페이지를 촬영해 채점합니다. 물러나 달라는 안내가 끝나면 로봇이 움직입니다 |
+| "3번 힌트 주세요" | 채점한 문제의 힌트를 말해 줍니다 |
+| "3번 풀어 주세요" | 번호와 식을 확인받고 보드에 풀이를 쓰며 설명합니다 |
+| "펜 정리해 주세요" | 말한 물건만 제자리에 놓습니다 |
+| "정리해 주세요" | 책상에 나와 있는 펜과 지우개를 제자리에 놓고 공부를 끝냅니다 |
+
+- 힌트와 풀이는 **먼저 채점한 문제**만 됩니다. 터미널 2를 다시 켜면 채점부터 다시 합니다.
+- 수학책은 로봇이 정리하지 못합니다. 직접 치워 주세요.
+
+## 5. 로봇이 멈췄을 때
+
+작업이 '보류'가 되면 확인하기 전까지 다음 요청을 받지 않습니다.
+
+1. 위험하면 먼저 비상정지를 누르고, 부딪힌 물건과 사람이 없는지 확인합니다.
+2. 비상정지를 풀고, 관리자 앱의 `안전모드 해제`로 보호 정지를 풉니다.
+3. 그리퍼 밑을 비웁니다. **복구하면 들고 있던 물건이 그 자리에서 떨어지고 바로 팔이 움직입니다.** 새로 놓인 물건은 피하지 못합니다.
+4. 관리자 앱의 `안전 확인 후 복구 실행`을 누릅니다. 그리퍼를 열고 HOME으로 돌아갑니다.
+5. 하던 작업은 실패로 끝나므로 다시 요청합니다. 채점 결과는 남아 있습니다.
+
+보드, 카메라, 책상이 밀렸으면 원래 자리로 돌려놓은 뒤에 다시 실행하세요. 자세한 내용은 [로봇 README](src/assistant_robot/README.md)에 있습니다.
+
+## 6. Git pull한 뒤
+
+```bash
+git status --short                 # 수정 중인 파일이 있으면 먼저 커밋하거나 따로 보관한다
+git pull --ff-only
+```
+
+| 바뀐 것 | 할 일 |
+| --- | --- |
+| 문서 | 없음 |
+| Python 코드, launch, YAML의 내용 | 켜 둔 launch를 껐다가 다시 켜기 |
+| **`src/assistant_interfaces`** (메시지, 서비스, 액션) | **함께 쓰는 모든 PC에서 같은 커밋으로** 다시 빌드하고 음성 이미지도 다시 만들기 |
+| `src/assistant_ai`의 음성 코드, `ai.yaml`, 안내 음성 | 음성 이미지 다시 만들기 |
+| C++ 코드, 새 패키지, `setup.py`, `package.xml` | 다시 빌드 |
+| 서브모듈이나 시스템 패키지, 또는 잘 모르겠을 때 | `bash setup.sh --install-deps` |
+| `requirements*.txt` | 해당 설치 단계(2-4, 2-6)의 `pip install`을 다시 실행. `requirements-voice.txt`는 음성 이미지 다시 만들기 |
+
+```bash
+# 다시 빌드
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+
+# 음성 이미지 다시 만들기
+./scripts/cobot2-voice.sh build
+```
+
+일부만 새로 빌드하면 오류 없이 값이 깨지거나 메시지가 도착하지 않을 수 있습니다.
+
+## 7. 문제 해결
+
+| 증상 | 확인할 것 |
+| --- | --- |
+| `Package 'assistant_manager' not found` | 그 터미널에서 `source install/setup.bash`를 실행했는지 |
+| launch가 "이미 켜져 있다"며 시작하지 않음 | 다른 터미널이나 `scripts/hmi.bash`로 켠 프로그램을 끄고 다시 실행 |
+| `.env, .venv/bin/python이(가) 없습니다` | 2-3, 2-4 |
+| `~/cobot2_ws를 씁니다` | 2-5 |
+| `채점에 필요한 ... 이(가) 없습니다` | 2-6, 또는 `grade:=false` |
+| `오디오 소켓을 찾지 못했습니다` | PC 화면에 로그인한 사용자로 실행했는지 |
+| `docker` 권한 오류 | 2-1의 `usermod` 뒤에 다시 로그인했는지 |
+| 웹이 DB에 접속하지 못함 | `docker ps`에 `assistant-neo4j`가 있는지, `.env`의 비밀번호가 DB를 처음 만들 때와 같은지 |
+| 명령을 내려도 로봇이 가만히 있음 | "로봇 서버" 창의 글을 봅니다. `real.ask`가 `true`면 그 창에서 Enter를 눌러야 합니다 |
+| 다음 요청이 `ROBOT_NOT_READY`로 끝남 | 로봇이 HOME이 아닙니다. 관리자 앱의 수동 모드에서 `홈`으로 보냅니다 |
+| 말을 새 규칙대로 알아듣지 못함 | 음성 이미지를 다시 만들었는지(6절) |
+| 직접 연 터미널에서 `ros2` 명령에 아무것도 안 보임 | 아래 설정을 적용했는지 |
+
+```bash
+# 실제 로봇 모드의 상태를 직접 볼 때 (모의 로봇은 도메인 52, LOCALHOST)
+source install/setup.bash
+unset CYCLONEDDS_URI ROS_LOCALHOST_ONLY
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_DOMAIN_ID=50 ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+ros2 topic echo /assistant/robot/state     # can_execute가 true면 로봇이 준비된 것이다
+```
+
+설치 상태만 점검하려면 `bash setup.sh --check`를 실행합니다. 설치나 빌드를 하지 않고 로봇과 통신하지 않습니다.
+
+## 8. 프로젝트 구조
+
+```text
+cobot2_ws/
+├── setup.sh                     # 시스템 패키지 설치, 빌드, 점검
+├── .env.example                 # .env의 빈 양식
+├── src/
+│   ├── assistant_interfaces/    # 팀 공용 메시지, 서비스, 액션
+│   ├── assistant_manager/       # 작업 관리자. 요청을 받아 순서를 정한다. 전체 실행 launch도 여기 있다
+│   ├── assistant_ai/            # 음성, 명령 해석, 채점, 힌트, 풀이, 물건 인식 모델
+│   ├── assistant_robot/         # 로봇 서버와 로봇 자세·위치 설정
+│   ├── assistant_grasp/         # 물건 위치 재기와 길 찾기
+│   ├── assistant_hmi/           # 학생 웹, 관리자 앱, 학습 기록 DB
+│   ├── doosan-robot2/           # 두산 드라이버 (서브모듈)
+│   ├── onrobot-ros2/            # RG2 드라이버 (서브모듈)
+│   └── m0609_rg2_bringup        # external/의 통합 Bringup을 가리키는 링크
+├── scripts/                     # 로봇 동작 프로그램과 실행 스크립트
+├── docker/voice/                # 음성 이미지
+├── docs/                        # 통신 규칙과 기획 문서
+├── references/                  # 강의 예제. 팀 빌드에서 제외한다
+└── external/                    # 통합 Bringup 원본 (서브모듈)
+```
+
+`build/`, `install/`, `log/`, `datasets/`, `.venv*`, `.env`는 각 PC에서 만들어지며 Git에 올리지 않습니다. 새 패키지는 `src/` 바로 아래에 만듭니다.
+
+### 담당별 문서
+
+| 내용 | 문서 |
+| --- | --- |
+| 전체 실행 인자, 작업 순서, 결과 코드 | [작업 관리자](src/assistant_manager/README.md) |
+| 로봇 서버, 취소와 복구, 판서 | [로봇](src/assistant_robot/README.md) |
+| 음성, 채점, 힌트, 풀이, 모델 학습 | [AI](src/assistant_ai/README.md) |
+| 학생 웹, 관리자 앱, DB, 데모 기록 | [HMI](src/assistant_hmi/README.md) |
+| 물건 위치 재기와 길 찾기 | [파지](src/assistant_grasp/README.md) |
+| 강의 예제 | [참고 자료](references/README.md) |
+
+### 기획과 통신 문서
+
 | --- | --- |
 | 학습 준비·채점과 힌트·요청 시 풀이 판서와 음성 해설·교구 정리 시나리오와 역할 분담 | [프로젝트 개요서 v1.7](docs/planning/학습비서_로봇_프로젝트_개요서.md) · [PDF · 12월 24일 이전 기획](docs/planning/학습비서_로봇_프로젝트_개요서.pdf) |
 | 학생 웹·관리자 PC, 음성 문항 지정과 학습 이력 | [HMI 5차 기획안](docs/planning/학습비서_화면_설계.md) · [학생 웹 시안](docs/planning/screens/student-web.svg) · [관리자 PC 시안](docs/planning/screens/operator-pc.svg) |
@@ -17,277 +325,23 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 | 학생 웹·관리자 PC·DB 연동과 복구 화면 | [HMI·DB 개발 요청 04-4](docs/planning/PM/04-4_HMI_DB_연동_개발_요청서.md) |
 | HMI 없이 음성으로 물품 가져오기·필기구 반납 | [PM 개발 요청 05 · 음성 명령과 로봇팔 액션 연동](docs/planning/PM/05_음성_명령_로봇팔_액션_연동_개발_요청서.md) |
 | 두 제어 모드의 실기 연결과 잘못된 성공 판정 수정 | [PM 추가 개발 요청 05-1 · 실기 액션 연결과 완료 판정](docs/planning/PM/05-1_로봇_실기_액션_연결_및_완료_판정_수정_개발_요청서.md) |
-| 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
+| 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#8-프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
 
-**2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
-AI 담당 [assistant_ai](src/assistant_ai/README.md)는 `/assistant/ai/interpret`와 `/assistant/ai/solve`를 모의 응답으로 제공합니다. 음성 노드는 “선생님” 호출과 명령을 작업 관리자에 전달하고 `/assistant/ai/speak`로 문장을 읽습니다. 해석, 풀이, 카메라, 음성, 물건 찾기, 채점의 상태는 `/assistant/ai/state/<기능>`으로 [따로 알립니다](src/assistant_ai/README.md#ai-상태-알리기).
-PM 담당 [assistant_manager](src/assistant_manager/README.md)는 작업 접수·답변·취소 서비스와 `/assistant/task/state`를 제공합니다. 장비 없이 실행하는 방법은 패키지 README에 있습니다.
-**팀 통합은 Cyclone DDS(`rmw_cyclonedds_cpp`), 도메인 50, `SUBNET`으로 통일합니다.** [HMI 백엔드](src/assistant_hmi/README.md)는 기본으로 실기에 연결합니다. 한 PC 시험에서는 `--test`로 도메인 52와 `LOCALHOST`를 선택합니다. 같은 시험에 참여하는 노드는 [통신 설정](docs/cyclonedds.md)을 맞추세요. 기존 브링업만으로는 `/assistant/*`가 제공되지 않습니다.
+## 9. 그 밖의 작업
 
-[현재 학생 알림](docs/ros2_interfaces.md#현재-학생-알림)은 HMI 백엔드가 발행을 먼저 준비하는 후속 기능입니다. 작업 관리자의 학생 전환 연동은 1월 5일 시연에서 제외합니다. 표준 `std_msgs/msg/String`을 사용하므로 공통 패키지의 21개 타입은 그대로 유지합니다.
+- **두산 가상 로봇** — 기존 `dsr01_emulator` 컨테이너를 지우고 새로 켭니다. 쓰고 있지 않은지 먼저 확인하세요.
 
-### 한 번에 켜기
-
-작업공간을 빌드한 뒤 터미널 두 개에서 하나씩 실행합니다. 통신 설정(도메인 등)은 launch가 직접 맞추므로 따로 정하지 않습니다. 준비물과 인자는 [작업 관리자 README](src/assistant_manager/README.md#한-번에-켜기)를 봅니다.
-
-```bash
-source install/setup.bash
-ros2 launch assistant_manager student_web.launch.py     # 학생 웹과 기록 DB
-ros2 launch assistant_manager robot_system.launch.py    # 로봇, 카메라, AI, 음성, 채점, 관리자 앱. 실제 로봇이 움직인다
-```
-
-로봇 없이 볼 때는 두 명령에 모두 `mode:=sim`을 붙입니다.
-
-### 음성 노드만 Docker에서 실행
-
-저장소 루트에서 [음성 실행 스크립트](scripts/cobot2-voice.sh)를 사용합니다. Linux와 Docker BuildKit이 필요하며, 마이크 시험과 실기 연결에는 NVIDIA GPU·Container Toolkit 및 PulseAudio 호환 소켓이 필요합니다.
-
-```bash
-./scripts/cobot2-voice.sh build   # 이미지 생성 및 의존성 검사
-./scripts/cobot2-voice.sh models  # 각 PC에서 최초 한 번 모델 다운로드
-./scripts/cobot2-voice.sh test    # 로봇과 연결하지 않고 마이크와 스피커 시험. 뒤에 사용자@웹PC주소를 붙이면 그 PC의 것을 쓴다
-```
-
-**`run`은 실제 로봇으로 명령을 보낼 수 있습니다.** 먼저 [음성 Docker 실행 순서](src/assistant_ai/README.md#도커에서-실행)에 따라 호스트의 작업 관리자와 명령 해석 노드를 각각 한 번씩 실행합니다. 이미지와 모델은 Git에 포함하지 않습니다.
-
-### 강의 예제를 사용하던 팀원 안내
-
-기존 `src/cobot2/` 강의 코드는 [참고 자료와 예제별 빌드 방법](references/README.md)으로 옮겼습니다.
-팀 빌드는 강의 예제를 제외합니다. 예제를 사용한 터미널과 개발 터미널은 분리하세요.
-
-이전 버전에서 예제를 빌드했던 PC는 소스를 옮겨도 `install/`에 이전 패키지가 남을 수 있습니다.
-새 터미널에서 아래의 [기존 빌드 백업 절차](#기존-일반-빌드에서-처음-전환할-때)로 한 번 재빌드하면 정리할 수 있습니다.
-
-## 판서 미리보기와 ROS 2 연동
-
-실물 판서는 [펜 제어 서비스](src/assistant_robot/PEN_REAL.md) `/assistant/pen`으로 제어합니다. 아래 표는 단독 시험과 향후 통합을 위한 설계입니다. `board_preview` 수신 노드와 `ExecuteMotion` 액션은 아직 제안 단계입니다. `PREVIEW_ONLY`는 SVG 경로만 생성한 결과입니다.
-
-| 구분 | 통신 경로 | 역할 |
-| --- | --- | --- |
-| 단독 시험 | `/assistant/test/board_lines` → `board_preview` | 기존 문자열 발행기와 제안 수신 노드를 연결합니다. |
-| 통합 요청 | `/assistant/robot/execute` · `ExecuteMotion(WRITE)` | 작업 관리자가 제어부에 판서할 줄을 전달합니다. |
-| 관리자 PC 표시 | `/assistant/robot/board_preview` · `BoardPreview` | SVG와 생성 오류를 표시합니다. 작업 결과는 `/assistant/task/state`에서 별도로 확인합니다. |
-
-[통신 설계](docs/ros2_communication.md)와 [메시지·결과 코드](docs/ros2_interfaces.md)에 미리보기와 실제 판서를 구분하는 조건을 정리했습니다.
-
-### AI 없이 판서 입력 테스트
-
-[판서 테스트 실행파일](scripts/publish_board_lines.py)은 [설정 파일](scripts/board_lines.yaml)의 수식을 줄바꿈으로 연결해 `/assistant/test/board_lines`에 `std_msgs/msg/String` 한 건으로 발행합니다. 기본값은 `3x-2=2x+7`, `3x-2x=7+2`, `x=9` 순서입니다. ROS 2 Jazzy 환경에서 별도 빌드나 API 키 없이 실행할 수 있습니다.
-
-```bash
-cd ~/Project/Cobot2/cobot2_ws
-source /opt/ros/jazzy/setup.bash
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export ROS_DOMAIN_ID=77 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-./scripts/publish_board_lines.py --dry-run
-./scripts/publish_board_lines.py
-```
-
-첫 실행은 콘솔에 수식만 출력합니다. SVG를 만드는 기능은 수신부에 있습니다. 두 번째는 구독자가 연결되면 한 번 발행하고 종료합니다. 대기를 취소하려면 Ctrl+C를 누르세요. **실제 판서 노드가 연결돼 있으면 수신 시 동작할 수 있습니다.** 통신만 확인할 때는 장비와 분리한 ROS 도메인에서 두 터미널을 열고, 발행 전에 다른 터미널에서 `ros2 topic echo --once /assistant/test/board_lines std_msgs/msg/String`을 실행하세요. 이때 echo도 구독자로 인식됩니다.
-
-제안한 미리보기 노드에서는 `msg.data.splitlines()`로 세 줄을 읽습니다. 수신 토픽이 다르면 `./scripts/publish_board_lines.py --topic /my_writer/input`처럼 실제 이름을 지정하세요. 이 임시 토픽은 [통신 설계](docs/ros2_communication.md)의 액션과 별개이며, 발행 성공만으로 실제 판서 완료를 알 수 없습니다.
-
-## 학습 비서 API 키 설정
-
-OpenAI API로 음성을 전사하거나 요청을 해석하고 풀이를 생성할 때는 **실행할 PC의 저장소 루트에 `cobot2_ws/.env` 파일 하나**를 만듭니다. 위치는 `setup.sh`와 같은 폴더입니다. 로봇 제어와 카메라 브링업만 실행하는 경우에는 키가 필요 없습니다.
-
-### 처음 한 번
-
-아래 명령은 [빈 키 템플릿](.env.example)을 복사합니다. 이미 있는 `.env`는 덮어쓰지 않습니다.
-
-```bash
-cd ~/Project/Cobot2/cobot2_ws
-test -e .env || install -m 600 .env.example .env
-nano .env
-```
-
-편집기에서 `OPENAI_API_KEY=` 뒤에 본인의 키를 입력하고 저장하세요. 등호 앞뒤에 공백을 넣지 마세요. 실제 키는 로컬 `.env`에만 적고, Git에 공유할 `.env.example`은 빈 값으로 유지합니다.
-
-### AI·음성 노드를 실행할 때
-
-현재 `setup.sh`는 `.env`를 자동으로 읽지 않습니다. 빌드를 마친 뒤 **API를 사용하는 노드를 실행할 각 Bash 터미널**에서 다음 명령을 실행하세요. 직접 작성한 `.env`만 불러오세요.
-
-```bash
-cd ~/Project/Cobot2/cobot2_ws
-source install/setup.bash
-source ./.env && export OPENAI_API_KEY
-python3 -c 'import os; print("API 키 설정됨" if os.getenv("OPENAI_API_KEY") else "API 키가 비어 있습니다")'
-```
-
-확인 명령은 키 값을 출력하거나 API를 호출하지 않습니다. 같은 터미널에서 시작한 ROS 2 노드는 환경변수 `OPENAI_API_KEY`를 상속합니다. 키를 변경하면 다시 불러오고 해당 노드를 재시작하세요.
-
-### 강의 예제와 Git 관리
-
-기존 강의 예제는 각 패키지의 `resource/.env`도 읽습니다. 위에서 환경변수를 설정했다면 아래 경로에 키를 추가로 복사할 필요가 없습니다.
-
-| 구분 | 저장소 루트 기준 경로 |
-| --- | --- |
-| 학습 비서 공통 설정 | `.env` |
-| 개별 음성 실습 | `references/ros2_ws/src/voice_processing/resource/.env` |
-| 음성 통합 실습 | `references/voice_ws/src/pick_and_place_voice/resource/.env` |
-
-Git은 하위 폴더를 포함해 `.env`와 `.env.*`를 제외하고 `.env.example`은 공유할 수 있게 둡니다. 커밋 전 아래 첫 명령에서는 제외 규칙이 표시되고, 두 번째 명령에서는 아무 파일도 나오지 않아야 합니다.
-
-```bash
-git check-ignore -v .env references/ros2_ws/src/voice_processing/resource/.env
-git ls-files -- '.env' ':(glob)**/.env'
-```
-
-실제 키 파일을 `git add -f`로 강제 추가하지 마세요. 강의 예제의 설치 폴더에도 키 파일이 포함될 수 있으므로 `build/`, `install/`, `log/`를 통째로 공유하지 마세요.
-
-## Git pull 후 작업 순서
-
-이미 설치한 팀원은 워크스페이스 루트에서 시작합니다. 처음이라면 [최초 설치](#최초-설치)를 먼저 진행하세요.
-
-```bash
-git status --short
-git pull --ff-only
-```
-
-수정 중인 파일이 있으면 먼저 커밋하거나 따로 보관하세요. pull이 실패했다면 브랜치 상태부터 확인합니다.
-성공했다면 출력된 변경 파일 목록에 따라 아래 작업을 선택하세요.
-
-| 변경 내용 | pull 후 할 일 |
-| --- | --- |
-| README 등 문서만 변경 | 추가 작업 없음 |
-| 이미 연결된 Python 코드나 launch, YAML 파일의 내용만 변경 | 해당 노드나 launch를 종료하고 다시 실행 |
-| C++ 코드, 헤더, 메시지·서비스 정의, 새 파일이나 패키지, 실행 진입점, CMake 또는 설치 규칙 변경 | 아래 **일반 빌드** 실행 |
-| 외부 드라이버 버전 또는 서브모듈 변경 | 아래 **서브모듈 동기화 및 빌드** 실행 |
-| 새 시스템 의존성 추가 | `bash setup.sh --install-deps` 실행 후 `source install/setup.bash` |
-| 변경 범위가 불분명함 | `bash setup.sh` 실행 후 `source install/setup.bash` |
-
-### 일반 빌드
-
-```bash
-source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install
-source install/setup.bash
-```
-
-`--symlink-install`은 가능한 파일을 원본에 연결합니다. 이미 연결된 파일의 내용만 바뀌면 재빌드를 생략할 수 있습니다.
-일부 패키지는 파일을 복사합니다. 예를 들어 이 버전의 `dsr_common2`는 `DR_init.py`를 복사하므로 수정 후 다시 빌드합니다.
-빌드 후에는 실행 중이던 노드를 재시작하세요. 새 터미널에서는 워크스페이스 루트에서 `source install/setup.bash`를 실행합니다.
-
-### 서브모듈 동기화 및 빌드
-
-```bash
-bash setup.sh
-source install/setup.bash
-```
-
-스크립트가 고정된 서브모듈 커밋을 가져오고 의존성을 확인한 뒤 `colcon build --symlink-install --parallel-workers 3`과 검증을 실행합니다.
-따로 colcon을 실행할 필요가 없습니다. 스크립트가 종료되면 현재 터미널에 환경을 적용하기 위해 마지막 source 명령이 필요합니다.
-
-## 최초 설치
-
-Git과 ROS 2 Jazzy Desktop이 설치된 PC에서 다른 워크스페이스를 불러오지 않은 새 터미널을 사용합니다.
-
-```bash
-mkdir -p ~/Project/Cobot2
-cd ~/Project/Cobot2
-git clone --recurse-submodules https://github.com/YeongKyunJeong/cobot2_ws.git
-cd cobot2_ws
-bash setup.sh --install-deps
-source install/setup.bash
-```
-
-`--install-deps`는 sudo로 APT 의존성을 설치하고 rosdep을 초기화·갱신한 뒤 전체 빌드와 검증까지 진행합니다.
-패키지 변경 목록을 확인하고 진행하세요. 의존성이 이미 설치되어 있으면 `bash setup.sh`만 사용해도 됩니다.
-일반 clone으로 받은 경우에도 스크립트가 서브모듈을 초기화합니다. 기존 a10 설치 스크립트는 다시 실행할 필요가 없습니다.
-
-### 기존 일반 빌드에서 처음 전환할 때
-
-기존 복사본과 링크가 충돌하지 않도록 한 번만 이전 빌드 결과를 워크스페이스 밖으로 옮깁니다.
-이미 symlink 방식으로 빌드한 PC나 새로 clone한 PC에서는 생략하세요.
-실행 중인 노드를 종료하고 새 터미널에서 워크스페이스 루트로 이동한 후 실행합니다.
-
-```bash
-backup=$(mktemp -d ../cobot2_ws-before-symlink.XXXXXX) &&
-  mv build install log "$backup/" &&
-  bash setup.sh &&
+  ```bash
   source install/setup.bash
-```
+  docker pull doosanrobot/dsr_emulator:3.0.1
+  ros2 launch m0609_rg2_bringup bringup.launch.py mode:=virtual camera:=false
+  ```
 
-위 명령은 기존 `build/`, `install/`, `log/`가 모두 있는 경우에 사용합니다. 소스와 Git 기록은 그대로 유지됩니다.
+- **AI 없이 판서 문자열 보내기** — [publish_board_lines.py](scripts/publish_board_lines.py)가 [board_lines.yaml](scripts/board_lines.yaml)의 수식을 `/assistant/test/board_lines`에 한 번 보냅니다. `--dry-run`이면 화면에만 출력합니다. **판서 노드가 연결돼 있으면 로봇이 움직일 수 있으니** 시험용 도메인에서만 보내세요.
+- **예전 방식으로 빌드한 PC를 처음 바꿀 때** — `--symlink-install` 없이 빌드했거나 `install/`에 강의 예제가 남아 있으면, 켜 둔 노드를 끄고 이전 결과를 옮긴 뒤 다시 빌드합니다.
 
-## 프로젝트 구조
-
-기존에 저장소 밖에 있던 `기획/` 폴더를 `docs/planning/`으로 옮겼습니다. 기획 자료는 이곳에서 관리하고, ROS 2 통신 설계서는 `docs/` 바로 아래에 둡니다.
-
-```text
-cobot2_ws/
-├── README.md
-├── LICENSE
-├── .env.example                     # 팀이 공유하는 빈 API 키 템플릿
-├── .env                             # 각 PC에서 생성하는 로컬 API 키 (Git 제외)
-├── setup.sh                         # 의존성 설치, 빌드, 검증
-├── .gitignore                       # 빌드 결과와 로컬 환경 제외
-├── .gitmodules                      # 외부 저장소 주소와 경로
-├── docker/voice/                    # 음성 이미지 빌드 설정과 컨테이너 진입점
-├── scripts/
-│   ├── cobot2-voice.sh              # 음성 이미지 빌드·점검·모델 준비·단독 시험·실기 연결
-│   ├── publish_board_lines.py       # AI 없이 판서용 문자열 한 건 발행
-│   └── board_lines.yaml             # 테스트 토픽과 수식 목록
-├── docs/
-│   ├── planning/                    # 학습 비서 기획 및 일정 관리
-│   │   ├── 학습비서_로봇_프로젝트_개요서.md
-│   │   ├── 학습비서_로봇_프로젝트_개요서.pdf
-│   │   ├── 학습비서_개발_통합_일정.md
-│   │   ├── 학습비서_화면_설계.md
-│   │   ├── screens/                 # 3번 문제 풀이와 판서 화면 시안
-│   │   │   ├── student-web.svg      # 학생 웹
-│   │   │   └── operator-pc.svg      # 관리자 PC HMI
-│   │   ├── agent.md                 # 개발 에이전트 지침
-│   │   └── outputs/20261224-plan/
-│   │       └── 학습비서_개발_통합_일정.xlsx
-│   ├── ros2_communication.md        # 통신 흐름과 토픽명
-│   └── ros2_interfaces.md           # 메시지·서비스·액션 필드 초안
-├── references/                      # 강의 자료와 예제용 워크스페이스
-│   ├── README.md                    # 예제 코드 분석과 실행 방법
-│   ├── .gitignore                   # 강의 워크스페이스의 로컬 파일 제외
-│   ├── COLCON_IGNORE                # 팀 빌드에서 이 트리 제외
-│   ├── ros2_ws/src/
-│   │   ├── pick_and_place_text/     # 텍스트 명령 기반 Pick and Place
-│   │   ├── robot_control/           # 좌표 변환과 파지·이송
-│   │   ├── rokey_cobot2/            # 로봇 기초 제어
-│   │   ├── voice_processing/        # 호출어 감지와 음성 처리
-│   │   └── yolo_container/          # 객체 인식과 깊이 좌표 계산
-│   └── voice_ws/src/
-│       ├── pick_and_place_voice/    # 음성 기반 통합 예제
-│       └── od_msg                   # 공용 서비스 정의 링크
-├── external/
-│   ├── COLCON_IGNORE                # 통합 저장소 전체의 중복 탐색 방지
-│   └── m0609_rg2_integration/       # 통합 저장소 서브모듈
-│       └── src/m0609_rg2_bringup/   # 통합 Bringup 원본
-├── src/                             # 팀의 새 ROS 2 패키지 개발 위치
-│   ├── doosan-robot2/               # 두산 드라이버 서브모듈
-│   ├── onrobot-ros2/                # RG2 드라이버 서브모듈
-│   └── m0609_rg2_bringup            # 위 Bringup 원본을 가리키는 상대 링크
-├── build/                           # 빌드 중간 결과 (Git 제외)
-├── install/                         # 실행 파일과 환경 설정 (Git 제외)
-└── log/                             # 빌드 로그 (Git 제외)
-```
-
-예를 들어 새 비전 패키지는 `src/vision/`에 만듭니다. 세 외부 저장소는 상위 저장소에 기록된 커밋으로 버전을 맞춥니다.
-외부 드라이버를 교체할 때만 서브모듈 포인터를 갱신합니다. `src/m0609_rg2_bringup`은 저장소에 포함된 링크이므로
-다른 PC에서도 동일한 구조로 동작합니다. 빌드가 만드는 링크와는 별개입니다.
-
-## 환경 점검과 가상 로봇
-
-```bash
-bash setup.sh --check
-```
-
-설치나 빌드 없이 서브모듈 버전, 의존성, 패키지 경로와 launch 인자를 검사합니다. 실제 로봇과 통신하지 않습니다.
-
-가상 로봇에는 Docker 사용 권한과 그래픽 환경이 필요합니다. 아래 launch는 기존
-`dsr01_emulator` 컨테이너를 강제로 제거하고 다시 시작하므로 다른 작업에서 사용 중인지 먼저 확인하세요.
-
-```bash
-source install/setup.bash
-docker pull doosanrobot/dsr_emulator:3.0.1
-ros2 launch m0609_rg2_bringup bringup.launch.py mode:=virtual camera:=false
-```
-
-설치 스크립트는 Docker, USB 접근 규칙, DDS 설정, 사용자 셸 설정을 변경하지 않습니다.
-D435i를 함께 사용하려면 카메라 연결과 USB 권한을 확인하고 `camera:=true`를 지정합니다.
+  ```bash
+  backup=$(mktemp -d ../cobot2_ws-before-symlink.XXXXXX) &&
+    mv build install log "$backup/" &&
+    bash setup.sh && source install/setup.bash
+  ```
