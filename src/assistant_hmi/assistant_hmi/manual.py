@@ -142,7 +142,7 @@ class ManualControl:
 
     def _finish(self, reason):
         """현재 조작을 멈추고 끝난 이유를 남긴다."""
-        self.robot.stop()
+        self.robot.stop(soft=reason == 'RELEASED')     # 손을 뗀 것이 아니면 급히 세운다.
         if self.current:
             self._remember(self.current[0], reason)
             self.current = None

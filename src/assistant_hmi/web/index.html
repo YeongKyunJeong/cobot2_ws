@@ -82,6 +82,7 @@
           <p id="request" class="muted"></p>
           <h1 id="message" aria-live="polite"></h1>
           <p id="message-note" class="muted"></p>
+          <p id="call" class="call" hidden><b>선생님</b>하고 부른 뒤 <em>하고 싶은 말</em>을 해 주세요.</p>
           <p id="grown" class="grown" role="status" hidden></p>
           <ol id="flow" class="flow" hidden></ol>
           <div id="prompt" class="prompt" hidden><p id="question"></p><div id="choices"></div></div>
@@ -100,13 +101,13 @@
         <aside id="ask" hidden>
           <button data-ask="다 풀었어요" class="primary grade-button">채점하기</button>
           <form id="ask-form" class="input"><input id="text" autocomplete="off" aria-label="요청 문장" placeholder="말 대신 적기"><button>보내기</button></form>
-          <details id="guide" open><summary>이렇게 말해 보세요</summary>
-          <dl class="phrases">
-            <div><dt>“펜과 지우개 주세요”</dt><dd>필요한 물건만 가져와요</dd></div>
-            <div><dt>“선생님, 다 풀었어요”</dt><dd>페이지를 찍어 채점해요</dd></div>
-            <div><dt>“3번 힌트 주세요”</dt><dd>다음 한 걸음만 알려 줘요</dd></div>
-            <div><dt>“3번 풀어 주세요”</dt><dd>로봇이 아크릴판에 풀어 줘요</dd></div>
-          </dl></details>
+          <section id="guide"><h2>“선생님” 하고 이렇게 말해 보세요</h2>
+          <dl class="says">
+            <div class="say" data-step="START"><dt>시작할 때</dt><dd>“공부 준비해 주세요”</dd><dd>“펜 주세요”</dd></div>
+            <div class="say" data-step="DONE"><dt>다 풀었을 때</dt><dd>“다 풀었어요”</dd></div>
+            <div class="say" data-step="STUCK"><dt>막혔을 때</dt><dd>“<span class="which">3</span>번 힌트 주세요”</dd><dd>“<span class="which">3</span>번 풀어 주세요”</dd></div>
+            <div class="say" data-step="END"><dt>끝낼 때</dt><dd>“정리해 주세요”</dd><dd>“펜 정리해 주세요”</dd></div>
+          </dl></section>
           <div class="pair"><button data-ask="수학책 주세요">책 꺼내기</button><button data-ask="정리해 주세요">정리하고 끝내기</button></div>
         </aside>
 

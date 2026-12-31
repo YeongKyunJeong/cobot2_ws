@@ -76,6 +76,12 @@ def with_object(name):
     return name + ('을' if (ord(name[-1]) - 0xAC00) % 28 else '를')
 
 
+def is_in_place(state):
+    """정리할 물건이 이미 제자리에 있어 옮기지 않았는지 반환한다. 로봇은 이것을 코드가 아니라 detail의 문장으로 알린다."""
+    return (state['phase'] == 'FAILED' and not is_recovered(state)
+            and '이미 제자리에 있음' in (state.get('detail') or ''))
+
+
 def is_retreating(state):
     """촬영이나 물건 옮기기를 마친 로봇이 물러나는 중인지 반환한다.
 
@@ -89,6 +95,8 @@ def is_retreating(state):
 def error_source(state):
     """오류가 난 쪽을 ROBOT, CAMERA, AI, ITEM 중 하나로 반환한다. 오류가 아니거나 모르면 빈 문자열이다."""
     code = state.get('code')
+    if is_in_place(state):
+        return 'ITEM'
     if code in SERVER_CODES:
         if state.get('stage') in ROBOT_STAGES:
             return 'ROBOT'
@@ -109,6 +117,8 @@ def student_message(state):
         return '로봇이 다시 준비됐어요. 필요한 것을 다시 말해 주세요'
     if is_blocked(state):
         return NO_WAY if not can_clear(state) else PLACE_BLOCKED if is_place(state) else PATH_BLOCKED
+    if is_in_place(state):
+        return f"{item}{'은' if (ord(item[-1]) - 0xAC00) % 28 else '는'} 이미 제자리에 있어요"
     if code == 'NOT_FOUND' and not intent:
         code = 'UNKNOWN_INTENT'    # 문제를 찾기 전, 요청의 뜻을 정하지 못한 것이다.
     if moving and code in ('NOT_FOUND', 'STALE_OBSERVATION'):

@@ -154,6 +154,10 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
 
     def welcome(account, response, old_token):
         """로그인한 브라우저에 쿠키를 주고 계정 정보를 반환한다."""
+        student_id = account['student_id']
+        # 같은 학생이 다른 브라우저에서 보고 있는 화면은 지우지 않는다.
+        if all(other['student_id'] != student_id for one, other in tokens.items() if one != old_token):
+            app.state.service.start_fresh(student_id)
         token = secrets.token_urlsafe(32)
         tokens[token] = account
         app.state.service.seat(account['student_id'])

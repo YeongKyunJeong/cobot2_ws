@@ -95,7 +95,7 @@ header .chip { background: none; border-color: #52668f; } header .chip:hover:ena
 .devices button::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; border: 1.5px solid currentColor; vertical-align: 1px; }
 #robot-on p { margin-top: 10px; } #robot-on form { margin-top: 20px; }
 .devices button[data-state="ON"] { border-color: var(--fill); background: var(--fill); color: #fff; } .devices button[data-state="ON"]::before { background: #6fd3a0; border-color: #6fd3a0; } .devices button[data-state="STARTING"]::before { background: var(--gold-light); border-color: var(--gold-light); }
-main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
+main { max-width: 1220px; margin: 0 auto; padding: 30px 20px 56px; }
 
 /* 공부 */
 #study { display: grid; gap: 44px; }
@@ -125,9 +125,13 @@ main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
 .stop-bar { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 18px; margin-top: 22px; }
 .stop { border: 1.5px solid var(--pencil); color: var(--pencil); font-size: 1.3rem; padding: 14px 44px; } .stop:hover:enabled { background: var(--pencil); border-color: var(--pencil); color: var(--on-pencil); }
 aside { display: grid; gap: 14px; align-content: start; }
-.grade-button { font-size: 1.45rem; padding: 26px; border-radius: 10px; }
-#guide summary { margin: 16px 0 10px; font-family: var(--serif); font-weight: 700; font-size: 1.15rem; cursor: pointer; } #stage #guide summary { list-style: none; pointer-events: none; } #stage #guide summary::-webkit-details-marker { display: none; }
-/* 음성으로 말하는 동안 화면 아래에 뜨는 뇌. 바탕은 가장자리로 갈수록 사라져 경계가 보이지 않는다. */
+.grade-button { font-size: 1.35rem; padding: 18px; border-radius: 10px; }
+/* 말하는 방법. 한 화면에 다 들어오게 상황마다 한 묶음으로 줄이고, 지금 할 말은 왼쪽 금색 선으로 알린다. */
+.call { margin: 0; font-size: 1.2rem; line-height: 2.2; } .call b, .call em { font-style: normal; font-weight: 700; padding: 5px 13px; margin-right: 3px; border-radius: 99px; white-space: nowrap; } .call b { background: var(--gold); color: #10203f; } .call em { border: 1.5px dashed var(--edge); }
+#guide h2 { margin: 4px 0 8px; font-size: 1.1rem; }
+.says { margin: 0; border-top: 1px solid var(--line); }
+.say { display: grid; grid-template-columns: 6.6em 1fr; padding: 6px 0 6px 10px; border-bottom: 1px solid var(--line); line-height: 1.45; } .say dt { grid-row: span 2; color: var(--muted); font-size: .92em; } .say dd { grid-column: 2; margin: 0; font-weight: 700; }
+.say.now { background: var(--gold-soft); box-shadow: inset 4px 0 var(--gold); } .say.now dt { color: var(--gold-dark); font-weight: 700; } .say.now dt::after { content: " · 지금"; }
 /* 말을 듣는 동안 화면 전체를 비치는 남색으로 덮는다. 낮 화면에서도 어두운 바탕이라 뇌와 물결은 밤 색을 쓴다. */
 .voice-orb { position: fixed; inset: 0; z-index: 8; display: grid; align-content: center; justify-items: center; padding: 3vh 20px; color: #f2f6ff; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s;
   background: radial-gradient(60% 52% at 50% 42%, #2b55b0b8, #14296080 60%, transparent), linear-gradient(165deg, #142a63e0, #0a1638ec 48%, #050b20f2); backdrop-filter: blur(9px) saturate(1.15); }
@@ -146,9 +150,6 @@ aside { display: grid; gap: 14px; align-content: start; }
 .who-said { font-size: .82rem; color: var(--muted); } #chat-lines .me .who-said { position: absolute; clip-path: inset(50%); }
 #chat-lines .doorain .who-said { color: var(--gold-dark); font-weight: 700; }
 @media (prefers-reduced-motion: no-preference) { #chat-lines .new { animation: said .28s ease-out; } } @keyframes said { from { opacity: 0; transform: translateY(8px); } }
- #stage #guide { margin-top: 26px; font-size: 1.3rem; } #stage .phrases div { padding: 20px 0; }
-.phrases { border-top: 1px solid var(--line); } .phrases div { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.phrases dt { font-weight: 700; } .phrases dd { color: var(--muted); }
 
 /* 실력: 풀어 본 개념만 배우는 순서로 잇는다. */
 #review, #records, #practice { display: grid; gap: 14px; } #review > *, .skill-grid > * { min-width: 0; }
@@ -239,3 +240,8 @@ dialog { border: 0; border-radius: 12px; padding: 30px; width: min(92vw, 440px);
   #views { gap: 6px; } #views .tag { padding: 6px 10px; } #views .link { padding: 0; } dialog { padding: 22px; } #criteria thead { display: none; } #criteria tr { display: block; padding: 12px 0; border-top: 1px solid var(--line); } #criteria tbody :is(th, td), #criteria td:last-child { display: block; width: auto; padding: 2px 0; border: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .fresh path { animation: none; } button { transition: none; } }
+/* 좁은 화면의 첫 화면: 제목, 말하는 방법, 버튼, 지난번에 푼 문제 순서로 둔다. */
+@media (max-width: 959px) {
+  #study:has(#call:not([hidden])) { gap: 16px; } #study:has(#call:not([hidden])) #stage { display: contents; }
+  #study:has(#call:not([hidden])) #ask { order: 1; } #study:has(#call:not([hidden])) #guide { order: -1; } #study:has(#call:not([hidden])) #grades { order: 2; }
+}
