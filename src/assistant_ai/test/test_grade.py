@@ -76,7 +76,8 @@ def test_find_notices(config):
     ('x+5=3-8x', 'O', 'linear', 'CORRECT', 'O'), ('x+5=3-8x', 'X', 'linear', 'INCORRECT', 'O'), ('x+5=3-8x', 'O', '', 'UNCERTAIN', ''),
     ('x+5=3-8x', 'O', 'solution', 'UNCERTAIN', ''), ('x^2=4', '2', '', 'UNCERTAIN', ''),
     ('-6/7', '-7/6', 'inverse', 'CORRECT', '-7/6'), ('2.5', '5/2', 'inverse', 'INCORRECT', '2/5'), ('2.5', '2/5', '', 'UNCERTAIN', ''),
-    ('3', 'O', 'inverse', 'UNCERTAIN', '')])
+    ('3', 'O', 'inverse', 'UNCERTAIN', ''),
+    ('ab+b/a^2', '0', 'a=-1,b=3', 'CORRECT', '0'), ('ab+b/a^2', '3', 'a=-1,b=3', 'INCORRECT', '0')])  # 답이 0이어도 채점한다
 def test_grade(text, answer, kind, state, right):
     """값이 같으면 맞음, 다르면 틀림이고, 안내문이 없거나 풀 수 없으면 다시 확인인지 확인한다."""
     assert grade(Reading(text, answer, ''), kind)[:2] == (state, right)

@@ -122,7 +122,7 @@ def make_lines(text, lines, most):
 def explain_box(text):
     """□가 하나 든 덧셈, 뺄셈에서 □에 들어갈 식을 구한다. 예: '□+(7x-1)=4x+5' → -3x+6. explain_expression과 같은 꼴이며 넷째 값은 계산한 식이다."""
     sides = text.replace('(□)', '□').split('=')
-    if text.count('□') != 1 or len(sides) != 2:
+    if text.count('□') != 1 or len(sides) != 2 or not all(sides):  # 한쪽이 비었으면 잘려서 못 읽은 것이다
         raise ValueError('□가 하나인 등식이 아님')
     near, far = sides if '□' in sides[0] else sides[::-1]
     terms = split_terms(near)

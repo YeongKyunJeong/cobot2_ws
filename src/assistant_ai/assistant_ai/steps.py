@@ -24,6 +24,15 @@ def split_terms(side):
     return terms
 
 
+def opens_bracket(equation, letter, times):
+    """양변에 times를 곱한 뒤에도 괄호 앞에 1이 아닌 수가 남아 분배법칙을 써야 하는지 판단한다."""
+    for term in [term for side in equation.split('=') for term in split_terms(side)]:
+        inside = next((found for found in re.findall(r'\(([^()]*)\)', term) if letter in found and len(split_terms(found)) > 1), '')
+        if inside and parse(term).get(letter, 0) * times != parse(inside).get(letter, 0):
+            return True
+    return False
+
+
 def find_needs(equation, letter):
     """등식을 'x=수' 꼴로 만들 때까지 할 일을 차례로 반환한다. 다 풀었으면 빈 목록이고, 일차방정식이 아니면 ValueError다."""
     total = gap(equation)
@@ -43,7 +52,7 @@ def find_needs(equation, letter):
     elif decimals:
         times = 10 ** max(len(number.split('.')[1]) for number in decimals)
         needs.append(Need('decimal', letter, str(times)))
-    if brackets:
+    if brackets and (times == 1 or opens_bracket(equation, letter, times)):  # (x-4)/3=-2는 3을 곱하면 풀 괄호가 없다
         needs.append(Need('expand', letter))
     if not apart:
         needs.append(Need('transpose', letter))

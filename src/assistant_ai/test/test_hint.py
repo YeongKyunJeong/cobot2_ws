@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from assistant_ai.equation import INVERSE
+from assistant_ai.equation import INVERSE, SIMPLIFY
 from assistant_ai.hint import CONSTANTS, MARKS, STEPS, Hint, make_hint
 from assistant_ai.notice import KINDS
 from assistant_ai.reading import add_particle, to_speech
@@ -74,11 +74,32 @@ def test_constants():
 def test_correct_has_concepts_only():
     """맞은 문제에는 힌트 없이 개념만 남기는지 확인한다."""
     made = hint('2x-11=4x+1', 'CORRECT', 'x=-6')
-    assert made == Hint('', ('transpose', 'solve_equation'), (), ('x=-6',))
+    assert made == Hint('', ('solve_equation', 'transpose'), (), ('x=-6',))
+
+
+@pytest.mark.parametrize('text,kind,first', [
+    # 교재에서 그 문제를 실은 묶음의 제목과 같은 개념이다
+    ('(+15)-(+9)', '', 'subtract'), ('(-8)+5', '', 'add'), ('5-7+3', '', 'subtract'), ('-2보다 5만큼 큰 수', '', 'add'), ('-2보다 5만큼 작은 수', '', 'subtract'),
+    ('(-2)^3×5', '', 'signed_power'), ('(-2/3)÷(4/9)×(-2)^2', '', 'divide'), ('(-2)^2×5+(-36)÷9', '', 'mixed_calculation'),
+    ('(8x-12)÷4', SIMPLIFY, 'expression_multiply'), ('-2(3x-1)', SIMPLIFY, 'expression_multiply'), ('(3x+4)+(5x-9)', SIMPLIFY, 'expression_add'), ('3x+5-2x', SIMPLIFY, 'like_terms'),
+    ('x+9=-2', '', 'transpose'), ('2x-11=4x+1', '', 'solve_equation'), ('5(x+4)=2x-1', '', 'solve_complex'), ('(x-5)+3=2x', '', 'solve_complex'), ('0.5x+3=0.2x', '', 'solve_complex'),
+    ('(3/5)x-2=(1/4)x', '', 'solve_complex'), (PROBLEMS[8], '', 'solve_complex'), ('2:3=x:6', '', 'solve_equation'), (PROBLEMS[9], '', 'equation_meaning'), (PAIR, '', 'equation_meaning')])
+def test_main_concept_first(text, kind, first):
+    """그 문제의 대표 개념이 맨 앞에 있고, 같은 개념이 두 번 들어가지 않는지 확인한다."""
+    for state in ('BLANK', 'CORRECT', 'INCORRECT'):
+        concepts = hint(text, state, kind=kind).concepts
+        assert concepts[0] == first and len(set(concepts)) == len(concepts)
+
+
+def test_no_bracket_left():
+    """분모를 곱하면 앞의 수가 없어지는 괄호에는 분배법칙을 말하지 않고, 남는 괄호에는 말하는지 확인한다."""
+    assert 'distributive' not in hint('(x-4)/3=-2').concepts and '분배법칙' not in hint('(x-4)/3=-2').text
+    assert 'distributive' in hint('(x+3)/4=(2x+1)/5').concepts and '분배법칙' in hint('(x+3)/4=(2x+1)/5').text
 
 
 @pytest.mark.parametrize('text,reason', [
-    ('2x-11=4x+1', '사진마다 다르게 읽힘'), ('', ''), ('x^2=4', ''), ('3x+5', ''), ('어떤 수 x의 4배에서 5를 뺀 값은\n7과 같다.', ''), ('ax-9=bx-c', ''), ('3', ''), ('4÷0', '')])
+    ('2x-11=4x+1', '사진마다 다르게 읽힘'), ('', ''), ('x^2=4', ''), ('3x+5', ''), ('어떤 수 x의 4배에서 5를 뺀 값은\n7과 같다.', ''), ('ax-9=bx-c', ''), ('3', ''), ('4÷0', ''),
+    ('x+1/0=3', ''), ('(3x+2)-□=', ''), ('(-2)^123456789×3', '')])  # 하나라도 예외를 내거나 끝나지 않으면 그 쪽의 채점이 모두 사라진다
 def test_unknown(text, reason):
     """글을 믿을 수 없거나 모르는 꼴이면 힌트를 지어내지 않는지 확인한다."""
     assert hint(text, reason=reason) == Hint()

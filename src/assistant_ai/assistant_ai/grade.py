@@ -32,8 +32,10 @@ def find_right(text, kind):
     """정답을 구한다. 안내문이 식의 값이나 약수의 개수, 최대공약수, 최소공배수를 물으면 풀이의 답을 쓴다. 풀 수 없으면 None이다."""
     if kind not in ('count', 'gcd', 'lcm') and not VALUES.fullmatch(kind):
         return solve_problem(text, kind if kind in (INVERSE, *KINDS.values()) else '')
-    solved = make_solution(text, kind)
-    return solved and (find_value(solved.answer) or read_number(solved.answer))
+    if not (solved := make_solution(text, kind)):
+        return None
+    value = find_value(solved.answer)  # 답이 0일 수도 있다
+    return read_number(solved.answer) if value is None else value
 
 
 def grade(reading, kind=''):

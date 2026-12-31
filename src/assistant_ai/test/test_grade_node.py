@@ -22,7 +22,7 @@ from assistant_ai.hint import Hint  # noqa: E402
 from assistant_ai.vote import Reading  # noqa: E402
 
 SCAN = '20261230_180541'
-GRADED = {1: (Reading('x+5=3-8x', 'O', ''), Grade('CORRECT', 'O', '', kind='linear')),
+GRADED = {1: (Reading('x+5=3-8x', 'O', ''), Grade('CORRECT', 'O', '', Hint('', ('equation_meaning', 'transpose')), 'linear')),
           2: (Reading('2x=8', '-3', ''), Grade('INCORRECT', '4444', '', Hint('나눠 보세요.', ('solve_equation',), ('solve_equation',), ('2x=8', 'x=-3')))),
           3: (Reading('3x=9', '', ''), Grade('BLANK', '', '')),
           4: (Reading('', None, '문제를 찾지 못함'), Grade('UNCERTAIN', '', '문제를 찾지 못함'))}
@@ -57,6 +57,7 @@ def test_results_hide_answer():
     assert [r.hint for r in results] == ['', '나눠 보세요.', '', ''] and list(results[1].student_work) == ['2x=8', 'x=-3']
     assert list(results[1].concept_ids) == list(results[1].cause_concept_ids) == ['solve_equation']
     assert '4444' not in str(results)
+    assert [r.difficulty for r in results] == ['LOW', 'LOW', '', '']  # 맞은 문제에도 넣고, 개념을 모르면 비운다
     assert [r.problem_text for r in results] == ['x+5=3-8x (일차방정식이면 ○, 아니면 ×)', '2x=8', '3x=9', '']  # 풀이를 만들 때 묻는 것을 알 수 있다
 
 

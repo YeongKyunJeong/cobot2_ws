@@ -44,7 +44,7 @@ def test_board_fraction():
 
 
 @pytest.mark.parametrize('text,kind', [
-    ('3x+5-2x', ''), ('3x+5', ''), ('3x+5', OTHER), ('2(x+3)', OTHER), ('3x+5', 'y=2'), ('3/x', 'x=0'), ('-3□5', ''), ('2×□=6x', ''), ('a+b', OMIT), ('y=2x', ''), ('x≥3', '')])
+    ('3x+5-2x', ''), ('3x+5', ''), ('3x+5', OTHER), ('2(x+3)', OTHER), ('3x+5', 'y=2'), ('3/x', 'x=0'), ('-3□5', ''), ('2×□=6x', ''), ('□+(7x-1)=', ''), ('(3x+2)-□=', ''), ('a+b', OMIT), ('y=2x', ''), ('x≥3', '')])
 def test_unknown(text, kind):
     """무엇을 묻는지 모르거나 다루지 않는 식은 풀지 않는지 확인한다."""
     assert make_solution(text, kind) is None

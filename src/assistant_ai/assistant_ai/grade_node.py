@@ -23,6 +23,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import String
 
+from .difficulty import rate_problem
 from .equation import add_ask
 from .ocr import Reader
 from .page_finder import PageFinder
@@ -48,12 +49,14 @@ def make_results(observation_id, graded, page=''):
     """{번호: (Reading, Grade)}를 GradeResult 목록으로 바꾼다. 계산한 정답은 넣지 않는다. page는 책에 인쇄된 쪽 번호다.
 
     문제 글에는 안내문이 묻는 것을 붙여, 나중에 그 글만으로 풀이를 만들 수 있게 한다. 힌트는 작업 관리자가 요청받을 때까지 보관한다.
+    난이도는 학생의 답과 관계없이 문제만 보고 정하며 맞은 문제에도 넣는다.
     """
     return [GradeResult(
         candidate_id=f'{observation_id}/{number:02}', page=page, problem_number=str(number), problem_text=add_ask(reading.text, grade.kind),
         student_answer=MARKS.get(reading.answer, reading.answer or ''), grade_state=grade.state,
         student_work=list(grade.hint.lines), feedback=feedback(grade), hint=grade.hint.text,
-        concept_ids=list(grade.hint.concepts), cause_concept_ids=list(grade.hint.causes)) for number, (reading, grade) in graded.items()]
+        concept_ids=list(grade.hint.concepts), cause_concept_ids=list(grade.hint.causes),
+        difficulty=rate_problem(reading.text, grade.kind, grade.hint.concepts)) for number, (reading, grade) in graded.items()]
 
 
 class GradeNode(Node):

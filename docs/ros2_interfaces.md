@@ -4,6 +4,8 @@
 
 v0.10은 `ExecuteMotion`의 동작 이름 `FETCH_ITEM`, `RETURN_ITEM`을 추가했다. 메시지 형식은 바뀌지 않아 다시 빌드할 필요가 없다. v0.9는 `InterpretRequest` 결과에 `class_ids` 배열을 추가하고 `FETCH` 의도를 반영했다. **액션 형식이 바뀌었으므로 이 액션을 쓰는 모든 환경에서 공통 패키지와 의존 패키지를 함께 다시 빌드한다.** 이송 XYZ, 취소·실패 판정, QoS와 [Cyclone DDS 팀 통합 기준](cyclonedds.md)은 v0.8과 같다. 아래 규칙에는 04단계 구현 예정 사항이 포함된다.
 
+**2026-12-31에 `GradeResult`에 `difficulty`를 추가했다. 같은 시험에 참여하는 모든 PC와 음성 도커 이미지에서 같은 커밋으로 공통 패키지를 다시 빌드한다.** `TaskState`에도 이 메시지가 들어 있어 작업 관리자, HMI, 음성 노드가 모두 해당한다. 일부만 새로 빌드하면 오류 없이 채점 결과의 값만 깨지거나 아예 도착하지 않는다.
+
 공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 4개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
 ## 1. 공통 규칙
@@ -182,9 +184,14 @@ string feedback
 string hint
 string[] concept_ids
 string[] cause_concept_ids
+string difficulty
 ```
 
 `page`는 교재에 인쇄된 쪽 번호(`130`)이고 읽지 못하면 비운다. `grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 채점할 때 미리 만드는 1~2문장이다. BLANK에는 핵심 개념과 첫 단계를, INCORRECT에는 마지막으로 맞은 곳과 그다음에 필요한 개념을 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념을 안내한다. UNCERTAIN은 인쇄된 문제를 믿을 수 있을 때만 같은 방법으로 만든다. 맞게 풀다가 답을 쓰지 않은 문항이 여기에 든다. CORRECT이거나 문제를 믿을 수 없거나 모르는 꼴이면 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
+
+**`concept_ids`의 첫 번째는 그 문제의 대표 개념이다.** HMI는 첫 번째를 가장 크게 세고, 원인이 비어 있으면 첫 번째 개념에서 틀린 것으로 본다. 예를 들어 괄호가 있는 방정식은 `solve_complex`가 첫 번째다. 나머지 순서에는 뜻을 두지 않는다. 문제 종류마다의 대표 개념은 [AI README](../src/assistant_ai/README.md#힌트-만들기)에 있다.
+
+`difficulty`는 LOW / MID / HIGH다. 학생의 답은 보지 않고 문제만 보고 정하므로 맞은 문항과 풀지 않은 문항에도 넣는다. 문제를 믿을 수 없거나 모르는 꼴이면 비운다. [점수 기준](../src/assistant_ai/README.md#난이도-정하기)은 풀이 단계, 필요한 개념의 수, 식의 형태다.
 
 `problem_text`는 `ai/solve`에 그대로 넘겨 풀이를 만들 수 있는 글이다. 안내문이 있어야 뜻이 정해지는 문제는 묻는 것을 뒤에 붙인다. 예: `x+5=3-8x (일차방정식이면 ○, 아니면 ×)`, `-6/7 (역수 구하기)`, `2x-7 (x=-3일 때 식의 값)`, `84 (소인수분해하기)`. `(안내문을 알 수 없음)`이나 `(○, ×로 답하기)`가 붙은 문제는 `ai/solve`가 `NOT_IMPLEMENTED`를 반환한다.
 

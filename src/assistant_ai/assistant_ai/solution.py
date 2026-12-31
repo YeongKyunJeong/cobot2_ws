@@ -14,7 +14,7 @@ from assistant_ai.explain import NUMBER, explain, to_board
 from assistant_ai.expression import explain_at, explain_box, explain_expression, explain_omit, make_lines
 from assistant_ai.factor import BARE, explain_factor
 from assistant_ai.reading import add_particle
-from assistant_ai.steps import find_needs, split_terms
+from assistant_ai.steps import find_needs, opens_bracket, split_terms
 
 # answer는 정답, steps는 해설 문장, lines는 보드에 쓸 LaTeX 수식
 Solution = namedtuple('Solution', 'answer steps lines')
@@ -68,15 +68,6 @@ def reduce(equation, letter):
             kept[name] = text
             seen.add(text)
     return kept, times, total
-
-
-def opens_bracket(equation, letter, times):
-    """양변에 times를 곱한 뒤에도 괄호 앞에 1이 아닌 수가 남아 분배법칙을 써야 하는지 판단한다."""
-    for term in [term for side in equation.split('=') for term in split_terms(side)]:
-        inside = next((found for found in re.findall(r'\(([^()]*)\)', term) if letter in found and len(split_terms(found)) > 1), '')
-        if inside and parse(term).get(letter, 0) * times != parse(inside).get(letter, 0):
-            return True
-    return False
 
 
 def say_clear(equation, letter, times, text):

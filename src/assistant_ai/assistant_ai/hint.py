@@ -1,21 +1,22 @@
 """채점한 문제에 필요한 개념과, 학생에게 들려줄 두 문장짜리 힌트를 만든다. LLM을 쓰지 않고 정해 둔 문장에서 고른다.
 
 처음 푸는 문제는 핵심 개념부터, 풀다 만 문제와 틀린 문제는 맞게 푼 곳 다음에 필요한 개념을 말한다.
+개념은 그 문제의 대표 개념을 맨 앞에 둔다. HMI가 첫 번째 개념을 가장 크게 세기 때문이다.
 답은 말하지 않는다. 모르는 꼴의 문제나 글을 믿을 수 없는 문제는 지어내지 않고 힌트를 비운다. ROS와 OCR 모델을 부르지 않는다.
 """
 import re
 from collections import namedtuple
 from fractions import Fraction
 
-from assistant_ai.equation import INVERSE, NUMBERS, OMIT, OTHER, SIMPLIFY, VALUES, find_constants, read_more
+from assistant_ai.equation import INVERSE, MORE, NUMBERS, OMIT, OTHER, SIMPLIFY, VALUES, find_constants, read_more
 from assistant_ai.explain import explain
 from assistant_ai.expression import explain_at, explain_box, explain_expression, explain_omit, say_brackets
 from assistant_ai.factor import BARE, explain_factor
 from assistant_ai.reading import add_particle
-from assistant_ai.steps import find_plan, find_rest, read_lines
+from assistant_ai.steps import find_plan, find_rest, read_lines, split_terms
 from assistant_ai.vote import UNREAD
 
-# text는 힌트, concepts는 문제에 쓰이는 개념 ID, causes는 틀린 원인으로 보이는 개념 ID, lines는 믿을 수 있는 풀이 줄, partly는 맞게 풀다 말았는지
+# text는 힌트, concepts는 문제에 쓰이는 개념 ID(맨 앞이 대표 개념), causes는 틀린 원인으로 보이는 개념 ID, lines는 믿을 수 있는 풀이 줄, partly는 맞게 풀다 말았는지
 Hint = namedtuple('Hint', 'text concepts causes lines partly', defaults=['', (), (), (), False])
 # 개념 ID는 docs/ros2_interfaces.md의 목록에서만 고른다. rule은 개념 설명, act와 last는 문장 중간과 끝에 쓰는 할 일, done은 마친 일의 이름이다.
 # rule만으로 할 일까지 알 수 있으면 act가 없어도 되는 것으로 보고 enough를 True로 둔다
@@ -42,6 +43,9 @@ STEPS = {
                     '동류항끼리 모아 계산하고', '동류항끼리 모아 계산해 보세요', '동류항을 계산한 것'),
     'divide': Step(('solve_equation',), '등식은 양변을 0이 아닌 같은 수로 나누어도 성립해요.',
                    '양변을 {front} 앞의 수로 나누고', '양변을 {front} 앞의 수로 나눠 보세요', '{front}의 값을 구한 것')}
+# 방정식의 대표 개념. 앞에서부터 찾고 하나도 없으면(이항만 하는 문제) 먼저 쓰는 개념이다. 교재에서 그 문제를 실은 묶음의 제목과 맞췄다:
+# 해가 주어질 때 상수 구하기, 괄호·분수·소수가 있거나 비례식인 방정식, 기본 방정식
+MAIN = ('equation_meaning', 'solve_complex', 'solve_equation')
 # 안내문이 묻는 것(notice.KINDS, equation.INVERSE)마다의 개념과 힌트
 MARKS = {
     'linear': (('equation_meaning', 'transpose'), '모든 항을 왼쪽으로 옮겨 정리했을 때 x에 대한 일차식만 남으면 일차방정식이에요. '
@@ -56,7 +60,7 @@ CONSTANTS = ('equation_meaning', 'like_terms'), ('항등식은 x에 어떤 수�
 
 # 문자가 있는 식과 자연수 문제마다의 개념과 힌트. 간단히 하는 문제는 괄호가 있는지에 따라 고른다
 EXPRESSIONS = {
-    'open': (('distributive', 'expression_add'), '괄호 앞의 수나 부호를 괄호 안의 모든 항에 곱해 괄호를 풀어요. 그다음 문자가 같은 항끼리, 숫자는 숫자끼리 계산해 보세요.'),
+    'open': (('expression_add', 'distributive'), '괄호 앞의 수나 부호를 괄호 안의 모든 항에 곱해 괄호를 풀어요. 그다음 문자가 같은 항끼리, 숫자는 숫자끼리 계산해 보세요.'),
     'share': (('expression_add', 'lcm'), '분모가 다르면 분모의 최소공배수로 통분해요. 분자를 괄호로 묶어 계산하고, 동류항끼리 더하거나 빼 보세요.'),
     'collect': (('like_terms',), '문자와 차수가 같은 항이 동류항이에요. 동류항끼리 모아서 문자 앞의 수만 더하거나 빼 보세요.'),
     'multiply': (('expression_multiply',), '수와 식을 곱할 때는 수끼리 곱하고 문자는 그대로 둬요. 나눗셈은 역수의 곱셈으로 바꿔 보세요.'),
@@ -93,10 +97,10 @@ def explain_start(needs):
 
 def hint_calculation(text):
     """수만 있는 계산식의 (개념 ID, 힌트)를 반환한다. 다룰 수 없으면 힌트가 빈 글이다."""
-    marks = {'^': 'signed_power' if re.search(r'\(-[^()]*\)\^', text) else 'power', '÷': 'divide', '×': 'multiply'}
+    marks = {'÷': 'divide', '^': 'signed_power' if re.search(r'\(-[^()]*\)\^', text) else 'power', '×': 'multiply'}
     concepts = [concept for mark, concept in marks.items() if mark in text]
-    if re.search(r'[\d)][-+]', text):
-        concepts = ['mixed_calculation', *concepts] if concepts else ['add']
+    if added := [concept for mark, concept in (('-', 'subtract'), ('+', 'add')) if re.search(rf'[\d)]\{mark}', text)]:
+        concepts = ['mixed_calculation', *concepts] if concepts else added
     solved = explain(text)
     return tuple(concepts) if solved else (), solved[1] if solved else ''
 
@@ -119,7 +123,12 @@ def hint_expression(text, kind):
         if kind != SIMPLIFY and not say_brackets(text):
             return (), ''
         explain_expression(text)
-        return EXPRESSIONS['share' if re.search(r'[a-z][^()]*\)/', text) else 'open' if say_brackets(text) else 'multiply' if re.search('[×÷]', text) else 'collect']
+        if re.search(r'[a-z][^()]*\)/', text):
+            return EXPRESSIONS['share']
+        if say_brackets(text):  # 3(2x-1)처럼 항이 하나면 더할 것이 없어 곱셈이 대표 개념이다
+            concepts, words = EXPRESSIONS['open']
+            return concepts if len(split_terms(text)) > 1 else ('expression_multiply', 'distributive'), words
+        return EXPRESSIONS['multiply' if re.search('[×÷]', text) else 'collect']
     except (ValueError, ZeroDivisionError):
         return (), ''
 
@@ -139,7 +148,8 @@ def make_hint(reading, state, kind=''):
         concepts, words = hint_expression(text, kind)
         return Hint('' if state == 'CORRECT' else words, concepts)
     if read_more(text):
-        return Hint('' if state == 'CORRECT' else '어떤 수보다 큰 수는 더해서, 작은 수는 빼서 구해요. 식으로 쓴 다음 부호에 주의해서 계산해 보세요.', ('add',))
+        return Hint('' if state == 'CORRECT' else '어떤 수보다 큰 수는 더해서, 작은 수는 빼서 구해요. 식으로 쓴 다음 부호에 주의해서 계산해 보세요.',
+                    ('add' if MORE.fullmatch(text)[3] == '큰' else 'subtract',))
     if '=' not in text:
         concepts, words = hint_calculation(text)
         return Hint('' if state == 'CORRECT' else words, concepts)
@@ -151,6 +161,8 @@ def make_hint(reading, state, kind=''):
         return Hint()
     needs, lines = [need for _, _, all_needs in plan for need in all_needs], read_lines(reading.works)
     concepts = tuple(dict.fromkeys(concept for need in needs for concept in STEPS[need.name].concepts))
+    main = next((concept for concept in MAIN if concept in concepts), None)
+    concepts = tuple(sorted(concepts, key=lambda concept: concept != main))  # 나머지는 푸는 순서대로 둔다
     if state == 'CORRECT' or not needs:
         return Hint('', concepts, (), tuple(lines))
     if not (found := find_rest(text, plan, lines)):
