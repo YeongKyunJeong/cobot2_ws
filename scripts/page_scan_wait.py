@@ -4,7 +4,7 @@
 사용법: .venv/bin/python scripts/page_scan_wait.py              신호가 오면 훑으며 찍는다
         .venv/bin/python scripts/page_scan_wait.py --stage hover   신호가 오면 5 cm 더 높은 곳에서 시늉만 한다
 
-⚠ 켜 두면 신호가 올 때 Enter 없이 3초 뒤 로봇이 움직인다. 비상정지를 누를 사람이 곁에 있을 때만 켠다. 끄려면 Ctrl+C.
+⚠ 켜 두면 신호가 올 때 Enter 없이 바로 로봇이 움직인다. 비상정지를 누를 사람이 곁에 있을 때만 켠다. 끄려면 Ctrl+C.
 
 받는 신호: REQUEST에 std_msgs/String으로 left(왼쪽), right(오른쪽), both(둘 다) 가운데 하나
 보내는 신호: RESULT에 std_msgs/String으로 JSON. 예) {"page": "left", "ok": true, "message": "다 훑음"}
@@ -84,7 +84,7 @@ def main():
     rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node('page_scan_wait')
     waiter = Waiter(node, args.stage)
-    print(f'신호를 기다립니다: {REQUEST}\n⚠ 신호가 오면 Enter 없이 3초 뒤 로봇이 움직입니다. 끄려면 Ctrl+C', flush=True)
+    print(f'신호를 기다립니다: {REQUEST}\n⚠ 신호가 오면 Enter 없이 바로 로봇이 움직입니다. 끄려면 Ctrl+C', flush=True)
     try:
         while True:
             rclpy.spin_once(node, timeout_sec=.2)

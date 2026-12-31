@@ -125,7 +125,7 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 | --- | --- | --- | --- |
 | 1 | `WAITING_USER` · `SELECT_PAGE` | 요청문에 "왼쪽"이나 "오른쪽"이 없을 때만 묻기. 음성 노드는 보내기 전에 먼저 묻습니다 | "왼쪽 페이지인가요, 오른쪽 페이지인가요?" |
 | 2 | `EXECUTING` · `SPEAKING` | 안내를 끝까지 말하기 | "촬영할게요. 책에서 손을 떼고 물러나 주세요." |
-| 3 | `EXECUTING` · `VIEWING` | [page_scan_wait.py](../../scripts/page_scan_wait.py)에 촬영 요청. **Enter 없이 3초 뒤 로봇이 움직입니다** | 없음 |
+| 3 | `EXECUTING` · `VIEWING` | [page_scan_wait.py](../../scripts/page_scan_wait.py)에 촬영 요청. **Enter 없이 바로 로봇이 움직입니다** | 없음 |
 | 4 | `GRADING` · `GRADE` | `ai/grade`에 사진 묶음의 채점 요청 | "사진을 다 찍었어요. 채점하는 데 몇 분 걸려요. 잠시만 기다려 주세요." 그 뒤 30초마다 "채점 중입니다." |
 | 5 | `SUCCEEDED` | `grades`에 문항별 결과, `page`에 인쇄된 쪽 번호(못 읽으면 빈 글), `detail`에 요약 문장 | "채점했어요. 아홉 문제 중 다섯 문제를 맞았어요. …" |
 

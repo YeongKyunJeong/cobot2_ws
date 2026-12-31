@@ -311,9 +311,6 @@ def main():
                 require(width > 90, f'집게가 {width} mm로 닫혀 있음. 잡은 것을 받치고 gripper.py open으로 먼저 여세요')
             if args.stage not in ('resume', 'back'):
                 at_home(arm, home)
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             if args.stage == 'shoot':
                 shoot(arm, Eye(node, args.camera), views, names)
                 return
