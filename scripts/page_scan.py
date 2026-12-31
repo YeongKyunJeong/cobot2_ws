@@ -8,17 +8,18 @@
         --shots 20               단마다 찍을 장수. 안 적으면 30(한 쪽에 60장)
 
 모두 HOME에서 시작하며 로봇이 움직인다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
-왼쪽과 오른쪽은 문제를 푸는 사람 기준이다. 사람은 -Y 쪽에 앉으므로 왼쪽 쪽은 X가 작은 쪽, 쪽의 위는 Y가 큰 쪽이다.
+책은 어느 각도로 놓여 있어도 된다. 돌아간 만큼 카메라를 돌려 다시 보고, 글씨로 위아래를 정한다(upside_down).
+왼쪽과 오른쪽은 글씨를 바로 읽는 방향 기준이다. 책을 똑바로 놓으면 왼쪽 쪽은 X가 작은 쪽, 쪽의 위는 Y가 큰 쪽이다.
 두 쪽 모두 왼쪽 단의 맨 위에서 시작해 오른쪽 단의 맨 아래에서 끝난다. 단마다 위에서 아래로 훑으며, 사진 번호도 위가 01이다.
 단 사이는 HOME을 거치지 않고 바로 옮긴다. 단마다 가운데를 화면 가운데에 두고 종이를 정면으로 본다.
 책등 옆처럼 많이 휜 단은 세로로 두 줄(a, b)로 나눠, 줄마다 깊이로 잰 각도에 맞춰 절반씩 찍는다.
-찍을 때는 글씨가 번지지 않게 멈춘다. 사진은 바로 읽을 수 있게 180도 돌려 쪽마다 다른 폴더(PHOTOS/left/scan_id, PHOTOS/right/scan_id)에 left_1_01.png처럼 남긴다. 나눈 단은 left_2a_01.png, left_2b_01.png다.
+찍을 때는 글씨가 번지지 않게 멈춘다. 사진은 바로 읽을 수 있게 세워 쪽마다 다른 폴더(PHOTOS/left/scan_id, PHOTOS/right/scan_id)에 left_1_01.png처럼 남긴다. 나눈 단은 left_2a_01.png, left_2b_01.png다.
 집게는 96 mm로 연 채 훑는다. RG2는 닫을수록 손끝이 내려와, 닫으면 손끝이 종이에서 2 mm까지 가까워진다.
 
 비전에 보내는 신호: TOPIC에 std_msgs/String으로 JSON을 보낸다. 예) {"event": "start", "page": "left", "column": 1, ...}
   나눠 찍는 단은 part가 "a"와 "b"로 두 번 온다. 나누지 않으면 part는 ""다. a는 왼쪽, b는 오른쪽이 잘 보인다.
   event는 start(단을 훑기 직전), end(그 단을 다 찍음), abort(훑다가 멈춤). end에는 저장한 사진 경로가 photos로 들어 있다.
-  test가 true면 hover이므로 읽지 않는다. 카메라 토픽의 영상은 180도 돌아가 있다(image_rotation_deg). 저장한 사진은 바로 서 있다.
+  test가 true면 hover이므로 읽지 않는다. 카메라 토픽의 영상은 image_rotation_deg(180 또는 0)만큼 돌아가 있다. 저장한 사진은 바로 서 있다.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +44,10 @@ PHOTOS = ROOT/'datasets/page_scan'
 BOOK_XY = (395., -385.)       # 펼친 책의 가운데를 놓을 곳. 2.5 cm까지 어긋나도 된다(계산값). X가 크면 오른쪽 2단에 팔이 안 닿고, Y가 크면 연필꽂이와 가깝다.
 SPREAD_MM = (440., 300.)      # 펼친 책의 가로, 세로. 팀 book.yaml의 책 한쪽 220 x 300
 SIZE_ERROR_MM = (45., 30.)
-TURN_MAX = 6.                 # 책이 이보다 돌아가 있으면(도) 한 화면에 다 들어오지 않는다.
+WRIST_MAX = 230.              # 손목(6축)을 HOME에서 돌리는 한도(도). 책이 -60도쯤 돌아가 있으면 203도까지 쓴다(계산값).
+SAME_VIEW = (5., 3.)          # 카메라가 이만큼(mm, 도)도 안 바뀌면 같은 사진만 찍게 된다.
+SLANT = 10.                   # 카메라와 책의 방향이 이보다 다르면(도) 화면 끝에 가까운 책은 잘린 것으로 본다.
+SURE = .15                    # 글씨로 본 위아래를 믿는 정도. 2026-12-30의 실제 사진 14장(다섯 곳)은 모두 .3을 넘었다.
 TILT_MAX = 30.                # 종이가 이보다 기울어 있으면(도) 책을 눌러 펴야 한다. 실제 책의 왼쪽 쪽 책등 옆 단은 19도였다. 집게와 종이의 거리는 CLEAR_MM으로 따로 본다.
 LOOK_MM, LOOK_Z = 480., 20.   # 책 전체를 볼 때 카메라 거리와 종이의 대략 높이
 NEAR_MM, HIGHER_MM = 210., 50.    # 훑을 때 종이까지의 거리, 훑기 전후와 hover에서 더 높이는 거리
@@ -94,7 +98,7 @@ COLUMNS = dict(left=((-118., 82.), (-33., 74.)), right=((60., 83.), (153., 85.))
 def camera_pose(spot, across, normal, distance, camera):
     """종이의 spot을 normal 방향 distance(mm)에서 똑바로 보는 TCP 자세를 구한다.
 
-    across는 책의 왼쪽에서 오른쪽 방향이다. 화면의 오른쪽이 그 반대가 되게 둔다. 이래야 팔이 먼 쪽까지 닿는다.
+    across는 화면의 왼쪽이 될 방향이다. 똑바로 놓인 책은 왼쪽에서 오른쪽 방향을 주어 화면에 거꾸로 보이게 한다. 이래야 팔이 먼 쪽까지 닿는다.
     """
     from scipy.spatial.transform import Rotation
     z = -np.asarray(normal, float)/np.linalg.norm(normal)
@@ -132,17 +136,57 @@ def touches(mask, edge=4):
     return bool(mask[:edge].any() or mask[-edge:].any() or mask[:, :edge].any() or mask[:, -edge:].any())
 
 
-def guess_middle(points, mask):
-    """잘려 보인 책의 가운데를 어림한다. 화면 끝에 걸린 변만 잘렸다고 보고, 반대쪽 변에서 책 크기의 절반만큼 간다. 안 걸렸으면 보이는 그대로의 가운데다."""
-    middle = []
-    for axis, size in enumerate(SPREAD_MM):
-        view, seen = (points, mask) if axis == 0 else (points.transpose(1, 0, 2), mask.T)  # 책의 가로는 화면의 가로다.
-        cut = [bool(seen[:, :NEAR_EDGE].any()), bool(seen[:, -NEAR_EDGE:].any())]
-        if np.nanmedian(view[:, :100, axis]) > np.nanmedian(view[:, -100:, axis]):
-            cut.reverse()                          # 화면의 왼쪽(위)이 좌표가 큰 쪽이면 뒤집어, [작은 쪽, 큰 쪽]으로 둔다.
-        low, high = np.nanquantile(points[mask][:, axis], (.01, .99))
-        middle.append((low+high)/2 if cut[0] == cut[1] else high-size/2 if cut[0] else low+size/2)
-    return np.array(middle, float)
+def unit(turn):
+    """turn(도) 방향의 단위 벡터와, 그 왼쪽으로 90도 돌린 벡터를 구한다."""
+    c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+    return np.array([c, s]), np.array([-s, c])
+
+
+def guess_place(points, mask):
+    """잘려 보인 책의 (가운데, 긴 변의 방향(도))을 어림한다. 어느 각도로 놓여 있어도 된다. 카메라는 바로 아래를 보고 있어야 한다.
+
+    방향은 화면 끝에 잘린 변을 뺀 나머지 변으로 정한다. 가운데는 잘린 변의 반대쪽 변에서 책 크기의 절반만큼 간 곳이다.
+    """
+    import cv2
+    v, u = np.nonzero(mask & np.isfinite(points).all(2))
+    if len(v) < 100:
+        raise ValueError('책에서 깊이가 거의 안 잡힘. 빛이 반사되는지 보세요')
+    grid = np.stack([u, v, np.ones(len(u))], 1).astype(float)
+    to_base = np.linalg.lstsq(grid[::7], points[v, u, :2][::7], rcond=None)[0]   # 픽셀을 베이스 X, Y로 바꾼다.
+    outline = max(cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+    hull = cv2.approxPolyDP(cv2.convexHull(outline), 3, True)[:, 0].astype(float)
+    tall, wide = mask.shape
+
+    def sides(pixels):
+        """점마다 화면의 네 끝에 닿았는지."""
+        return np.stack([pixels[:, 0] < NEAR_EDGE, pixels[:, 0] >= wide-NEAR_EDGE,
+                         pixels[:, 1] < NEAR_EDGE, pixels[:, 1] >= tall-NEAR_EDGE], 1)
+    after = np.roll(hull, -1, 0)
+    real = ~(sides(hull) & sides(after)).any(1)        # 두 끝이 화면의 같은 끝에 있으면 책의 변이 아니라 잘린 자리다.
+    ways = (after-hull)@to_base[:2]
+    long, angle = np.hypot(*ways.T)*real, np.degrees(np.arctan2(ways[:, 1], ways[:, 0]))
+    if not long.any():
+        raise ValueError('책이 화면을 가득 채워 방향을 알 수 없음')
+
+    def off(turn):
+        return (angle-turn+45) % 90-45
+    turn = max(np.arange(0, 90, 1.), key=lambda t: long[abs(off(t)) < 5].sum())
+    near = abs(off(turn)) < 5
+    turn += np.average(off(turn)[near], weights=long[near])
+    # 긴 변이 어느 쪽인지: 다 보이는 방향은 길이가 책과 같아야 하고, 잘린 방향은 책보다 길 수 없다.
+    flat, border, answers = grid@to_base, sides(np.stack([u, v], 1)).any(1), []
+    for way in (turn, turn+90):
+        middle, wrong, seen = np.zeros(2), 0., []
+        for axis, size in zip(unit(way), SPREAD_MM):
+            at = flat@axis
+            low, high = np.quantile(at, (.001, .999))
+            cut = [border[at < low+5].mean() > .5, border[at > high-5].mean() > .5]
+            wrong += max(high-low-size, 0) if any(cut) else abs(high-low-size)
+            middle += axis*((low+high)/2 if cut[0] == cut[1] else high-size/2 if cut[0] else low+size/2)
+            seen.append(high-low)
+        answers.append((round(wrong/20), seen[1]-seen[0], tuple(middle), float((way+90) % 180-90)))
+    _, _, middle, turn = min(answers)
+    return np.array(middle), turn
 
 
 def page_plane(flat, middle, across, down, half):
@@ -171,8 +215,11 @@ def edge_turn(flat, middle, yaw):
     return float(yaw+np.mean(turns))
 
 
-def measure_book(points, mask):
-    """펼친 책의 위치와 방향, 두 쪽의 높이와 기울기를 잰다. points는 베이스 기준 점(세로 x 가로 x 3)이다."""
+def measure_book(points, mask, flipped=False):
+    """펼친 책의 위치와 방향, 두 쪽의 높이와 기울기를 잰다. points는 베이스 기준 점(세로 x 가로 x 3)이다.
+
+    방향은 앉은 사람 쪽에서 바로 읽히는 쪽(-90~90도)으로 본다. flipped면 글씨가 거꾸로 놓인 책으로 본다.
+    """
     from assistant_grasp.locate import smallest_box
     flat = points[mask]
     flat = flat[np.isfinite(flat).all(1)]
@@ -184,9 +231,7 @@ def measure_book(points, mask):
     if any(abs(a-b) > c for a, b, c in zip(book['size'], SPREAD_MM, SIZE_ERROR_MM)):
         raise WrongSize(f'잰 크기 {long:.0f} x {short:.0f} mm가 펼친 책({SPREAD_MM[0]:.0f} x {SPREAD_MM[1]:.0f})과 다름. '
                          '책이 다 펼쳐졌는지, 위에 물건이 없는지 보세요')
-    yaw = book['yaw'] = edge_turn(flat, book['xy'], yaw)
-    if abs(yaw) > TURN_MAX:
-        raise ValueError(f'책이 {yaw:+.1f}도 돌아가 있음. {TURN_MAX:.0f}도 안이 되게 로봇 앞 책상과 나란히 놓으세요')
+    yaw = book['yaw'] = edge_turn(flat, book['xy'], yaw+180*flipped)
     c, s = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
     across, down = np.array([c, s]), np.array([s, -c])
     book.update(across=across, down=down, pages={})
@@ -226,14 +271,52 @@ def flatten(color, points, mask, book, lens, eye):
     return cv2.remap(color, x.astype(np.float32), y.astype(np.float32), cv2.INTER_CUBIC)
 
 
+def ink_of(flat):
+    """편 사진에서 둘레보다 어두운 글씨만 고른다."""
+    import cv2
+    gray = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    return cv2.GaussianBlur(gray, (0, 0), 12)-cv2.GaussianBlur(gray, (0, 0), 1) > 9
+
+
+def upside_down(flat):
+    """편 사진의 글씨가 거꾸로인지 본다. (거꾸로인지, 확실한 정도 0~1)을 반환한다.
+
+    글은 줄이 시작하는 왼쪽이 가지런하고 끝나는 오른쪽은 들쭉날쭉하다. 거꾸로면 오른쪽이 가지런하다.
+    """
+    import cv2
+    ink, scores = ink_of(flat).astype(np.uint8), []
+    for join in (5, 8):                            # 한 줄의 글자를 이어 붙일 간격(mm)
+        lines = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, join*FLAT | 1), np.uint8))
+        x, y, wide, tall = cv2.connectedComponentsWithStats(lines)[2][1:, :4].T/FLAT
+        inside = (x > 8) & (x+wide < ink.shape[1]/FLAT-8) & (y > 8) & (y+tall < ink.shape[0]/FLAT-8)
+        use = inside & (wide > 4) & (wide < 95) & (tall > 1.3) & (tall < 8)
+        starts, ends = (int((abs(e[:, None]-e[None]) < 1.2).sum())-len(e) for e in (x[use], (x+wide)[use]))
+        scores.append((starts-ends)/(starts+ends+20))
+    return bool(np.mean(scores) < 0), float(abs(np.mean(scores)))
+
+
+def set_upright(book, seen):
+    """글씨로 책의 위아래를 정해 (책, 바로 편 사진)을 반환한다. 거꾸로면 왼쪽과 오른쪽 쪽도 바꾼다."""
+    def flat(one):
+        return flatten(seen['color'], seen['points'], seen['mask'], one, seen['lens'], seen['eye'])
+    picture = flat(book)
+    wrong, sure = upside_down(picture)
+    if sure < SURE:
+        print(f'  ⚠ 글씨로 책의 위아래를 알 수 없음({sure:.2f}). 앉은 사람 쪽에서 바로 읽히게 놓인 것으로 봅니다')
+    elif wrong:
+        book = measure_book(seen['points'], seen['mask'], True)
+        picture = flat(book)
+    # 화면의 오른쪽이 책의 왼쪽이면 1(사진이 거꾸로 찍힘), 같은 쪽이면 -1
+    book['view'] = 1 if seen['eye'][:2, 0]@book['across'] < 0 else -1
+    return book, picture
+
+
 def find_columns(flat):
     """편 사진에서 글씨가 있는 곳으로 문제의 단을 찾는다. {쪽: [(가운데, 너비), (가운데, 너비)]}를 책 가운데 기준 mm로 반환한다.
 
     단 사이의 빈 세로 띠를 찾아 나눈다. 너비가 이상하면 이 문제집에서 잰 COLUMNS를 쓴다.
     """
-    import cv2
-    gray = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    ink = cv2.GaussianBlur(gray, (0, 0), 12)-cv2.GaussianBlur(gray, (0, 0), 1) > 9
+    ink = ink_of(flat)
     edge = 20*FLAT
     amount = ink[edge:-edge].sum(0).astype(float)
     amount = amount[:len(amount)//FLAT*FLAT].reshape(-1, FLAT).sum(1)    # 1 mm마다 글씨의 양
@@ -316,7 +399,7 @@ def sweep(book, key, lens, height, camera, distance):
     ends = []
     for along in (-reach, reach):
         spot = page['center']+np.r_[book['down']*along, page['slope']*along]
-        ends.append(camera_pose(spot, np.r_[book['across'], 0], page['normal'], distance, camera))
+        ends.append(camera_pose(spot, np.r_[page.get('view', book.get('view', 1))*book['across'], 0], page['normal'], distance, camera))
     return ends
 
 
@@ -339,11 +422,17 @@ def obstacles(points):
     return np.r_[flat[flat[:, 2] < 150], cup.reshape(-1, 3)]
 
 
-def solve(arm, home, pose):
-    """자세의 (TCP, 관절)을 구한다. 손목은 카메라 선이 감기지 않게 ±180도 안으로 둔다."""
+def solve(arm, home, pose, near=None):
+    """자세의 (TCP, 관절)을 구한다. 손목은 ±180도 안으로 두고, near(관절)를 주면 거기서 덜 도는 쪽으로 둔다.
+
+    손목은 360도 차이가 같은 자세다. near가 없으면 훑다가 180도를 넘을 때 반대로 한 바퀴 돈다. WRIST_MAX는 넘지 않는다.
+    """
     from assistant_robot.pen_real import reach
     pose = np.asarray(pose, float)
-    return pose, reach(dv.NearWrist(arm), home, pose)
+    q = reach(dv.NearWrist(arm), home, pose)
+    if near is not None:
+        q[5] = min((w for w in (q[5]-360, q[5], q[5]+360) if abs(w) <= WRIST_MAX), key=lambda w: abs(w-near[5]))
+    return pose, q
 
 
 def path_between(arm, home, kind, start, end):
@@ -354,7 +443,7 @@ def path_between(arm, home, kind, start, end):
     def fk(q):
         return np.array(arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in q], ref=0).conv_posx)
     if kind == 'J':
-        require(abs(end[1]-start[1]).max() < 180, '관절이 너무 많이 돎')
+        require(abs(end[1]-start[1])[:5].max() < 180, '관절이 너무 많이 돎')  # 손목은 제자리에서 돌 뿐이라 뺀다.
         path = [fk(q) for q in np.linspace(start[1], end[1], 21)]
     else:
         require(angle(start[0], end[0]) < .5, '직선으로 가는 동안 카메라 방향이 바뀜')
@@ -362,7 +451,7 @@ def path_between(arm, home, kind, start, end):
         count = 1+max(2, int(np.linalg.norm(end[0][:3]-start[0][:3])/15))
         for part in np.linspace(0, 1, count):
             pose = np.r_[start[0][:3]+part*(end[0][:3]-start[0][:3]), start[0][3:]]
-            q = solve(arm, home, pose)[1]
+            q = solve(arm, home, pose, last)[1]
             require(abs(q-last).max() < 15, '직선 도중 관절이 튐')
             require(np.linalg.norm(fk(q)[:3]-pose[:3]) < 1, '직선 도중 팔이 닿지 않음')
             path.append(pose)
@@ -387,18 +476,22 @@ def column_legs(arm, home, here, ends, key, distance, width, points, above):
     return legs, closest
 
 
-def way_home(arm, home, here, normal, width, points):
-    """here에서 HOME으로 가는 길을 만들고 검사한다. 바로 가면 연필꽂이나 책과 가까울 때만 종이에서 위로 뺀 뒤 간다."""
+def way_home(arm, home, here, normal, width, points, view=None):
+    """here에서 HOME으로 가는 길을 만들고 검사한다. 바로 가면 연필꽂이나 책과 가까울 때만 종이에서 위로 뺀 뒤 간다.
+
+    그래도 가까우면 책을 보던 높은 자리 view를 거쳐 간다.
+    """
     base = np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)
-    for up in RAISES_MM:
-        try:
-            middle = [] if not up else [solve(arm, home, np.r_[here[0][:3]+up*np.asarray(normal), here[0][3:]])]
-            stops = [here, *middle, base]
-            kinds = ['L']*len(middle)+['J']
-            if all(hand_gap(path_between(arm, home, k, a, b), width, points) >= CLEAR_MM for k, a, b in zip(kinds, stops, stops[1:])):
-                return [*[('L', m, '위로 빠집니다', None) for m in middle], ('J', base, 'HOME으로 갑니다', None)]
-        except ValueError:
-            continue
+    for high in [[], *([[('J', view, '책을 보던 자리로 갑니다', None)]] if view else [])]:
+        for up in RAISES_MM:
+            try:
+                raised = [('L', solve(arm, home, np.r_[here[0][:3]+up*np.asarray(normal), here[0][3:]], here[1]), '위로 빠집니다', None)] if up else []
+                legs = [*raised, *high, ('J', base, 'HOME으로 갑니다', None)]
+                stops = [here, *[leg[1] for leg in legs]]
+                if all(hand_gap(path_between(arm, home, leg[0], a, b), width, points) >= CLEAR_MM for leg, a, b in zip(legs, stops, stops[1:])):
+                    return legs
+            except ValueError:
+                continue
     raise ValueError('HOME으로 가는 길이 책이나 연필꽂이와 가까움')
 
 
@@ -412,25 +505,24 @@ def make_route(arm, home, start, book, names, lens, height, camera, higher, widt
     """
     route, exits, here = [], {}, start
     for key in [k for k in book['columns'] if k[0] in names]:
-        legs, reason = None, None
-        for distance in DISTANCES_MM:
-            for over in (False, True):
-                try:
-                    ends = [solve(arm, home, p) for p in sweep(book, key, lens, height, camera, distance+higher)]
-                    above = solve(arm, home, sweep(book, key, lens, height, camera, distance+higher+HIGHER_MM)[0]) if over else None
-                    legs, gap = column_legs(arm, home, here, ends, key, distance+higher, width, points, above)
-                    # 어느 단에서 멈춰도 바로 HOME으로 올 수 있어야 한다. 찍다가 실패하면 그 길로 온다.
-                    exits[key] = way_home(arm, home, legs[-1][1], book['columns'][key]['normal'], width, points)
-                    break
-                except ValueError as error:
-                    legs, reason = None, reason or error
-            if legs:
+        legs, reason, column = None, None, book['columns'][key]
+        # 집게는 카메라의 한쪽에 있다. 그쪽에 연필꽂이가 있으면 카메라를 반대로 돌려 찍는다.
+        for view, distance, over in ((v, d, o) for v in (book.get('view', 1), -book.get('view', 1)) for d in DISTANCES_MM for o in (False, True)):
+            column['view'] = view
+            try:
+                ends = [solve(arm, home, p, here[1]) for p in sweep(book, key, lens, height, camera, distance+higher)]
+                above = solve(arm, home, sweep(book, key, lens, height, camera, distance+higher+HIGHER_MM)[0], here[1]) if over else None
+                legs, gap = column_legs(arm, home, here, ends, key, distance+higher, width, points, above)
+                # 어느 단에서 멈춰도 바로 HOME으로 올 수 있어야 한다. 찍다가 실패하면 그 길로 온다.
+                exits[key] = way_home(arm, home, legs[-1][1], column['normal'], width, points, start)
                 break
+            except ValueError as error:
+                legs, reason = None, reason or error
         if not legs:
             hint = f'. {move_hint(book["xy"])}' if '닿지 않' in str(reason) else ''
             raise ValueError(f'{column_name(key)}: {reason}{hint}')
         print(f'  {column_name(key)}: 종이까지 {distance+higher:.0f} mm, '
-              f'{"시작점 위를 거침" if over else "바로 감"}, 집게와 가장 가까운 곳 {gap:.0f} mm')
+              f'{"시작점 위를 거침" if over else "바로 감"}{", 카메라를 반대로 돌림" if view != book.get("view", 1) else ""}, 집게와 가장 가까운 곳 {gap:.0f} mm')
         route += legs
         here = legs[-1][1]
     return [*route, *exits[key]], exits
@@ -439,8 +531,11 @@ def make_route(arm, home, start, book, names, lens, height, camera, higher, widt
 class Shooter:
     """멈춘 자리에서 한 장씩 찍어 바로 선 사진으로 남긴다. 카메라를 계속 받고 있어 장마다 다시 연결하지 않는다."""
 
-    def __init__(self, node, camera, scan_id, shots):
+    columns = {}  # make_route가 단마다 정한 view. 1이면 카메라에 거꾸로 보여, 저장할 때 180도 돌린다.
+
+    def __init__(self, node, camera, scan_id, shots, columns):
         from sensor_msgs.msg import Image
+        self.columns = columns
         self.node, self.scan_id, self.folder, self.shots, self.frames = node, scan_id, None, shots, []
         self.saver, self.saving = ThreadPoolExecutor(1), []
         self.sub = node.create_subscription(Image, camera+'/color/image_raw', self.keep, 1)
@@ -479,7 +574,7 @@ class Shooter:
             self.folder.mkdir(parents=True)
             clean_old(self.folder.parent)
         path = self.folder/f'{key[0]}_{key[1]}{key[2]}_{number:02d}.png'
-        self.saving.append(self.saver.submit(save_upright, path, photo))
+        self.saving.append(self.saver.submit(save_upright, path, photo, self.columns.get(key, {}).get('view', 1) == 1))
         return str(path)
 
     def finish(self):
@@ -489,10 +584,10 @@ class Shooter:
             one.result()
 
 
-def save_upright(path, photo):
-    """사진을 180도 돌려 바로 세워 저장한다."""
+def save_upright(path, photo, turned=True):
+    """사진을 바로 세워 저장한다. turned면 거꾸로 찍힌 것이므로 180도 돌린다."""
     import cv2
-    if not cv2.imwrite(str(path), cv2.rotate(photo, cv2.ROTATE_180), [cv2.IMWRITE_PNG_COMPRESSION, 1]):
+    if not cv2.imwrite(str(path), cv2.rotate(photo, cv2.ROTATE_180) if turned else photo, [cv2.IMWRITE_PNG_COMPRESSION, 1]):
         raise ValueError(f'사진을 저장하지 못함: {path}')
 
 
@@ -508,15 +603,18 @@ def clean_old(folder):
 class Signal:
     """비전에 단을 훑기 시작한 것과 끝난 것을 알린다."""
 
+    columns = {}  # 단마다 카메라에 거꾸로 보이는지(view)를 알려 주려고 둔다.
+
     def __init__(self, node, test):
         from std_msgs.msg import String
         self.kind, self.out = String, node.create_publisher(String, TOPIC, 10)
-        self.base = dict(scan_id=time.strftime('%Y%m%d_%H%M%S'), test=test, image_rotation_deg=180)
+        self.base = dict(scan_id=time.strftime('%Y%m%d_%H%M%S'), test=test)
         self.key = None
 
     def send(self, event, key, **more):
         self.key = key if event == 'start' else None
-        text = json.dumps(dict(event=event, page=key[0], column=key[1], part=key[2], stamp=time.time(), **self.base, **more))
+        turned = 180 if self.columns.get(key, {}).get('view', 1) == 1 else 0
+        text = json.dumps(dict(event=event, page=key[0], column=key[1], part=key[2], stamp=time.time(), image_rotation_deg=turned, **self.base, **more))
         self.out.publish(self.kind(data=text))
         print(f'신호: {event} {key[0]} {key[1]}{key[2]}, 받는 곳 {self.out.get_subscription_count()}개')
 
@@ -583,24 +681,26 @@ def move_hint(xy):
     """책을 BOOK_XY로 옮기려면 어느 쪽으로 몇 cm인지 말로 바꾼다. 방향은 앉은 사람 기준이다."""
     x, y = (np.array(BOOK_XY)-xy)/10
     parts = [f'{side} {abs(v):.0f} cm' for v, side in ((x, '오른쪽으로' if x > 0 else '왼쪽으로'), (y, '위(사람에게서 먼 쪽)로' if y > 0 else '아래(사람 쪽)로')) if abs(v) >= 1]
-    return f'앉은 사람 기준으로 책을 {", ".join(parts)} 옮기세요' if parts else '책을 조금 옮겨 보세요'
+    return f'앉은 사람 기준으로 책을 {", ".join(parts)} 옮기세요' if parts else '책을 로봇 쪽으로 조금 옮기거나 덜 돌아가게 놓으세요'
 
 
-def look_target(arm, home, start, middle, camera):
-    """middle(X, Y)이 화면 가운데 오는 자세를 구한다. 갈 수 없으면 BOOK_XY 쪽으로 조금씩 당겨, 갈 수 있는 가장 가까운 자리를 쓴다.
+def look_target(arm, home, start, middle, camera, turn=0.):
+    """middle(X, Y)이 화면 가운데 오고 화면이 책의 방향 turn(도)과 나란한 자세를 구한다. 팔이 닿는 쪽이면 거꾸로 봐도 된다.
 
-    화면에 남는 여유가 가로(X)는 약 120 mm, 세로(Y)는 약 35 mm이므로 가로로 먼저 당긴다.
+    갈 수 없으면 BOOK_XY 쪽으로 조금씩 당겨, 갈 수 있는 가장 가까운 자리를 쓴다.
+    화면에 남는 여유가 가로는 약 120 mm, 세로는 약 35 mm이므로 가로로 먼저 당긴다.
     """
     base = np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)
-    middle = np.asarray(middle, float)
-    far = np.array(BOOK_XY)-middle
+    middle, axes = np.asarray(middle, float), np.stack(unit(turn))
+    far = axes@(np.array(BOOK_XY)-middle)
     pulls = sorted(((x, y) for x in LOOK_PULLS_MM[0] for y in LOOK_PULLS_MM[1] if x <= abs(far[0]) and y <= abs(far[1])),
                    key=lambda pull: max(pull[0]/120, pull[1]/35)+.01*sum(pull)/100)
+    sides = sorted((1, -1), key=lambda side: abs((turn+90*(1-side)-15+180) % 360-180))  # 팔이 닿는 카메라 방향은 -60~90도다(계산값).
     reason = None
-    for pull in pulls:
-        spot = middle+np.sign(far)*pull
+    for pull, side in ((p, s) for p in pulls for s in sides):
+        spot = middle+(np.sign(far)*pull)@axes
         try:
-            target = solve(arm, home, camera_pose([*spot, LOOK_Z], [1, 0, 0], [0, 0, 1], LOOK_MM, camera))
+            target = solve(arm, home, camera_pose([*spot, LOOK_Z], [*side*axes[0], 0], [0, 0, 1], LOOK_MM, camera), start[1])
             for a, b in ((start, target), (target, base)):
                 if min(p[2] for p in path_between(arm, home, 'J', a, b)) < ev.SAFE_Z_MM:
                     raise ValueError('보러 가는 길이 너무 낮음')
@@ -613,11 +713,12 @@ def look_target(arm, home, start, middle, camera):
     raise ValueError(f'책을 볼 자리에 갈 수 없음({reason}). {move_hint(middle)}')
 
 
-def look(arm, home, eye, finder, camera, start, middle, points_out):
-    """middle(X, Y)이 화면 가운데 오게 가서 책을 잰다. (책 또는 None, 책의 대략 가운데)를 반환한다."""
+def look(arm, home, eye, finder, camera, start, middle, turn, points_out):
+    """middle(X, Y)이 화면 가운데 오게 가서 책을 잰다. 카메라는 turn(도)만큼 돌린다. (책 또는 None, 대략 가운데, 대략 방향)을 반환한다."""
     from assistant_grasp.locate import cloud, steady
-    target = look_target(arm, home, start, middle, camera)
-    if points_out.get('mask') is not None and np.linalg.norm(target[0][:3]-start[0][:3]) < 5:  # 더 다가갈 수 없어 같은 사진만 찍게 된다.
+    from assistant_robot.pen_path import angle
+    target = look_target(arm, home, start, middle, camera, turn)
+    if points_out.get('mask') is not None and np.linalg.norm(target[0][:3]-start[0][:3]) < SAME_VIEW[0] and angle(target[0], start[0]) < SAME_VIEW[1]:
         raise ValueError(f'책이 멀어 화면에 다 담을 수 없음. {move_hint(np.asarray(middle, float))}')
     arm.ready(arm.cfg['tcp'])
     arm.check_joints(start[1])
@@ -629,51 +730,57 @@ def look(arm, home, eye, finder, camera, start, middle, points_out):
     mask = drop_floor(points, pick_book(finder(color), color.shape))
     points_out.update(points=points, lens=lens, height=color.shape[0], color=color, mask=mask, eye=ev.matrix(tcp)@camera)
     if touches(mask):
-        return None, guess_middle(points, mask)
+        return None, *guess_place(points, mask)
     if mask.sum() < WHOLE*mask.size:  # 화면 끝에 걸리지도 않았는데 작으면 펼친 책이 아니다.
         raise NotSeen('책으로 보인 것이 너무 작음. 책이 펼쳐져 있는지 보세요')
     try:
         book = measure_book(points, mask)
     except WrongSize:
         if touches(mask, NEAR_EDGE):  # 화면 끝에 아슬아슬하게 잘렸다.
-            return None, guess_middle(points, mask)
+            return None, *guess_place(points, mask)
         raise
-    return book, book['xy']
+    if touches(mask, NEAR_EDGE) and abs((book['yaw']-turn+90) % 180-90) > SLANT:  # 비스듬한 책은 모서리만 잘려도 크기가 맞아 보인다.
+        return None, *guess_place(points, mask)
+    return book, book['xy'], book['yaw']
 
 
 def last_place():
-    """지난번 책 자리를 읽는다. 없거나 정한 자리에서 LAST_MM 넘게 떨어져 있으면 BOOK_XY를 쓴다."""
+    """지난번 책의 (자리, 방향(도))을 읽는다. 없거나 정한 자리에서 LAST_MM 넘게 떨어져 있으면 똑바로 놓인 BOOK_XY를 쓴다."""
     try:
-        place = np.array(json.loads(LAST.read_text()), float)
-        if place.shape == (2,) and np.linalg.norm(place-BOOK_XY) < LAST_MM:
-            return place
-    except (OSError, ValueError):
+        x, y, turn = (*json.loads(LAST.read_text()), 0.)[:3]
+        place, turn = np.array([x, y], float), float(turn)
+        if np.linalg.norm(place-BOOK_XY) < LAST_MM and np.isfinite(turn):
+            return place, turn
+    except (OSError, ValueError, TypeError):
         pass
-    return np.array(BOOK_XY)
+    return np.array(BOOK_XY), 0.
 
 
 def find_book(arm, home, eye, finder, camera):
-    """책을 찾아 잰다. 잘려 보이면 책 쪽으로 옮기고, 안 보이면 다음 자리를 본다. (책, 찍은 자료)를 반환하고 보던 자리에 남는다."""
+    """책을 찾아 잰다. 잘려 보이면 책 쪽으로 옮기고 책만큼 돌려서 다시 보고, 안 보이면 다음 자리를 본다.
+
+    (책, 찍은 자료)를 반환하고 보던 자리에 남는다.
+    """
     seen = dict(here=(np.array(home['home_tcp_base_mm_deg'], float), np.array(home['home_joints_deg'], float)))
-    base, last = seen['here'], last_place()
+    base, (last, turn) = seen['here'], last_place()
     spots = [last, *[np.array(s) for s in (BOOK_XY, *MORE_SPOTS) if np.linalg.norm(last-s) > 100]]
     spot, text, why = spots.pop(0), '책을 보러 갑니다. 손목이 크게 돕니다. 카메라 선과 주변을 보세요', None
     try:
         for _ in range(LOOKS):
             ask(text)
             try:
-                book, spot = look(arm, home, eye, finder, camera, seen['here'], spot, seen)
+                book, spot, turn = look(arm, home, eye, finder, camera, seen['here'], spot, turn, seen)
             except NotSeen as error:
                 if not spots:
                     raise
-                spot, text, why = spots.pop(0), '여기에는 책이 없어, 다른 자리를 봅니다', error
+                spot, turn, text, why = spots.pop(0), 0., '여기에는 책이 없어, 다른 자리를 봅니다', error
                 continue
             if book:
                 PHOTOS.mkdir(parents=True, exist_ok=True)
-                LAST.write_text(json.dumps([float(v) for v in book['xy']]))
+                LAST.write_text(json.dumps([*[float(v) for v in book['xy']], float((turn+90) % 180-90)]))
                 return book, seen
-            text, why = '책이 화면에서 잘려 있어, 가운데 오게 옮겨 다시 잽니다', '책이 화면 밖으로 잘림'
-        raise ValueError(f'{LOOKS}번 봤지만 책을 다 담지 못함({why}). 책 가운데를 X {BOOK_XY[0]:.0f}, Y {BOOK_XY[1]:.0f}에 두고 책상과 나란히 놓으세요')
+            text, why = f'책이 화면에서 잘려 있어, 가운데 오게 옮기고 책({turn:+.0f}도)에 맞춰 돌려 다시 잽니다', '책이 화면 밖으로 잘림'
+        raise ValueError(f'{LOOKS}번 봤지만 책을 다 담지 못함({why}). 책 가운데를 X {BOOK_XY[0]:.0f}, Y {BOOK_XY[1]:.0f}에 두세요')
     except ValueError:
         if seen['here'] is not base:
             ev.go_home(arm, home, seen['here'])
@@ -725,12 +832,14 @@ def main():
             book, seen = find_book(arm, home, eye, finder, camera)
             here = seen['here']
             try:
+                book, picture = set_upright(book, seen)
                 describe(book)
                 names = tuple(PAGES) if args.page == 'both' else (args.page,)
-                columns = find_columns(flatten(seen['color'], seen['points'], seen['mask'], book, seen['lens'], seen['eye']))
+                columns = find_columns(picture)
                 add_columns(book, columns, seen['points'], seen['mask'])
                 route, exits = make_route(arm, home, here, book, names, seen['lens'], seen['height'], camera,
                                           HIGHER_MM if args.stage == 'hover' else 0., width, obstacles(seen['points']))
+                signal.columns = book['columns']
             except ValueError:
                 ev.go_home(arm, home, here)
                 raise
@@ -739,7 +848,7 @@ def main():
                 ev.go_home(arm, home, here)
                 return
             drive(arm, hand, here, route, exits, signal,
-                  Shooter(node, args.camera, signal.base['scan_id'], args.shots) if args.stage == 'scan' else None)
+                  Shooter(node, args.camera, signal.base['scan_id'], args.shots, book['columns']) if args.stage == 'scan' else None)
         except (KeyboardInterrupt, EOFError):
             print('작업자가 멈춤')
             raise SystemExit(1) from None
