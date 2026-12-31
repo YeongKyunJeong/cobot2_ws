@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 학생 웹의 로봇·카메라 버튼이 부르는 실행 파일. 통신 도메인은 백엔드의 것을 그대로 쓴다.
 # ./run_device.sh robot   두산 드라이버를 켠다. 켜기만 하고 로봇을 움직이지는 않는다.
-# ./run_device.sh camera  D435i를 켠다. 깊이를 컬러 영상에 맞춰 함께 보낸다.
+# ./run_device.sh camera  D435i를 켠다. 깊이를 컬러 영상에 맞춰 함께 보낸다. 이름은 로봇 스크립트와 같은 /camera/camera다.
 set -eo pipefail
 cd "$(dirname "$0")"
 source /opt/ros/jazzy/setup.bash
@@ -20,7 +20,7 @@ case "${1:-}" in
     exec ros2 launch "$PWD/config/robot.launch.py" mode:=real host:="$robot" port:=12345 ;;
   camera)
     lsusb | grep -q 8086:0b3a || { echo "D435i가 보이지 않습니다. USB 3 포트에 다시 꽂으세요"; exit 1; }
-    exec ros2 run realsense2_camera realsense2_camera_node --ros-args -r __ns:=/ -r __node:=camera \
+    exec ros2 run realsense2_camera realsense2_camera_node --ros-args -r __ns:=/camera -r __node:=camera \
       -p enable_color:=true -p enable_depth:=true -p align_depth.enable:=true -p enable_sync:=true \
       -p rgb_camera.color_profile:=1280x720x30 -p depth_module.depth_profile:=848x480x30 \
       -p enable_accel:=false -p enable_gyro:=false ;;

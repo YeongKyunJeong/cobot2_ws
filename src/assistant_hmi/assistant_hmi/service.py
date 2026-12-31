@@ -14,7 +14,8 @@ from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
 
 from .chat import ChatLog
 from .devices import Devices
-from .messages import is_retreating, item_statuses, student_message
+from .messages import is_filming, is_retreating, item_statuses, student_message
+from .path_block import can_clear, is_place, sample_photo, take_photo
 from .records import FINAL_PHASES
 from .textbook import page_of, save_grades, save_hint
 
@@ -54,6 +55,7 @@ class LearningService:
         self.on_student = lambda student_id: None   # 접속한 학생이 바뀌면 부를 함수
         self.task_id = None
         self.grades = []            # 이번 세션의 최근 채점 결과와 지금까지 알려 준 힌트
+        self.pages = []             # 이번 세션에서 채점한 결과 전부. 앞에서 채점한 쪽의 힌트를 찾을 때 쓴다.
         self.session_id = None      # DB에 저장하는 세션 번호. 정리를 마치면 비운다.
         self.task_session = None    # 현재 작업을 저장한 세션 번호
         self.session_times = {'started_at': None, 'ended_at': None}
@@ -62,6 +64,9 @@ class LearningService:
         self.seen = set()           # 이미 기록을 시작했거나 무시하기로 한 작업 번호
         self.holding, self.held = 0, []   # 주인을 확인하는 동안 미뤄 둔 상태
         self.last_phase = 'INTERPRETING'
+        self.started = 0.           # 현재 작업을 처음 안 시각(초). 이보다 오래된 사진은 쓰지 않는다.
+        self.block = None           # 길이 막혀 끝난 작업의 {task_id, place, photo(JPEG 또는 None)}
+        self.finding = None         # 막은 물건의 사진을 찾는 작업
         self.chat = ChatLog()       # 이번 세션의 대화와 진행
         self.screens = {}
         self.operator_screens = set()
@@ -129,13 +134,17 @@ class LearningService:
         while self.held and not self.holding:
             self.on_state(self.held.pop(0))
 
-    async def resume(self, state):
-        """백엔드가 켜지기 전에 시작된 작업을 받았을 때 부른다. 저장된 기록이 있으면 이어서 쓴다.
+    def resume(self, state):
+        """백엔드가 켜지기 전에 시작된 작업을 받았을 때 부른다. 이어서 쓸 기록을 찾는 작업을 반환한다.
 
-        기록이 없는 끝난 작업은 누구의 것인지 알 수 없어 무시한다.
+        찾는 동안 온 다음 상태가 먼저 처리되지 않게, 반환하기 전부터 상태 처리를 미룬다.
         """
         self.holding += 1
         self.held.insert(0, state)
+        return self._resume(state)
+
+    async def _resume(self, state):
+        """저장된 기록이 있으면 이어서 쓴다. 기록이 없는 끝난 작업은 누구의 것인지 알 수 없어 무시한다."""
         owner, task_id = None, state['task_id']
         try:
             owner = await asyncio.to_thread(self.store.get_owner, task_id)
@@ -162,11 +171,12 @@ class LearningService:
             self._save(task_id, self.store.end_session, self.session_id, now)
         if self.session_id != session_id:
             self.session_times = {'started_at': now, 'ended_at': None}
-            self.grades = []
+            self.grades, self.pages = [], []
             self.chat.clear()
         self.owner, self.task_id, self.session_id = student_id, task_id, session_id
         self.seen.add(task_id)
         self.last_phase, self.saved = 'INTERPRETING', set()
+        self.started, self.block = now.timestamp(), None
         self.chat.add('STUDENT', now, task_id, text)
         if student_id:
             self._save(task_id, self.store.start_session, session_id, student_id, 'math', now)
@@ -197,16 +207,28 @@ class LearningService:
         if state['phase'] in ('INTERPRETING', 'OBSERVING', 'WAITING_USER', 'GRADING', 'SOLVING',
                               'EXECUTING', 'VERIFYING'):
             if not is_retreating(state):
-                self.last_phase = state['phase']
-            elif state['grades']:
+                self.last_phase = 'OBSERVING' if is_filming(state) else state['phase']
+            elif state['grades'] or state['check_state']:    # 촬영하러 가기 전에 비켜서는 것은 세지 않는다.
                 self.last_phase = 'RETREATING'
         self.chat.follow(state)
         self._save(task_id, self.store.save_state, state)
         self._keep_results(state)
+        if can_clear(state) and not self.block:
+            self.block = {'task_id': task_id, 'place': is_place(state), 'photo': None}
+            self.finding = asyncio.create_task(self._find_photo(self.block, state['detail']))
         if state['intent'] == 'CLEANUP' and state['phase'] == 'SUCCEEDED':
             self._save(task_id, self.store.end_session, self.session_id, state['stamp'])
             self.session_id = None
             self.session_times['ended_at'] = state['stamp']
+        self.notify()
+
+    async def _find_photo(self, block, detail):
+        """길을 막은 물건의 사진을 찾아 화면에 알린다. 다음 작업이 사진을 덮어쓰기 전에 가져 둔다."""
+        try:
+            block['photo'] = await (asyncio.to_thread(sample_photo) if self.manager.mode == 'MOCK'
+                                    else asyncio.to_thread(take_photo, detail, self.started))
+        except Exception:
+            logging.exception('길을 막은 물건의 사진을 만들지 못했습니다')
         self.notify()
 
     def _keep_results(self, state):
@@ -216,14 +238,20 @@ class LearningService:
             # 힌트는 요청하기 전에 화면으로 나가지 않도록 여기서도 한 번 더 비운다.
             self.grades = [{**grade, 'hint': '', 'page': page_of(grade, state)}
                            for grade in grades]
+            self.pages.append(self.grades)
             if self.owner:
                 self._save(task_id, save_grades, self.store, state, self.concept_prefix,
                            self.retry_days)
         if state['intent'] == 'HINT' and grades and grades[0]['hint'] and self._first('HINT'):
             hinted = grades[0]
+            at = next((index for index, rows in enumerate(self.pages) if hinted['candidate_id'] in [
+                row['candidate_id'] for row in rows]), None)
+            if at is not None:
+                self.grades = self.pages.pop(at)    # 힌트를 준 쪽을 화면에 보인다.
             self.grades = [{**grade, 'hint': hinted['hint']}
                            if grade['candidate_id'] == hinted['candidate_id'] else grade
                            for grade in self.grades]
+            self.pages.append(self.grades)
             if self.owner and state['code'] != 'HINT_REPEATED':
                 self._save(task_id, save_hint, self.store, state)
         if self.owner and state['intent'] == 'SOLVE' and state['check_state'] \
@@ -263,6 +291,7 @@ class LearningService:
             'notice': notice, 'can_cancel': self.manager.can_cancel,
             'scenarios': self.manager.can_choose_scenario,
             'finished': state['phase'] in FINAL_PHASES, 'retreating': is_retreating(state),
+            'filming': is_filming(state),
             'prompt': {key: state[key] for key in ('prompt_id', 'question', 'choices')}
             if state['prompt_id'] else None,
             'page': state['page'], 'grades': [{key: grade[key] for key in (
@@ -273,6 +302,7 @@ class LearningService:
             'explanation': state['explanation'] if checked else '',
             'answer': state['answer'] if checked else '',
             'board_lines': state['board_lines'] if checked else [],
+            'blocked': self.block and {'place': self.block['place'], 'photo': bool(self.block['photo'])},
             'items': item_statuses(state), 'has_book': 'math_book' in state['completed_ids'],
             'chat': self.chat.for_student(), 'voice': self._voice(student_id),
             'storage': self._storage(task_id)}

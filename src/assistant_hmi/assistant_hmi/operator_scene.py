@@ -20,8 +20,8 @@ from .sim_scene import LINK_MESHES, robot_poses
 
 MESHES = Path(__file__).parents[1] / 'meshes'
 GRAIN = 12.0                               # 이 크기(mm) 안의 꼭짓점들을 하나로 합쳐 면의 수를 줄인다.
-CENTER = np.array([350.0, -170, 270])      # 화면 가운데에 두는 곳
-VIEW = (-62.0, 24.0, 1.0)                  # 처음 보는 방향(도), 높이(도), 확대
+CENTER = np.array([350.0, -170, 330])      # 화면 가운데에 두는 곳
+VIEW = (-62.0, 24.0, 0.82)                 # 처음 보는 방향(도), 높이(도), 확대
 LIGHT = np.array([0.35, -0.5, 0.8]) / np.linalg.norm([0.35, -0.5, 0.8])
 BACK, DESK, LINE = '#f4f7fc', '#e3e9f3', '#a9b5c9'
 ROUTE, TARGET, THING, GOAL = '#2a78d6', '#d8392f', '#eda100', '#8a5200'
@@ -185,6 +185,9 @@ class SceneView(QWidget):
             if box[5] > 300 and box[3] > 500:              # 책상은 윗면만 얇게 그린다.
                 box = [*box[:2], box[2] + box[5] / 2 - 10, *box[3:5], 20]
             self._box(painter, corners(box[3:]) + box[:3], DESK if box[5] > 0 and box[3] > 150 and box[4] > 150 else None, LINE)
+        self._blocks(painter, moment.get('blocks') or ())
+        if moment.get('place'):
+            self._box(painter, corners(np.array([90, 60, 0])) + [*moment['place'], 2], None, GOAL, Qt.DashLine, 2)
         item = moment['item']
         if item:
             self._box(painter, corners(item['size']) @ np.array(item['goal'])[:3, :3].T + np.array(item['goal'])[:3, 3],
@@ -200,6 +203,7 @@ class SceneView(QWidget):
             self._item(painter, item)
         if item and item['grasp'] and not item['held']:
             self._target(painter, np.array(item['grasp']))
+        self._names(painter, moment)
         if now:
             self._caption(painter, draw(painter, self.flat, *now[:2]))
 
@@ -243,6 +247,35 @@ class SceneView(QWidget):
         painter.setPen(QPen(QColor(line), wide, style))
         for a, b in EDGES:
             painter.drawLine(QPointF(*spots[a]), QPointF(*spots[b]))
+
+    def _blocks(self, painter, boxes):
+        """피해 갈 물건을 비치는 빨간 상자로 그린다."""
+        color = QColor(TARGET)
+        color.setAlpha(36)
+        for box in boxes:
+            self._box(painter, corners(box[3:]) + box[:3], color, TARGET, wide=2)
+
+    def _names(self, painter, moment):
+        """피해 갈 물건과 놓을 곳의 이름을 로봇에 가리지 않게 맨 위에 적는다."""
+        named = []                     # 물건 하나가 여러 상자로 나뉘므로 가장 높은 곳에만 적는다.
+        for box in sorted(moment.get('blocks') or (), key=lambda box: -box[5]):
+            if all(np.hypot(box[0] - other[0], box[1] - other[1]) > 120 for other in named):
+                named.append(box)
+        for box in named:
+            self._tag(painter, [*box[:2], box[2] + box[5] / 2], f'피할 물건 · 높이 {box[5]:.0f}mm', TARGET)
+        if moment.get('place'):
+            self._tag(painter, [*moment['place'], 0], '대신 놓을 곳', GOAL)
+
+    def _tag(self, painter, spot, text, color):
+        """입체의 한 점 위에 글을 적는다."""
+        at = self.flat([spot])[0]
+        box = QRectF(painter.fontMetrics().boundingRect(text)).adjusted(-6, -3, 6, 3)
+        box.moveCenter(QPointF(at[0], at[1] - 18))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawRoundedRect(box, 3, 3)
+        painter.setPen(QColor('#ffffff'))
+        painter.drawText(box, Qt.AlignCenter, text)
 
     def _item(self, painter, item):
         """다루는 물건을 그린다."""

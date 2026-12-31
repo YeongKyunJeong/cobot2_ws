@@ -12,12 +12,14 @@ from PyQt5.QtGui import QColor, QPen
 GREY, BAD, SKIP, GOOD = '#8c9ab3', '#d8392f', '#2a78d6', '#008300'      # 안 닿음, 부딪힘, 건너뜀, 가능
 STATES = (GREY, BAD, SKIP, GOOD)
 NAMES = ('팔이 안 닿음', '부딪힘', '건너뜀', '가능')
-GRASPS, ROUTE, STRAIGHT = 6.0, 1.8, 0.6      # 후보 고르기, 길 찾기, 곧장 가는 길을 보여 주는 시간(초)
+GRASPS, ROUTE, AGAIN, STRAIGHT = 6.0, 1.8, 1.0, 0.6      # 후보 고르기, 길 찾기, 다른 길 더 찾기, 곧장 가는 길을 보여 주는 시간(초)
 
 
 def seconds(item):
     """계산 하나를 보여 줄 시간을 반환한다."""
-    return GRASPS if item['kind'] == 'grasps' else ROUTE if item['trees'] else STRAIGHT
+    if item['kind'] == 'grasps':
+        return GRASPS
+    return STRAIGHT if not item['trees'] else ROUTE if item.get('turn', 1) == 1 else AGAIN
 
 
 class CalcShow:
@@ -110,9 +112,14 @@ def draw_route(painter, flat, item, share):
         for tree, color in zip(item['trees'], ('#eda100', SKIP)):
             shown = tree[:int(len(tree) * part) + 1]
             segments(painter, flat(shown) if shown else [], color, 2)
-        return f"부딪히지 않는 길을 찾는 중 · 자세 {int(item['checked'] * part):,}개 확인"
-    if not item['found']:
-        return '길을 찾지 못해 다음 방법으로 넘어갑니다'
+        return f"{'부딪히지 않는 길을' if item.get('turn', 1) == 1 else '더 나은 길이 있는지'} 찾는 중 · 자세 {int(item['checked'] * part):,}개 확인"
+    if not item['path']:
+        return '이번에는 길을 찾지 못했습니다'
+    for other in item.get('others', ()):
+        line = flat(other)
+        segments(painter, list(zip(line, line[1:])), GREY, 2)
     path = flat(item['path'])
     segments(painter, list(zip(path, path[1:])), GOOD, 4)
-    return '길을 찾았습니다'
+    if item.get('others'):
+        return f"찾은 길 {len(item['others']) + 1}개 가운데 팔이 가장 적게 도는 길을 골랐습니다"
+    return '길을 찾았습니다' if item['trees'] else '막힌 것이 없어 바로 갑니다'

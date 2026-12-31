@@ -41,12 +41,13 @@ def read_problems(path, graph):
 def write_problems(tx, prefix, problems):
     """문제와 개념 연결을 저장한다. 파일에서 빠진 문제는 학생 기록이 없을 때만 지운다."""
     rows = [{'id': key, 'question': problem['question'], 'text': problem['text'],
-             'answer': problem['answer'],
+             'answer': problem['answer'], 'difficulty': problem.get('difficulty', ''),
              'concepts': [prefix + concept for concept in problem['concepts']]}
             for key, problem in problems.items()]
     tx.run('''
         UNWIND $rows AS row MERGE (p:Problem {problem_id: row.id})
-        SET p.question = row.question, p.text = row.text, p.answer = row.answer
+        SET p.question = row.question, p.text = row.text, p.answer = row.answer,
+            p.difficulty = row.difficulty
         WITH p, row OPTIONAL MATCH (p)-[old:TESTS]->(:Concept) DELETE old
         WITH DISTINCT p, row UNWIND range(0, size(row.concepts) - 1) AS i
         MATCH (k:Concept {concept_id: row.concepts[i]}) MERGE (p)-[t:TESTS]->(k) SET t.order = i

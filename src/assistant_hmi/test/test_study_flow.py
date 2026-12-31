@@ -75,7 +75,7 @@ def test_grading_hides_hints_until_asked(env):
         False, True, False, False, False]
     assert by_number(client)['2'][0]['hint'].startswith('-2를')
     view = run(client, '2번 힌트 주세요')
-    assert '이미' in view['message']
+    assert '다시 알려' in view['message']
     assert '힌트가 없어요' in run(client, '1번 힌트 주세요')['message']
 
 
@@ -206,7 +206,7 @@ def grades(store, pre, name, *rows, page='', session='a', at=NOW):
 def problem_of(store, pre):
     """작업 이름과 문항 순서로 문제 번호를 찾는 dict를 반환한다."""
     return {row['attempt_id'].removeprefix(pre): row['problem_id']
-            for row in store.get_attempts(pre + 'a')}
+            for row in store.get_attempts(pre + 'a', 'MOCK')}
 
 
 def test_same_problem_rules(store, pre):
@@ -261,9 +261,9 @@ def test_two_pages_in_one_grading(store, pre):
     begin(store, pre, 't2')
     save_grades(store, {**state, 'task_id': pre + 't2'}, 'test:', 3)
     pages = {row['attempt_id'].removeprefix(pre): row['page']
-             for row in store.get_attempts(pre + 'a')}
+             for row in store.get_attempts(pre + 'a', 'MOCK')}
     assert [pages[f't2#{index}'] for index in range(3)] == ['12', '13', '12']
-    order = [(row['page'], row['number']) for row in store.get_attempts(pre + 'a')
+    order = [(row['page'], row['number']) for row in store.get_attempts(pre + 'a', 'MOCK')
              if row['attempt_id'].startswith(pre + 't2')]
     assert order == [('12', '3'), ('12', '4'), ('13', '3')]
 

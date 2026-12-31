@@ -2,19 +2,23 @@
 
 입력은 TaskState와 같은 이름의 dict, 출력은 문구와 목록이다. 통신이나 DB에는 접근하지 않는다.
 """
+from .path_block import can_clear, is_blocked, is_place
 from .records import FINAL_PHASES
 from .recovery import is_recovered
 
 ITEM_NAMES = {'math_book': '수학책', 'pen': '펜', 'eraser': '지우개', 'mechanical_pencil': '샤프'}
 ITEM_INTENTS = ('PREPARE', 'FETCH', 'RETURN', 'CLEANUP')    # 물건을 옮기는 작업
 # 로봇이 움직이는 단계의 stage. 같은 서버 오류라도 여기서 나면 AI가 아니라 로봇 쪽 문제다.
-ROBOT_STAGES = ('VIEW', 'TRANSFER', 'RETREATING', 'WRITE', 'WRITING', 'VIEWING')
+ROBOT_STAGES = ('VIEW', 'TRANSFER', 'RETREATING', 'WRITE', 'WRITING', 'VIEWING', 'FETCH_ITEM', 'RETURN_ITEM',
+                'OBSERVING', 'GRASPING', 'MOVING', 'PLACING', 'VERIFYING')    # 뒤의 다섯은 로봇이 물건을 옮기며 알리는 단계
 SERVER_CODES = ('SERVER_UNAVAILABLE', 'SERVER_LOST', 'GOAL_REJECTED', 'ACTION_FAILED')
 ROBOT_CODES = ('ROBOT_LOST', 'ROBOT_NOT_READY', 'DRIVER_LOST', 'SAFETY_STOP', 'OPERATOR_STOP',
-               'RECOVERY_FAILED', 'GRIP_UNCERTAIN', 'STOP_UNCONFIRMED', 'PLAN_FAILED', 'PLACE_FAILED', 'INVALID_GOAL')
+               'RECOVERY_FAILED', 'GRIP_UNCERTAIN', 'STOP_UNCONFIRMED', 'PLAN_FAILED', 'PLACE_FAILED', 'INVALID_GOAL',
+               'OPERATOR_STOPPED', 'MOTION_INHIBITED', 'RETURN_MODE_MISMATCH', 'SCAN_FAILED')
 CAMERA_CODES = ('CAMERA_UNAVAILABLE', 'TF_UNAVAILABLE', 'INVALID_DEPTH', 'STALE_OBSERVATION',
                 'PAGE_UNREADABLE', 'BOOK_STATE_UNKNOWN', 'ZONE_UNKNOWN')
-AI_CODES = ('CHECK_FAILED', 'EMPTY_BOARD_LINES', 'UNKNOWN_INTENT', 'NO_HINT')
+AI_CODES = ('CHECK_FAILED', 'EMPTY_BOARD_LINES', 'UNKNOWN_INTENT', 'NO_HINT', 'UNSUPPORTED_GLYPH',
+            'BOARD_BOUNDS_EXCEEDED', 'SPEAK_FAILED', 'AUDIO_ERROR')
 ITEM_CODES = ('INVALID_ITEMS', 'NO_RECORD', 'ZONE_OCCUPIED', 'VERIFY_FAILED')
 
 MESSAGES = {
@@ -23,6 +27,10 @@ MESSAGES = {
     'CANCELED': '작업을 취소했어요', 'PREVIEWED': '풀이 경로를 미리 확인했어요. 로봇은 쓰지 않았어요',
     'FAILED': '작업을 마치지 못했어요'}
 BLOCKED = '로봇에 가까이 가지 말고 관리자에게 알려 주세요'
+NOT_WRITTEN = '풀이를 보드에 끝까지 쓰지 못했어요. 풀이는 화면에서 볼 수 있어요'
+PATH_BLOCKED = '로봇이 지나갈 길이 막혔어요. 물건을 치우고 다시 말해 주세요'
+PLACE_BLOCKED = '물건을 놓을 자리가 막혔어요. 자리를 치우고 다시 말해 주세요'
+NO_WAY = '로봇이 지나갈 길을 찾지 못했어요. 관리자에게 알려 주세요'
 STEP_ASIDE = '촬영할게요. 책에서 손을 떼고 물러나 주세요'
 INTENT_MESSAGES = {
     'GRADE': {'EXECUTING': STEP_ASIDE, 'OBSERVING': '풀이를 확인하고 있어요',
@@ -36,7 +44,7 @@ ITEM_MESSAGES = {'OBSERVING': '{} 위치를 찾고 있어요', 'EXECUTING': '{} 
 CODE_MESSAGES = {
     'PAGE_UNREADABLE': '페이지가 잘 안 보여요. 책을 바로 놓고 다시 말해 주세요',
     'NO_HINT': '이 문제에는 드릴 힌트가 없어요. 필요하면 풀이를 요청해 주세요',
-    'HINT_REPEATED': '힌트는 이미 드렸어요. 다시 풀어 보거나 풀이를 요청해 주세요',
+    'HINT_REPEATED': '아까 드린 힌트를 다시 알려 드려요. 그래도 어려우면 풀이를 요청해 주세요',
     'CHECK_FAILED': '풀이를 확인하지 못했어요. 다시 요청해 주세요',
     'UNKNOWN_INTENT': '무엇을 도와드릴지 알 수 없었어요. 다시 말해 주세요',
     'NOT_IMPLEMENTED': '아직 할 수 없는 일이에요. 다른 도움이 필요하면 말해 주세요',
@@ -51,9 +59,16 @@ CODE_MESSAGES = {
     'CAMERA_UNAVAILABLE': '카메라가 보이지 않아요. 관리자에게 알려 주세요',
     'BOOK_STATE_UNKNOWN': '책이 닫혔는지 알 수 없었어요. 책을 닫고 다시 말해 주세요',
     **dict.fromkeys(ROBOT_CODES, '로봇이 일을 마치지 못했어요. 관리자에게 알려 주세요'),
+    'SCAN_FAILED': '페이지를 찍지 못했어요. 책을 바로 놓고 다시 말해 주세요',
+    **dict.fromkeys(('SPEAK_FAILED', 'AUDIO_ERROR'), '소리를 내지 못해서 멈췄어요. 관리자에게 알려 주세요'),
     **dict.fromkeys(('ZONE_UNKNOWN', 'TF_UNAVAILABLE', 'INVALID_DEPTH'),
                     '물건의 자리를 정확히 보지 못했어요. 관리자에게 알려 주세요'),
     **dict.fromkeys(SERVER_CODES, 'AI 선생님과 연결하지 못했어요. 잠시 뒤 다시 말해 주세요')}
+
+
+def is_filming(state):
+    """로봇이 교재를 촬영하는 중인지 반환한다. 팀의 작업 관리자는 촬영도 EXECUTING으로 알린다."""
+    return state['phase'] == 'EXECUTING' and state.get('stage') == 'VIEWING'
 
 
 def with_object(name):
@@ -92,10 +107,20 @@ def student_message(state):
         return BLOCKED
     if is_recovered(state):
         return '로봇이 다시 준비됐어요. 필요한 것을 다시 말해 주세요'
+    if is_blocked(state):
+        return NO_WAY if not can_clear(state) else PLACE_BLOCKED if is_place(state) else PATH_BLOCKED
     if code == 'NOT_FOUND' and not intent:
         code = 'UNKNOWN_INTENT'    # 문제를 찾기 전, 요청의 뜻을 정하지 못한 것이다.
     if moving and code in ('NOT_FOUND', 'STALE_OBSERVATION'):
         return f'{with_object(item)} 찾지 못했어요. 잘 보이게 놓고 다시 말해 주세요'
+    if phase == 'FAILED' and intent == 'SOLVE' and state.get('check_state') == 'PASSED' and state.get('board_lines'):
+        return NOT_WRITTEN    # 풀이는 나왔고 판서에서 멈췄다.
+    if code == 'NOT_IMPLEMENTED' and intent == 'SOLVE' and stage == 'SOLVE':
+        return '이 문제는 아직 풀이를 만들지 못해요. 다른 문제를 말해 주세요'
+    if code == 'NOT_IMPLEMENTED' and intent in ('CLEANUP', 'RETURN') and state.get('unresolved_ids'):
+        return f"{with_object(', '.join(item_names(state['unresolved_ids'])))} 아직 정리하지 못해요. 직접 정리해 주세요"
+    if code == 'NO_HINT' and '이미 맞은' in state.get('detail', ''):
+        return '이미 맞은 문제예요. 다른 문제를 말해 주세요'
     if code in SERVER_CODES and error_source(state) != 'AI':
         return CODE_MESSAGES['CAMERA_UNAVAILABLE' if error_source(state) == 'CAMERA' else 'ROBOT_LOST']
     if code in CODE_MESSAGES:
@@ -105,6 +130,10 @@ def student_message(state):
     # 팀의 작업 관리자는 작업이 끝나도 마지막 stage를 남겨 두므로 phase도 함께 본다.
     if phase == 'EXECUTING' and stage in ('WRITING', 'WRITE'):
         return '아크릴판에 풀이를 쓰고 있어요'
+    if phase == 'SOLVING' and stage == 'SPEAKING':
+        return '풀이를 말로 설명하고 있어요'
+    if is_filming(state):
+        return '로봇이 페이지를 찍고 있어요. 책을 움직이지 말아 주세요'
     if is_retreating(state):
         return '로봇이 물러나고 있어요. 잠시만 기다려 주세요'
     if phase in INTENT_MESSAGES.get(intent, {}):
@@ -113,6 +142,8 @@ def student_message(state):
         return ITEM_MESSAGES[phase].format(item)
     if phase == 'SUCCEEDED' and moving:
         names = ', '.join(item_names(state.get('completed_ids') or ())) or '물건'
+        if state.get('detail') in ('이미 가져왔습니다.', '이미 정리했습니다.'):    # 로봇이 움직이지 않은 까닭이다.
+            return f"{with_object(names)} 이미 {'가져왔어요' if intent == 'FETCH' else '정리했어요'}"
         return with_object(names) + (' 가져왔어요' if intent == 'FETCH' else ' 정리했어요')
     return MESSAGES.get(phase, '상태를 확인하고 있어요')
 

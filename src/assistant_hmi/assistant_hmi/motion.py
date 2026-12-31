@@ -16,6 +16,7 @@ import yaml
 from .cloud import HOME, merge, pack, shoot
 from .motion_log import KINDS, STARTS, Session, describe, iso
 from .plan_trace import PlanTrace
+from .route_log import RouteLog
 
 FOLDER = Path(__file__).parents[2] / 'assistant_grasp' / 'records'    # 모드 2의 실기 기록
 GUESS = FOLDER.parent / 'config' / 'capture.yaml'                     # 손목에서 본 카메라의 위치가 적힌 곳
@@ -102,11 +103,11 @@ class Connected:
 class Motion:
     """기록 폴더와 연결된 로봇에서 화면에 보일 내용을 꺼낸다. 여러 흐름에서 불러도 된다."""
 
-    def __init__(self, folder=FOLDER, trace=None):
+    def __init__(self, folder=FOLDER, trace=None, route_log=None):
         """기록 폴더를 정한다. 폴더가 없어도 지금 로봇의 자세는 보인다."""
         self.folder, self.sessions, self.lock = folder, {}, threading.Lock()
         self.samples = deque(maxlen=int(HELD * 10))        # 연결된 로봇의 (시각, 관절 각도)
-        self.trace = trace or PlanTrace()
+        self.trace, self.route_log = trace or PlanTrace(), route_log or RouteLog()
         self.shots, self.shot_lock = {}, threading.Lock()  # 한 번 바꾼 사진은 다시 바꾸지 않는다.
 
     def _open(self, name):
@@ -153,7 +154,10 @@ class Motion:
             session = self._open(name) if name else None
             calc = self._calculating(session) if live and watching else []     # 카메라 화면을 볼 때만 남기게 한다.
             if session is None:
-                return {**self._connected(robot, data), 'calc': calc} if live else None
+                if not live:
+                    return None
+                seen = self._connected(robot, data)
+                return {**seen, **(self._avoiding(robot) if watching and seen['joints'] else {'calc': calc})}
             at = session.end if live or at is None else min(max(at, 0), session.end)
             values, ages = {}, {}
             for kind in ('joint_torque', 'force', 'angle'):
@@ -163,6 +167,14 @@ class Motion:
             return {'source': 'RECORD', 'id': session.id, 'live': live, 'begin': iso(session.begin),
                     'length': session.end, **session.moment(at), 'values': values, 'calc': calc, **self._seen(session, at), 'ages': ages,
                     'chart': chart(session.begin, *session.series(data, at - WINDOW, at))}
+
+    def _avoiding(self, robot):
+        """모드 1이 피해 가는 물건, 지금 지나는 길, 하고 있는 계산을 반환한다."""
+        joints, before = np.array(robot['joints']), [joints for at, joints in self.samples if .3 < time.time() - at < 2]
+        if before and np.abs(joints - before[-1]).max() > .3:
+            self.trace.keep_going(joints)
+        doing = (self.route_log.now() if robot['source'] != 'MOCK' else None) or {}
+        return {**doing, 'route': self.trace.route(joints), 'calc': [number for number, _, _ in self.trace.items]}
 
     def _calculating(self, session):
         """지금 하는 계산의 번호들을 반환한다. 로봇이 움직이기 시작했으면 그 전의 계산은 보이지 않는다."""

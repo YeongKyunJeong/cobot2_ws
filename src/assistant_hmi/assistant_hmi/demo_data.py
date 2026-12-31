@@ -23,7 +23,7 @@ def load_pages():
             for page in pages]
 
 
-def grade_of(row, again):
+def grade_of(row, again, difficulty):
     """설정의 문제 한 줄을 GradeResult 모양으로 바꾼다. again이면 다시 푼 결과다."""
     number, text, answer, concepts = row[:4]
     wrong = row[4] if len(row) > 4 else {}
@@ -33,7 +33,7 @@ def grade_of(row, again):
     return {'candidate_id': f'q{number}', 'problem_number': number, 'problem_text': text,
             'student_answer': answer, 'student_work': [], 'grade_state': state,
             'feedback': wrong.get('feedback', '잘 풀었어요.'), 'hint': wrong.get('hint', ''),
-            'concept_ids': concepts,
+            'concept_ids': concepts, 'difficulty': difficulty,
             'cause_concept_ids': [wrong['cause']] if 'cause' in wrong else []}
 
 
@@ -58,7 +58,7 @@ def add(store, student_id, login_id, pages, prefix):
             return state
 
         rows = page['problems']
-        first = [grade_of(row, False) for row in rows]
+        first = [grade_of(row, False, level) for row, level in zip(rows, page['difficulty'], strict=True)]
         save_grades(store, task('grade', '다 풀었어요', 'GRADE', 20, grades=first), prefix,
                     retry_days)
         extra = [row[4] if len(row) > 4 else {} for row in rows]
@@ -69,7 +69,7 @@ def add(store, student_id, login_id, pages, prefix):
                                       problem_number=number, grades=[grade]))
         if any('again' in more for more in extra):
             save_grades(store, task('again', '다 풀었어요', 'GRADE', 35, grades=[
-                grade_of(row, True) for row in rows],
+                grade_of(row, True, level) for row, level in zip(rows, page['difficulty'], strict=True)],
                 observation_id=f'{session}-photo2'), prefix, retry_days)
         if solution := page.get('solution'):
             number = solution['number']

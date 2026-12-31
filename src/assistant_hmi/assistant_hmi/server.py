@@ -255,7 +255,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     @app.post('/api/mock/scenario', summary='3. 재현할 상황 고르기 (시험용)')
     async def choose_scenario(body: Scenario, student: Student):
         """NORMAL 정상, ASK 번호 재질문, PAGE_UNREADABLE 촬영 실패, CHECK_FAILED 검산 실패,
-        ROBOT_STOP 로봇 정지, RECOVER_FAIL 로봇 정지 뒤 복구도 실패."""
+        ROBOT_STOP 로봇 정지, RECOVER_FAIL 로봇 정지 뒤 복구도 실패, PATH_BLOCKED 지나갈 길이 막힘."""
         if not app.state.service.manager.can_choose_scenario:
             raise HTTPException(409, '가짜 작업 관리자에서만 고를 수 있어요')
         app.state.service.manager.scenario = body.name
@@ -292,6 +292,15 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
         checked(await app.state.service.manager.cancel(task_id))
         return {'accepted': True}
 
+    @app.get('/api/tasks/{task_id}/blocked.jpg', summary='길을 막은 물건의 사진')
+    async def blocked_photo(task_id: str, student: Student):
+        """로봇이 지나가지 못하게 막은 물건을 확대한 사진을 반환한다."""
+        require_owner(student, task_id)
+        block = app.state.service.block
+        if not block or not block['photo']:
+            raise HTTPException(404, '사진이 없어요')
+        return Response(block['photo'], media_type='image/jpeg')
+
     @app.get('/api/history', summary='8. 내 기록')
     def history(student: Student):
         """본인의 풀이 기록을 최신순으로 반환한다."""
@@ -318,7 +327,7 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     def list_problems(student: Student):
         """등록된 문제와 본인의 마지막 결과를 반환한다. 정답과 해설은 넣지 않는다."""
         last = {}
-        for attempt in store.get_attempts(student):
+        for attempt in store.get_attempts(student, 'MOCK'):    # 연습 문제의 답은 로봇 없이 낸 것이라 늘 보인다.
             last.setdefault(attempt['problem_id'], attempt['correct'])
         return [{**{key: problem[key] for key in (
             'problem_id', 'unit', 'question', 'text', 'kind', 'choices')},

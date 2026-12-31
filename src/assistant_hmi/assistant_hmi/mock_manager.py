@@ -14,7 +14,7 @@ from .records import FINAL_PHASES
 from .recovery import HOMING, OPENING, RECOVERED, conditions
 
 SCENARIOS = ('NORMAL', 'ASK', 'PAGE_UNREADABLE', 'CHECK_FAILED', 'ROBOT_STOP',
-             'RECOVER_FAIL')
+             'RECOVER_FAIL', 'PATH_BLOCKED')
 
 # TaskState의 항목. stamp는 발행할 때 넣는다.
 STATE_FIELDS = {
@@ -283,6 +283,9 @@ class MockTaskManager:
             move = {'item': item, 'to': 'DESK' if bring else 'STORAGE'}
             await self._step('OBSERVING', {'name': 'LOOK', **move}, stage='LOCATE',
                              current_object_id=item)
+            if scenario == 'PATH_BLOCKED':
+                return self._publish('FAILED', code='PLAN_FAILED', stage='OBSERVING', current_object_id=item,
+                                     detail='가야 할 자리가 새 물건(520, -100)에 막힘. 치워 주세요')
             if not (bring and item in self.brought):    # 이미 책상에 있으면 확인만 한다.
                 await self._step('EXECUTING', {'name': 'MOVE', **move, 'half': stop},
                                  stage='TRANSFER', current_object_id=item)
@@ -299,7 +302,7 @@ class MockTaskManager:
 
     async def _photograph(self, intent, scenario):
         """촬영 자세로 이동해 페이지를 읽는 상태를 발행한다. 계속할 수 있으면 True다."""
-        await self._step('EXECUTING', {'name': 'VIEW'}, intent=intent, stage='VIEWING')
+        await self._step('EXECUTING', {'name': 'VIEW'}, intent=intent, stage='VIEW')
         if scenario == 'ROBOT_STOP' and intent == 'GRADE':
             self._stop_robot()
             return False

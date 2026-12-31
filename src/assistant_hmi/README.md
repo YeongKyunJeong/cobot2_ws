@@ -55,12 +55,18 @@ source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install --packages-up-to assistant_manager
 ```
 
-**실제 로봇으로 켤 때**는 PM이 `voice_robot.launch.py`로 작업 관리자를, 로봇 담당이 로봇 서버를 켜고, 우리는 백엔드만 옵션 없이 켠다. 어느 것을 먼저 켜도 된다.
+**실제 로봇으로 켤 때(기본)** 는 로봇 담당이 로봇 서버를 켜고, 작업 관리자와 백엔드를 옵션 없이 켠다. 어느 것을 먼저 켜도 된다. 작업 관리자는 한 곳에서만 켠다. `scripts/hmi.bash`나 PM이 이미 켰으면 첫 줄은 뺀다.
+
+```bash
+./src/assistant_hmi/run_manager.sh     # 작업 관리자, AI, 음성, 채점
+./src/assistant_hmi/run_server.sh
+```
 
 | 요청 | 지금 되는지 |
 | --- | --- |
 | 가져오기, 펜과 지우개 정리 | 실제 로봇까지 이어진다. 실물로는 아직 확인하지 않았다. |
-| 책 정리, 풀이, 채점, 힌트 | 작업 관리자에 아직 없어 “아직 할 수 없는 일이에요”가 나온다. |
+| 채점, 힌트, 풀이와 판서 | 코드는 이어져 있다. 채점에는 촬영 프로그램(`scripts/page_scan_wait.py`)과 채점 노드가 켜져 있어야 한다. 실물로는 아직 확인하지 않았다. |
+| 책 정리 | 아직 없다. 책을 가져온 뒤의 “정리해 주세요”는 책을 남기고 실패로 끝난다. |
 
 - 관리자 앱의 로봇 조작은 두산 드라이버가 보이면 열린다. 자동 작업 중의 긴급 정지는 작업 취소만 요청하고 ‘정지 요청 실패’로 알리므로 **현장의 비상정지 버튼을 누른다.**
 - 백엔드를 다시 켜면 하던 작업을 이어 간다. 작업 관리자가 다시 켜지면 하던 작업은 결과를 모르는 실패(`MANAGER_LOST`)로 남긴다.
@@ -69,11 +75,11 @@ colcon build --symlink-install --packages-up-to assistant_manager
 **로봇 없이 통신만 시험할 때**는 두 터미널을 이렇게 켠다. 풀이는 미리보기까지, 물건은 모의 로봇으로 끝까지 된다.
 
 ```bash
-./src/assistant_hmi/run_manager.sh             # AI 노드와 함께 쓰면 hybrid:=true
+./src/assistant_hmi/run_manager.sh --test      # AI 노드와 함께 쓰면 hybrid:=true도 붙인다
 ./src/assistant_hmi/run_server.sh --test
 
 # 물건 가져오기와 정리까지 볼 때
-./src/assistant_hmi/run_manager.sh mock:=true book_test:=true
+./src/assistant_hmi/run_manager.sh --book-test
 ./src/assistant_hmi/run_server.sh --book-test
 ```
 
@@ -87,7 +93,7 @@ colcon build --symlink-install --packages-up-to assistant_manager
 
 ```bash
 ./src/assistant_hmi/run_server.sh --test --network
-./src/assistant_hmi/run_manager.sh --network hybrid:=true    # PM이 작업 관리자를 켜지 않은 경우만
+./src/assistant_hmi/run_manager.sh --test --network hybrid:=true    # PM이 작업 관리자를 켜지 않은 경우만
 ```
 
 이 설정은 ROS 탐색 범위만 바꾼다. 웹 서버와 Neo4j는 이 PC에서만 접속된다.
@@ -110,7 +116,7 @@ colcon build --symlink-install --packages-up-to assistant_manager
 - 물건은 작업 관리자가 완료, 진행 중, 미확인으로 알려 온 것만 보인다. 요청한 물건의 전체 목록은 오지 않아 다음 물건은 차례가 되면 나온다.
 - 오류는 로봇, 카메라, AI, 물건으로 나눠 안내한다. 로봇이 멈춘 `BLOCKED`는 다른 오류보다 먼저 알린다(`messages.py`).
 - 공부 화면의 대화에는 학생의 말과 Doorain의 답만, 관리자 앱에는 시각·단계·코드까지 나온다. 세션이 바뀌면 비우고, 힌트 내용은 관리자에게 보이지 않는다(`chat.py`).
-- 음성으로 말하는 동안에는 학생 웹 아래에 점으로 된 뇌가 떠서 듣는 중·받아쓰는 중·전하는 중을 알린다. AI의 `/assistant/input/state`를 따르며, 시험 도구의 ‘음성으로 말한 것처럼 보내기’로도 볼 수 있다(`web/voice.js`).
+- 음성으로 말하는 동안에는 학생 웹 전체를 비치는 남색으로 덮고 가운데에 점으로 된 뇌와 흐르는 물결을 띄워 듣는 중·받아쓰는 중·전하는 중을 알린다. AI의 `/assistant/input/state`를 따르며, 시험 도구의 ‘음성으로 말한 것처럼 보내기’로도 볼 수 있다(`web/voice.js`).
 - 힌트는 요청한 뒤에, 정답은 검산을 통과한 풀이에서만 보여 준다.
 - 음성 요청은 작업 관리자로 바로 간다. 처음 보는 작업은 지금 로그인한 학생의 요청으로 기록한다.
 - 작업 관리자는 학생을 모르므로 저장할 세션 번호는 백엔드가 학생별로 계산한다. 새 학생은 먼저 채점을 받아야 한다.
@@ -127,7 +133,8 @@ colcon build --symlink-install --packages-up-to assistant_manager
 
 **카메라**는 왼쪽에 RGB 영상, 오른쪽에 포인트클라우드와 로봇을 보여 준다. RViz 대신 쓰며 보기만 한다(`operator_camera.py`, `cloud.py`).
 
-- 모드 2가 돌면 잡을 곳 후보를 거르고 길을 찾는 과정도 나온다(`plan_trace.py`). 로봇이 움직이거나, 다음 물건으로 넘어가거나, 20초가 지나면 지운다. 지난 실행에는 이 과정이 남지 않는다.
+- 로봇이 길을 계산하면 그 과정이 나온다(`plan_trace.py`). 모드 1은 새로 발견한 물건을 빨간 상자로 표시하고, 피해 가는 길을 최대 네 번 찾아 팔이 가장 적게 도는 길(초록)을 고른다. 움직이는 동안에는 지금 지나는 길을 파란 선으로 보인다. 물건의 위치는 `log/route_run.log`에서 읽으므로(`route_log.py`) 백엔드가 로봇 프로그램과 같은 PC에 있어야 한다. 모드 2면 잡을 곳 후보를 거르는 과정도 나온다.
+- 계산은 20초가 지나면 지운다. 모드 2에서는 로봇이 움직이거나 다음 물건으로 넘어가도 지운다. 지난 실행에는 이 과정이 남지 않는다.
 - 위에서 지난 실행을 고르면 그때의 사진, 점, 움직임을 다시 본다. 로봇이 옮긴 물건의 점은 원래 자리에서 뺀다.
 - `--mock`이 아니면 카메라의 지금 영상과 깊이를 받는다. 토픽은 `config/ros.yaml`에 있고, 화면이 열려 있는 동안만 받는다.
 
@@ -142,6 +149,10 @@ colcon build --symlink-install --packages-up-to assistant_manager
 - 작업 중이거나 로봇이 움직이면 끌 수 없다. 다른 터미널에서 켠 장비는 켠 곳에서 끈다.
 - 백엔드를 꺼도 장비는 켜진 채로 있고, 다시 켜면 버튼으로 끌 수 있다. 켜지지 않으면 `run/robot.log`나 `run/camera.log`를 본다.
 
+## 길이 막혔을 때
+
+로봇이 경로를 찾지 못하면 관리자 앱에 ‘경로를 찾을 수 없습니다’와 까닭이 남고, 학생 화면에는 막은 물건의 확대 사진과 함께 치워 달라는 창이 뜬다(`path_block.py`). 책꽂이처럼 원래 있는 물건에 막혔거나 로봇이 보류 중이면 창을 띄우지 않고 관리자를 부르게 한다. `--mock`에서는 시험 도구의 ‘길이 막힘’을 고르고 물건을 부탁하면 볼 수 있다.
+
 ## 로봇 조작
 
 조그(X~RZ, J1~J6), 홈 이동, 그리퍼, 직접교시, 긴급 정지를 한다. `--mock`은 가짜 로봇을, 옵션 없이 켜면 **실제 로봇을 움직인다. 실물로는 아직 확인하지 않았다.** 규칙은 `manual.py`, 실제 로봇과의 통신은 `real_robot.py`, 속도는 `config/manual.yaml`에 있다.
@@ -149,7 +160,7 @@ colcon build --symlink-install --packages-up-to assistant_manager
 - 버튼을 누르고 있는 동안만 움직이고, 신호가 0.4초 끊기면 멈춘다. 속도는 10mm/초와 30mm/초 두 가지다.
 - 자동 작업과 수동 모드는 동시에 쓸 수 없다. 직접교시 중에는 이동 버튼과 그리퍼가 잠긴다.
 - 작업 중에 멈추면 정지 해제 → 운영 현황의 복구 실행을 거친다. 작업이 없을 때는 수동 모드를 켜고 해제한다. 해제해도 로봇은 움직이지 않는다. **현장의 비상정지 버튼을 대신하지 않는다.**
-- 복구는 버튼 한 번으로 그리퍼 열기 → 열림 확인 → 홈 복귀를 하고, 멈춘 작업은 실패로 남긴다. 취소로는 풀리지 않는다. 지금은 `--mock`에서만 되고, 실제에서는 작업 관리자의 `/assistant/task/recover`가 생길 때까지 ‘복구 서비스 미연결’로 잠긴다(`recovery.py`).
+- 복구는 버튼 한 번으로 그리퍼 열기 → 열림 확인 → 홈 복귀를 하고, 멈춘 작업은 실패로 남긴다. 취소로는 풀리지 않는다. `--mock`에서도 볼 수 있다. 실제에서는 로봇 서버의 `RECOVER`가 움직이며, 누르자마자 물건이 떨어지고 팔이 움직인다. 책상에 새로 놓인 물건은 피하지 못한다(`recovery.py`). 실물로는 아직 확인하지 않았다.
 - 홈 이동은 팔이 낮으면 홈의 높이까지만 수직으로 올린 뒤 홈으로 간다.
 
 ### 실제 로봇
@@ -176,7 +187,7 @@ colcon build --symlink-install --packages-up-to assistant_manager
 | 값 | 기준 |
 | --- | --- |
 | 관련 점수 | 대표 개념(`concept_ids`의 첫 번째) 5, 대표가 아닌 틀린 원인(`cause_concept_ids`) 3, 나머지 2. 원인을 모르면 대표 개념에서 틀린 것으로 본다. |
-| 난이도 | 맞히면 하 0.8 · 중 1 · 상 1.2, 틀리면 하 1.2 · 중 1 · 상 0.8. 모르면 중으로 본다. **팀 메시지에 아직 칸이 없어 지금은 모두 중이다.** |
+| 난이도 | 맞히면 하 0.8 · 중 1 · 상 1.2, 틀리면 하 1.2 · 중 1 · 상 0.8. 모르면 중으로 본다. AI가 문제마다 매겨 보내고, 데모와 연습 문제는 같은 기준으로 매겨 `demo.yaml`, `problems.yaml`에 적어 두었다. |
 | 날짜 | 마지막으로 공부한 날보다 하루 전일수록 0.02씩 줄고 0.4 아래로는 줄지 않는다. 쉬기만 해서는 이해도가 바뀌지 않는다. |
 | 이어진 개념 | 관계도에서 한 칸 떨어진 개념이 더 약하면 그 차이의 30%만큼 낮춘다. 선후, 헷갈림, 같은 원리만 센다. |
 

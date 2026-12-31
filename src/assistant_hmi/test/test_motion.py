@@ -13,6 +13,7 @@ from assistant_hmi.motion import CHART_POINTS, Motion, thin
 from assistant_hmi.motion_log import describe, distance, hands
 from assistant_hmi.operator_calc import CalcShow
 from assistant_hmi.plan_trace import KEEP, PlanTrace
+from assistant_hmi.route_log import RouteLog
 
 HOME, THERE = [0, 0, 90, 0, 90, 0], [20, 10, 90, 0, 80, 0]
 BEGIN = datetime(2026, 12, 30, 11, 0, 0)
@@ -266,3 +267,73 @@ def test_calculation_plays_once():
     assert show.playing() is None
     show.follow([])
     assert not show.items
+
+
+ROUTE_LOG = """12-31 10:00:00 실행: route_run pen --auto
+12-31 10:00:05 새 물건 상자 1개. 이것을 피해 갑니다
+12-31 10:00:05 새 물건(100, 100): 크기 20 x 20, 높이 90 mm
+12-31 10:01:00 실행: route_run eraser --auto --go-home
+"""
+SEEN = """12-31 10:01:06 새 물건 상자 2개. 이것을 피해 갑니다
+12-31 10:01:06 새 물건(480, -210): 크기 60 x 80, 높이 160 mm
+12-31 10:01:06 새 물건(-20, 300): 크기 40 x 40, 높이 80 mm
+"""
+
+
+def test_route_log_shows_only_this_run(tmp_path):
+    """마지막 실행에서 찾은 물건만 보이고, 프로그램이 끝나면 사라진다."""
+    path, running = tmp_path / 'route_run.log', [False]
+    log = RouteLog(path, lambda: running[0])
+    path.write_text(ROUTE_LOG, encoding='utf-8')
+    assert log.now() is None                                 # 돌고 있지 않으면 옛 기록이다.
+    running[0], log.checked = True, 0
+    first = log.now()
+    assert first['title'] == '지우개 갖다주기' and first['note'] == '책상을 살피는 중' and first['blocks'] == []
+    path.write_text(ROUTE_LOG + SEEN + '12-31 10:01:07 놓을 곳이 막힘. 옆의 빈 자리 X 512, Y -430 mm에 놓습니다\n', encoding='utf-8')
+    os.utime(path, (time.time() + 5,) * 2)
+    seen = log.now()
+    assert seen['blocks'] == [[480, -210, 80, 60, 80, 160], [-20, 300, 40, 40, 40, 80]] and seen['place'] == [512, -430]
+    path.write_text(ROUTE_LOG + SEEN + '12-31 10:01:08 중단: 피해 가는 길을 찾지 못함\n', encoding='utf-8')
+    os.utime(path, (time.time() + 9,) * 2)
+    assert log.now()['note'] == '피해 가는 길을 찾지 못함' and log.now()['tone'] == 'warn'
+    running[0], log.checked, log.alive = False, 0, log.alive - 100
+    assert log.now() is None
+
+
+def test_best_way_is_followed(tmp_path):
+    """한 이동에서 찾은 길을 비교해 가장 적게 도는 길을 고르고, 움직이면 지금 지나는 이동만 남긴다."""
+    trace = PlanTrace(tmp_path / 'trace')
+    around, short, last = [0, 60, 90, 0, 90, 0], [10, 20, 90, 0, 85, 0], [60, 10, 90, 0, 80, 0]
+
+    def way(*path):
+        ends = np.radians([path[0], path[-1]])
+        return note(tmp_path / 'trace', 'route', trees=[(ends[:1], [-1]), (ends[1:], [-1])], path=np.radians(path), found=True, checked=5)
+    trace.poll()
+    numbers = [way(HOME, around, THERE), way(HOME, short, THERE), way(THERE, last)]
+    trace.poll()
+    first, second, third = map(trace.get, numbers)
+    assert (first['turn'], second['turn'], third['turn']) == (1, 2, 1) and len(second['others']) == 1
+    assert second['path'] != first['path'] and second['others'] == [first['path']]
+    assert trace.route(HOME) == second['path']                # 떠나기 전에는 첫 이동, 도착하면 다음 이동을 보인다.
+    assert trace.route(short) == second['path'] and trace.route(THERE) == third['path']
+    assert trace.route([90, 0, 0, 0, 0, 0]) == []
+    trace.keep_going(short)
+    assert [item[0] for item in trace.items] == numbers[:2]
+    again = way(HOME, around, THERE)                         # 가기 직전에 같은 길을 처음부터 다시 찾는다.
+    trace.poll()
+    assert [item[0] for item in trace.items] == [again] and trace.get(again)['turn'] == 1
+
+
+def test_connected_robot_shows_what_it_avoids(tmp_path):
+    """실제 로봇이 이어져 있고 카메라 화면을 볼 때 피할 물건과 지금 지나는 길을 보낸다."""
+    path = tmp_path / 'route_run.log'
+    path.write_text(ROUTE_LOG + SEEN, encoding='utf-8')
+    motion = Motion(tmp_path / 'runs', PlanTrace(tmp_path / 'trace'), RouteLog(path, lambda: True))
+    robot = {'source': 'ROS', 'joints': HOME, 'width': None, 'title': '로봇이 보내는 자세', 'cloud': ''}
+    assert not motion.view('', None, 'angle', robot).get('blocks')
+    motion.view('', None, 'angle', robot, watching=True)
+    number = note_route(tmp_path / 'trace')
+    seen = motion.view('', None, 'angle', robot, watching=True)
+    assert seen['title'] == '지우개 갖다주기' and len(seen['blocks']) == 2 and seen['calc'] == [number] and len(seen['route']) > 2
+    assert not motion.view('', None, 'angle', {**robot, 'source': 'MOCK'}, watching=True).get('blocks')
+    json.dumps(seen)
