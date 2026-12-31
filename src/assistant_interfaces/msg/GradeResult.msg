@@ -10,3 +10,4 @@ string feedback
 string hint
 string[] concept_ids
 string[] cause_concept_ids
+string difficulty   # LOW, MID, HIGH, 모르면 빈 문자열

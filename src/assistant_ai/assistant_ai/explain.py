@@ -9,7 +9,8 @@ from math import prod
 from assistant_ai.equation import parse as calculate
 
 NUMBER = r'\d+/\d+|\d+\.\d+|\d+'
-FACTOR = re.compile(rf'(?:\((?P<inside>[+-]?(?:{NUMBER}))\)|(?P<bare>{NUMBER}))(?:\^(?P<power>\d+))?')
+POWER = r'[1-9](?!\d)'  # 지수는 한 자리만 다룬다. 교재에서 가장 큰 지수는 7이고, 잘못 읽은 아주 큰 지수는 계산이 끝나지 않는다
+FACTOR = re.compile(rf'(?:\((?P<inside>[+-]?(?:{NUMBER}))\)|(?P<bare>{NUMBER}))(?:\^(?P<power>{POWER}))?')
 GROUP = re.compile(rf'\((?![+-]?(?:{NUMBER})\))')  # 수 하나가 아니라 계산을 묶은 괄호의 시작
 
 
@@ -96,7 +97,7 @@ def open_groups(text):
         value = calculate(found[1]).get('', Fraction(0))
         groups.append(f'{found[1]} = {value}')
         return wrap(value)
-    text = re.sub(rf'(?:\(([+-]?(?:{NUMBER}))\)|({NUMBER}))\^(\d+)', raise_power, text)
+    text = re.sub(rf'(?:\(([+-]?(?:{NUMBER}))\)|({NUMBER}))\^({POWER})', raise_power, text)
     while (changed := re.sub(GROUP.pattern + rf'((?:[^()]|\([+-]?(?:{NUMBER})\))+)\)', work_out, text)) != text:
         text = changed
     return text, powers, groups
