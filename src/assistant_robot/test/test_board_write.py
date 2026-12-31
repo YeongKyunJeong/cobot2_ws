@@ -43,7 +43,7 @@ def test_whole_cycle(stage, lines):  # noqa: F811
     result = write(test, lines, on_stage=on_stage)
     assert (result.code, result.stopped) == ('OK', True), (result, test.log)
     assert test.stages == STAGES and '눈으로 확인' in result.detail
-    assert test.programs == [' '.join(('board_write.py cycle --', *lines))]
+    assert test.programs == [' '.join(('board_write.py cycle --auto --', *lines))]
     landed, total = test.calls[-1].split()[1::2]
     assert landed == total and [c for c in test.calls if c in ('open', 'close')] == [
         'open', 'close', 'open']
@@ -85,7 +85,7 @@ def test_failures(stage, scene, code):  # noqa: F811
 
 def test_operator_refuses(stage):  # noqa: F811
     """확인 입력을 거절하면 마카를 집지 않는지 확인한다."""
-    test = stage()
+    test = stage(ask=True)
     assert write(test, key=b'\x04').code == 'OPERATOR_STOPPED' and 'close' not in test.calls
 
 

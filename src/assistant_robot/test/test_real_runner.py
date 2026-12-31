@@ -31,11 +31,11 @@ ZONES = {'math_book': ('bookshelf', 'desk_book'), 'pen': ('pencil_cup', 'desk_pe
          'eraser': ('eraser_tray', 'desk_eraser')}
 STAGES = ['OBSERVING', 'GRASPING', 'MOVING', 'PLACING', 'VERIFYING', 'RETREATING']
 COMMANDS = {
-    ('vision', 'FETCH_ITEM', 'math_book'): 'route_run.py book --go-home --ask',
-    ('vision', 'FETCH_ITEM', 'pen'): 'route_run.py pen --go-home --ask',
-    ('vision', 'RETURN_ITEM', 'pen'): 'route_run.py pen_return --go-home --ask',
-    ('vision', 'FETCH_ITEM', 'eraser'): 'route_run.py eraser --go-home --ask',
-    ('vision', 'RETURN_ITEM', 'eraser'): 'route_run.py eraser_return --go-home --ask',
+    ('vision', 'FETCH_ITEM', 'math_book'): 'route_run.py book --go-home --auto',
+    ('vision', 'FETCH_ITEM', 'pen'): 'route_run.py pen --go-home --auto',
+    ('vision', 'RETURN_ITEM', 'pen'): 'route_run.py pen_return --go-home --auto',
+    ('vision', 'FETCH_ITEM', 'eraser'): 'route_run.py eraser --go-home --auto',
+    ('vision', 'RETURN_ITEM', 'eraser'): 'route_run.py eraser_return --go-home --auto',
     ('grasp', 'FETCH_ITEM', 'math_book'): 'mode2.py book fetch',
     ('grasp', 'FETCH_ITEM', 'pen'): 'mode2.py pen fetch',
     ('grasp', 'RETURN_ITEM', 'pen'): 'mode2.py pen return',
@@ -78,12 +78,12 @@ class Devices:
 class Stage:
     """임시 작업공간과 가상 터미널에서 RealRunner를 돌리는 시험 객체."""
 
-    def __init__(self, root, mode):
+    def __init__(self, root, mode, ask):
         """대체 프로그램을 설치하고 실행부를 만든다."""
         self.root, self.stages, self.log = root, [], []
         self.master, self.slave = os.openpty()
         settings = {**load_settings(HERE.parent)['real'], 'workspace': str(root),
-                    'python': sys.executable}
+                    'python': sys.executable, 'ask': ask}
         logger = SimpleNamespace(info=self.log.append, warning=self.log.append)
         self.devices = Devices(root)
         self.runner = RealRunner(mode, settings, SimpleNamespace(get_logger=lambda: logger),
@@ -143,10 +143,10 @@ def stage(tmp_path, monkeypatch):
     fake_programs.install(REPO, tmp_path)
     opened = []
 
-    def run(mode='vision', scene=''):
-        """실행부 하나를 연다. scene은 대체 장비가 재현할 상황이다."""
+    def run(mode='vision', scene='', ask=False):
+        """실행부 하나를 연다. scene은 대체 장비가 재현할 상황이고, ask는 모드 1도 Enter를 기다리게 한다."""
         monkeypatch.setenv('SCENE', scene)
-        opened.append(Stage(tmp_path, mode))
+        opened.append(Stage(tmp_path, mode, ask))
         return opened[-1]
     yield run
     for item in opened:
@@ -230,7 +230,7 @@ def skip_retry(text):
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])
 def test_cancel_while_asking(stage, mode):
     """Enter를 기다리는 동안 취소하면 움직이지 않고 끝나고, 무엇을 기다리는지 상태에 나오는지 본다."""
-    test = stage(mode)
+    test = stage(mode, ask=True)
     shown = []
 
     def canceled():
@@ -261,15 +261,26 @@ def test_cancel_while_moving(stage, mode, when):
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])
 def test_input_ends(stage, mode):
     """확인 입력이 끝나면(EOF) 취소와 구분해 알리고 움직이지 않는지 확인한다."""
-    test = stage(mode)
+    test = stage(mode, ask=True)
     result = test.run('FETCH_ITEM', 'pen', key=b'\x04')
     assert (result.code, result.stopped) == ('OPERATOR_STOPPED', True)
     assert '확인 입력이 끝나' in result.detail and 'close' not in test.calls
 
 
+def test_moves_without_enter(stage):
+    """모드 1은 아무것도 누르지 않아도 끝까지 가고, 설정을 켜면 전처럼 Enter를 기다리는지 본다."""
+    assert load_settings(HERE.parent)['real']['ask'] is False
+    test = stage()
+    result = test.run('FETCH_ITEM', 'pen', key=b'')
+    assert result.code == 'OK' and not [line for line in test.log if 'Enter' in line], test.log
+    test = stage(ask=True)
+    assert test.run('FETCH_ITEM', 'pen').code == 'OK' and [line for line in test.log if 'Enter' in line]
+    assert test.programs[-1].startswith('route_run.py pen --go-home --ask')
+
+
 def test_early_enter_is_ignored(stage):
     """실행 전에 눌러 둔 Enter로 로봇이 움직이지 않는지 확인한다."""
-    test = stage()
+    test = stage(ask=True)
     os.write(test.master, b'\n\n\n')
     end = time.monotonic() + 1.5
     result = test.run('FETCH_ITEM', 'pen', key=b'',

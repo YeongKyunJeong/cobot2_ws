@@ -108,7 +108,7 @@ def test_trouble_holds_next_item(line, scene, phase, code):
     test = line('vision', scene)
     state = test.ask('펜과 지우개 주세요')
     assert (state.phase, state.code) == (phase, code), (state, test.bench.log)
-    assert not state.completed_ids and test.ran() == ['route_run.py pen --go-home --ask']
+    assert not state.completed_ids and test.ran() == ['route_run.py pen --go-home --auto']
 
 
 def test_cancel_reaches_program(line):
@@ -119,10 +119,10 @@ def test_cancel_reaches_program(line):
     test.client.until(lambda: test.client.states and test.client.states[-1].stage == 'MOVING')
     assert test.client.call(CancelTask, task_id=task).accepted
     state = test.client.reach(task, *ENDS)
-    assert state.phase == 'CANCELED' and test.ran() == ['route_run.py pen --go-home --ask']
+    assert state.phase == 'CANCELED' and test.ran() == ['route_run.py pen --go-home --auto']
     assert test.bench.calls.count('open') == 2 and not state.completed_ids
     assert test.ask('정리해 주세요').phase == 'SUCCEEDED'  # 놓은 물건은 찾아서 반납한다
-    assert test.ran()[1:] == ['route_run.py pen_return --go-home --ask']
+    assert test.ran()[1:] == ['route_run.py pen_return --go-home --auto']
 
 
 def test_recover_after_crash(line, monkeypatch):

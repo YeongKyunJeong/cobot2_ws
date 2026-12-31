@@ -125,6 +125,8 @@ def look(arm, measure_now):
 
 def run(work, thin=False, keep=False):
     """실제 프로그램의 main처럼 잠금을 잡고 work(arm, hand)를 한 뒤 예외를 종료 코드로 바꾼다. keep이면 집게를 연 채 시작하지 않는다."""
+    import book_pick
+    book_pick.AUTO = '--auto' in sys.argv
     note('argv', Path(sys.argv[0]).name, *sys.argv[1:])
     if SCENE == 'does_nothing':
         return

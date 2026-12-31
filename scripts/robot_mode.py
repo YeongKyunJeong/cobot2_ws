@@ -55,7 +55,7 @@ def pick_mode(task, asked):
 
 
 def command(task, mode, *, hover=False, auto=False, step=False, page='both', words=()):
-    """실행할 명령을 만든다. 맞지 않는 선택이면 ValueError. auto를 안 주면 Enter를 기다린다. 로봇 서버(웹, 음성)가 이렇게 부른다."""
+    """실행할 명령을 만든다. 맞지 않는 선택이면 ValueError. auto를 안 주면 Enter를 기다린다. 로봇 서버(웹, 음성)는 real.ask가 false면 auto를 준다."""
     _, first, trial, second = TASKS[task]
     if words and task != 'write':
         raise ValueError('적을 식은 write에만 씁니다')

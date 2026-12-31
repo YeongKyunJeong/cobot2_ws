@@ -4,7 +4,7 @@
 # 사용법: bash scripts/hmi.bash          필요한 것을 탭 하나씩 모두 연다. 이미 켜진 것은 건너뛴다
 #         bash scripts/hmi.bash 이름     이 터미널에서 하나만 켠다: robot camera server voice web
 #         bash scripts/hmi.bash text     voice 대신. 마이크 없이 웹 글자로만 요청한다
-# 움직이기 전마다 server 탭에서 Enter를 눌러야 한다. 유료 LLM은 쓰지 않는다.
+# 요청이 오면 Enter 없이 바로 움직인다. 움직이기 전마다 확인하려면 server 대신 bash scripts/robot_server.bash vision -p real.ask:=true 유료 LLM은 쓰지 않는다.
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 
 running() {   # 이름의 프로그램이 이미 켜져 있는지 본다.
@@ -40,7 +40,7 @@ if [[ $# -eq 0 ]]; then
         gnome-terminal "${tabs[@]}"; tabs=()
         sleep 1
     done
-    echo; echo "웹: http://localhost:8000   움직일 때는 server 탭에서 Enter, 멈추려면 Ctrl+D"
+    echo; echo "웹: http://localhost:8000   ⚠ 요청하면 Enter 없이 바로 움직입니다. 멈추려면 server 탭에서 Ctrl+C, 위험하면 비상정지"
     exit
 fi
 

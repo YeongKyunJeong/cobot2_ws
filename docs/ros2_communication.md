@@ -116,7 +116,7 @@ flowchart LR
 2. 로봇 서버는 찾기, 집기, 옮기기, 놓기, 배치 확인, 이탈을 마친 뒤 결과를 보낸다. 피드백의 단계는 `TaskState.stage`에 표시한다.
 3. 작업 관리자는 결과와 같은 `task_id`·`step_id`의 최신 `RobotState`를 대조한다. 성공은 상태가 `READY`, `can_execute=true`이고 연결·안전·차단·보유·그리퍼 값이 모두 정상일 때만 인정한다. 결과보다 상태가 늦게 와도 유예 시간까지 기다린다. 어긋나거나 상태가 끊기면 `BLOCKED`로 둔다.
 4. `RETURN`과 `CLEANUP`은 `RETURN_ITEM`으로 반대로 옮긴다. 책 반납은 지원하지 않으므로 요청하지 않고 `unresolved_ids`에 남긴다.
-5. 실기 로봇 서버는 `scripts/`의 로봇 프로그램을 품목마다 한 번 실행한다. 움직이기 전마다 로봇 PC의 터미널에서 사람이 Enter로 확인한다. 기다리는 질문은 `RobotState.detail`에 나온다.
+5. 실기 로봇 서버는 `scripts/`의 로봇 프로그램을 품목마다 한 번 실행한다. 모드 1은 Enter 없이 바로 움직인다. `real.ask`가 true이거나 모드 2면 움직이기 전마다 로봇 PC의 터미널에서 사람이 Enter로 확인하고, 기다리는 질문은 `RobotState.detail`에 나온다.
 
 ### 준비 · “수학 공부 준비해 줘”
 

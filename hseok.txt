@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | `/dsr01/...` 두산 드라이버 | `bash scripts/hmi.bash robot` | 로봇 연결 |
 | `/camera/camera` | `bash scripts/hmi.bash camera` | 카메라 |
-| `/assistant/robot_server` | `bash scripts/hmi.bash server` | 요청을 받아 로봇 프로그램을 켠다. 움직이기 전마다 이 터미널에서 Enter |
+| `/assistant/robot_server` | `bash scripts/hmi.bash server` | 요청을 받아 로봇 프로그램을 켠다. ⚠ **Enter 없이 바로 움직인다**(12-31부터). 움직이기 전마다 확인하려면 `bash scripts/robot_server.bash vision -p real.ask:=true` |
 | `/assistant/task_manager`, `/assistant/input_adapter`, AI 노드 | `bash scripts/hmi.bash voice` | 작업 순서, 음성, 채점 |
 | 웹 | `bash scripts/hmi.bash web` | http://localhost:8000 |
 | `page_scan_wait` | `source scripts/pen_env.bash` 뒤 `.venv/bin/python scripts/page_scan_wait.py` | 채점할 쪽을 찍는다. `hmi.bash`가 켜지 않으므로 따로 켠다. ⚠ 신호가 오면 Enter 없이 3초 뒤 움직인다 |
@@ -468,9 +468,12 @@ ros2 run assistant_robot board_preview 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}' -o
 
 ### 12월 30일 카메라로 보드 지우개와 책상의 펜 찾기 (실물 시험 전)
 
+- 12-31 웹과 음성으로 시킬 때도 Enter 없이 바로 움직이게 했다(작업자 요청). 물건 옮기기와 음성 판서(`board_write.py --auto`) 모두다. 모드 2는 그대로 Enter를 기다린다.
+  설정은 `robot_server.yaml`의 `real.ask`(false가 자동). 멈추려면 웹 취소나 server 탭 Ctrl+C, 위험하면 비상정지. 판서는 보드가 비었는지 확인하지 않으므로 요청하기 전에 눈으로 본다.
+  팀 요청서(05-1)의 "모드 1의 기본 Enter 확인 보존"과 달라졌다. 팀원에게 알려야 한다. 가짜 로봇 시험만 했고 실물은 시험 전이다.
 - 12-31 14:00 로봇 제어 프로그램이 기본으로 Enter를 기다리지 않게 했다(작업자 요청). 대상: `route_run`, `eraser_route`, `eraser_vision`, `desk_vision`, `book_vision`, `page_scan`, `pen_pick`, `book_pick`, `board_erase`, `robot_mode`(모드 1).
   움직이기 전마다 확인하려면 `--ask`를 붙인다. 전에 쓰던 `--auto`는 붙여도 되고 안 붙여도 같다. 위치, 관절, 파지 검사는 그대로다. 옛 `pen_pick.py`는 잡음 신호가 없어도 폭이 4.2 mm 이상이면 이어 간다.
-  그대로 둔 것: 웹과 음성으로 시킬 때(로봇 서버가 `--ask`를 붙인다. server 탭에서 Enter), 모드 2, `board_write.py`, 단계마다 y를 묻는 `pen_real_cycle.bash`. 가짜 로봇 시험만 했다.
+  그대로 둔 것: 모드 2, 단계마다 y를 묻는 `pen_real_cycle.bash`. 가짜 로봇 시험만 했다.
 - 12-31 12:10 집어 오기(`eraser_return`, `pen_return`)도 갖다주기처럼 피하게 했다. 실물 확인 전. 책과 보드 지우개는 안 바꿨다.
   지우개 제자리가 막혔거나 거기서 집게를 벌릴 수 없으면 나무 책상의 빈 옆자리(26 cm 안)에 놓는다. 다음 갖다주기는 그 자리에서 찾아 집는다.
   손의 카메라 쪽이 물건에 걸리면 집게를 180도 돌려 집는다(빈손으로 도는 한도를 100도에서 190도로 잠깐 늘린다. `pen_pick.py TURN_DEG`). 갖다주기에도 된다.

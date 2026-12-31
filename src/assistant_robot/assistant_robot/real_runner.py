@@ -215,11 +215,13 @@ class RealRunner:
     def command(self, task, mode, job):
         """자식 프로세스의 명령을 만든다. 통로 번호 자리는 follow가 채운다."""
         head = [str(self.python), str(self.root / 'scripts/action_bridge.py')]
-        if job.operation == 'WRITE':  # robot_mode.py의 write는 Enter 없이 쓰므로 확인과 취소를 받는 프로그램을 쓴다
-            return head, [job.task_id, job.step_id, 'board_write.py', 'cycle', '--', *job.lines]
+        auto = mode == 1 and not self.settings.get('ask', True)  # Enter 없이 이어서 움직인다
+        if job.operation == 'WRITE':  # robot_mode.py의 write는 취소와 진행 보고가 없으므로 따로 만든 프로그램을 쓴다
+            return head, [job.task_id, job.step_id, 'board_write.py', 'cycle',
+                          *(['--auto'] if auto else []), '--', *job.lines]
         if job.operation == 'RECOVER':
             return head, [job.task_id, job.step_id, 'recover_home.py', 'run']
-        _, program, *rest = self.programs.command(task, mode)
+        _, program, *rest = self.programs.command(task, mode, auto=auto)
         return (head,
                 [job.task_id, job.step_id, program, *rest, '--camera', self.settings['camera']])
 

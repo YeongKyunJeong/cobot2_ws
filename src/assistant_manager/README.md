@@ -98,10 +98,10 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 
 **음성 노드만 Docker로 분리할 때**는 [음성 Docker 실행 순서](../assistant_ai/README.md#도커에서-실행)를 따릅니다. 아래 작업 관리자 명령에 `ai:=false`를 추가하고 `voice:=true`를 유지합니다. 다른 터미널에서 `ros2 launch assistant_ai ai.launch.py voice:=false`로 해석 노드를 켜고, 음성은 `./scripts/cobot2-voice.sh run`으로 한 번만 실행합니다. 웹을 켠 다른 PC의 마이크와 스피커를 쓰려면 뒤에 `사용자@웹PC주소`를 붙입니다.
 
-**실제 로봇으로 실행하기** — 움직이기 전마다 사람이 Enter를 눌러야 해서 로봇 서버는 launch에 넣지 않고 로봇 PC의 터미널에서 따로 켭니다. 로봇 실물로는 아직 확인하지 않았습니다. 확인·취소·정지 방법은 [로봇 README](../assistant_robot/README.md)를 먼저 읽으세요.
+**실제 로봇으로 실행하기** — **요청하면 Enter 없이 바로 움직입니다(모드 1).** 로봇 서버는 바로 멈출 수 있게 launch에 넣지 않고 로봇 PC의 터미널에서 따로 켭니다. 로봇 실물로는 아직 확인하지 않았습니다. 확인·취소·정지 방법은 [로봇 README](../assistant_robot/README.md)를 먼저 읽으세요.
 
 ```bash
-# 1. 로봇 PC. 드라이버와 카메라를 켠 뒤 실행하고 이 터미널에서 Enter로 확인한다
+# 1. 로봇 PC. 드라이버와 카메라를 켠 뒤 실행한다. 움직이기 전마다 Enter로 확인하려면 뒤에 -p real.ask:=true
 bash scripts/robot_server.bash vision
 # 2. 작업 관리자 PC. 도메인 50, SUBNET, rmw_cyclonedds_cpp를 로봇 PC와 같게 맞춘다
 ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mode:=vision robot_server:=false voice:=true
@@ -206,7 +206,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | --- | --- | --- | --- |
 | 1 | `WAITING_USER` · `CONFIRM_PROBLEM` | 이번 세션에 채점한 문제에서 찾아 확인. 다시 촬영하지 않습니다 | "3번, 2x+3=11, 맞나요?" |
 | 2 | `SOLVING` · `SOLVE` | `ai/solve`에 풀이와 검산 요청 | 없음 |
-| 3 | `EXECUTING` · `WRITE` | 로봇에 `WRITE` 요청. 로봇 PC에서 **Enter 네 번**을 확인받습니다 | 해설의 첫 줄(시작 안내) |
+| 3 | `EXECUTING` · `WRITE` | 로봇에 `WRITE` 요청. **Enter 없이 바로 움직입니다** | 해설의 첫 줄(시작 안내) |
 | 4 | `EXECUTING` · `WRITING` | 판서. 답을 쓰기 시작하면 해설 시작 | 해설의 나머지 |
 | 5 | `EXECUTING` · `RETREATING` | 마카를 돌려놓고 HOME으로 이동 | 해설이 남았으면 계속 |
 

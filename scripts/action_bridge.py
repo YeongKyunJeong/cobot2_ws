@@ -8,7 +8,7 @@
     released(placed, width)  missing  end(code, why, stop, locked)
 받는 것: cancel 한 줄. 받는 통로가 닫히면 서버가 끝난 것이므로 바로 멈춘다.
 화면의 글을 읽어 단계를 추측하지 않는다. 로봇 프로그램의 함수가 실제로 그 일을 할 때만 보낸다.
-Enter 확인은 원래 프로그램 그대로 이 터미널에서 받는다. 대신 누르지 않는다.
+로봇 서버가 --auto를 붙이면 Enter를 기다리지 않는다(robot_server.yaml의 real.ask). 안 붙이면 원래 프로그램 그대로 이 터미널에서 받는다.
 """
 import argparse
 import importlib
@@ -102,7 +102,9 @@ class Bridge:
     def asking(self, ask):
         """Enter를 기다리는 함수를 감싼다. 앞서 눌러 둔 Enter는 버리고, 기다리는 동안 무엇을 묻는지 알린다."""
         def wrapped(text, *args, **more):
-            """원래 함수로 묻는다. 입력이 끝나면(EOF) 이유를 기억한다."""
+            """원래 함수로 묻는다. 입력이 끝나면(EOF) 이유를 기억한다. 자동이면 기다리지 않으므로 알릴 것이 없다."""
+            if getattr(sys.modules.get('book_pick'), 'AUTO', False):
+                return ask(text, *args, **more)
             termios.tcflush(sys.stdin, termios.TCIFLUSH)
             self.send('waiting', text=str(text).strip())
             try:
