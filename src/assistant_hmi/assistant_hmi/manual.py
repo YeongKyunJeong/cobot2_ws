@@ -14,6 +14,7 @@ from .mock_robot import AUTONOMOUS, MANUAL
 AXES = (*JOINTS, *TCP, 'HOME', 'GUIDE')   # GUIDE는 가짜 로봇에서 손으로 미는 흉내다.
 METHODS = ('JOG', 'TEACH')                 # 버튼 조작, 직접교시
 SLOW_LIMIT = 250   # 사람이 가까이 있는 수동 조작의 속도 상한(mm/초). 설정이 이보다 빠르면 시작하지 않는다.
+NO_ROBOT = '모의 작업 관리자와 시험하는 실행(--test)이라 로봇이 없습니다. 실제 로봇은 옵션 없이 켜세요.'
 KEEP = 1000        # 끝난 조작을 기억하는 수. 늦게 도착한 신호가 로봇을 다시 움직이지 않게 한다.
 
 
@@ -51,7 +52,7 @@ class ManualControl:
                 'locked': self.robot.inhibited, 'gate': self.gate(), 'speeds': self.speeds,
                 'position': dict(zip((*JOINTS, *TCP), self.robot.position))}
 
-    def switch(self, on):
+    async def switch(self, on):
         """수동 모드를 켜거나 끈다. 자동 작업이 끝나지 않았으면 켤 수 없다."""
         if on and self.manager.active:
             raise ManualError('자동 작업이 진행 중입니다. 작업을 취소한 뒤 켜세요.')
@@ -62,7 +63,7 @@ class ManualControl:
         logging.warning('수동 모드 %s', '켜짐' if on else '꺼짐')
         self.notify()
 
-    def choose(self, method):
+    async def choose(self, method):
         """버튼 조작과 직접교시를 바꾼다. 로봇은 움직이지 않는다.
 
         두산의 수동 모드(ROBOT_MODE_MANUAL)는 조그와 직접교시에 함께 쓰이고 switch에서 이미 바꿨다.
@@ -128,7 +129,8 @@ class ManualControl:
         while self.current and self.current[0] == motion_id:
             left = self.last_signal + self.timeout - time.monotonic()
             if left <= 0 or not self.robot.moving:
-                self._finish('LOST' if left <= 0 else 'LIMIT' if self.robot.limited else 'DONE')
+                self._finish('LOST' if left <= 0 else 'LIMIT' if self.robot.limited
+                             else 'FAILED' if self.robot.failed else 'DONE')
                 return self.notify()
             await asyncio.sleep(min(left, 0.05))
 
@@ -145,7 +147,7 @@ class ManualControl:
             self._remember(self.current[0], reason)
             self.current = None
 
-    def stop_now(self):
+    async def stop_now(self):
         """어떤 모드에서든 로봇을 멈추고, 해제할 때까지 모든 동작을 막는다."""
         self._finish('STOPPED')
         self.method = 'JOG'
@@ -155,7 +157,7 @@ class ManualControl:
                 self.robot.lock()
             self.notify()
 
-    def unlock(self):
+    async def unlock(self):
         """현장을 확인한 관리자의 요청으로 정지를 해제한다. 로봇은 움직이지 않는다."""
         if not self.on and not self.manager.active:    # 보류 중에는 수동 모드를 켤 수 없어 바로 해제한다.
             raise ManualError('수동 모드를 먼저 켜세요.')
@@ -167,7 +169,7 @@ class ManualControl:
         logging.warning('관리자가 로봇 정지를 해제함')
         self.notify()
 
-    def grip(self, opened):
+    async def grip(self, opened):
         """움직이지 않을 때만 그리퍼를 열거나 닫는다."""
         self._require_ready()
         if self.method == 'TEACH':
@@ -185,10 +187,12 @@ class ManualControl:
 
 
 class NoManualControl:
-    """로봇과 연결하지 않고 팀의 작업 관리자만 쓸 때 ManualControl 대신 모든 조작을 거절한다.
+    """팀의 모의 작업 관리자와 시험할 때 ManualControl 대신 모든 조작을 거절한다.
 
     가짜 로봇을 움직이면 실제 로봇이 움직이거나 멈춘 것으로 잘못 알 수 있어 흉내도 내지 않는다.
     """
+
+    on = False
 
     def __init__(self, config, manager):
         """화면에 보일 속도 설정과 작업 관리자를 보관한다."""
@@ -203,22 +207,26 @@ class NoManualControl:
         """관리자 화면이 모든 조작 버튼을 잠그도록 꺼진 상태를 반환한다."""
         return {'available': False, 'on': False, 'method': 'JOG', 'guided': False,
                 'can_pretend': False, 'moving': '', 'locked': False, 'gate': self.gate(),
-                'speeds': self.speeds, 'position': {}}
+                'speeds': self.speeds, 'position': {}, 'problem': NO_ROBOT}
 
-    def _refuse(self, *_):
+    async def _refuse(self, *_):
         """조작을 거절하고 이유를 알린다."""
-        raise ManualError('로봇 제어부와 연결돼 있지 않아 조작할 수 없습니다.')
+        raise ManualError(NO_ROBOT)
 
-    switch = choose = hold = unlock = grip = _refuse
+    switch = choose = unlock = grip = _refuse
+
+    def hold(self, *_):
+        """이동을 거절하고 이유를 알린다."""
+        raise ManualError(NO_ROBOT)
 
     def release(self, motion_id):
         """움직이는 조작이 없으므로 손을 뗐다는 신호는 할 일이 없다."""
 
-    def stop_now(self):
+    async def stop_now(self):
         """로봇을 멈출 수 없으므로 작업 취소만 요청하고, 정지는 실패로 알린다."""
         if self.manager.can_cancel:
             self.canceling = asyncio.create_task(self.manager.cancel(self.manager.state['task_id']))
-        raise ManualError('로봇 제어부와 연결돼 있지 않아 정지를 전달하지 못했습니다. '
+        raise ManualError('시험 실행이라 로봇에 정지를 전달하지 못했습니다. '
                           '현장의 비상정지 버튼을 누르세요.')
 
     async def close(self):

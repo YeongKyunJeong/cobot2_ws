@@ -33,6 +33,7 @@ from .mock_manager import MockTaskManager
 from .mock_robot import MockRobot
 from .operator_api import add_operator_routes
 from .operator_view import operator_view
+from .real_robot import RealControl, RealRobot
 from .records import connect
 from .replies import REASONS, checked, stream
 from .ros_manager import RosTaskManager
@@ -65,19 +66,21 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
     tokens = {}   # 로그인 쿠키마다 {student_id, name, login_id}. 백엔드를 끄면 모두 로그아웃된다.
     limits = load_yaml('analysis.yaml')
 
-    async def robot_busy():
-        """로봇이나 카메라를 지금 끄면 안 되는 이유를 반환한다. 꺼도 되면 빈 문자열이다."""
+    async def robot_busy(then='꺼 주세요'):
+        """로봇을 지금 끄거나 수동으로 움직이면 안 되는 이유를 반환한다. 괜찮으면 빈 문자열이다."""
         manager = app.state.service.manager
+        if app.state.service.manual.on:
+            return f'관리자가 로봇을 수동으로 조작하고 있어요. 끝난 뒤 {then}'
         if manager.active:
-            return '작업이 진행 중이에요. 작업이 끝난 뒤 꺼 주세요'
+            return f'작업이 진행 중이에요. 작업이 끝난 뒤 {then}'
         if app.state.motion.is_running():
-            return '모드 2가 로봇을 쓰고 있어요. 끝난 뒤 꺼 주세요'
+            return f'모드 2가 로봇을 쓰고 있어요. 끝난 뒤 {then}'
         before = manager.sensors.pose()
         for _ in range(8):
             await asyncio.sleep(0.1)
             now = manager.sensors.pose()
             if before and now and max(abs(a - b) for a, b in zip(before, now)) > 0.05:
-                return '로봇이 움직이고 있어요. 멈춘 뒤 꺼 주세요'
+                return f'로봇이 움직이고 있어요. 멈춘 뒤 {then}'
             before = before or now
         return ''
 
@@ -89,9 +92,14 @@ def create_app(store, config, mock_config, operator_key, graph, problems, sim=No
             service.on_student = student_topic.send
         if ros_manager:
             service.manager = ros_manager
-            service.manual = NoManualControl(settings, ros_manager)
+            real = ros_manager.mode == 'REAL'
+            service.manual = RealControl(
+                settings, RealRobot(settings, ros_manager.node, ros_manager.sensors), ros_manager, service.notify,
+                lambda: robot_busy('켜 주세요')) if real else NoManualControl(settings, ros_manager)
             service.start()
             await ros_manager.start(service)
+            if real:
+                service.manual.start()
             service.devices = Devices(ros_manager.sensors, robot_busy, service.notify)
             service.devices.start()
             return None
