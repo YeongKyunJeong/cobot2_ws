@@ -8,6 +8,16 @@ VERBS = {'FETCH': 'fetch', 'RETURN': 'tidy'}  # 물건 이름이 필요한 의�
 KEYWORDS = (*INTENTS, 'prepare', 'math', *ITEMS, *VERBS.values(), 'filler')  # 설정에서 읽는 단어 목록
 
 
+# 힌트·풀이 문장 앞에 붙는 쪽. '142쪽', '142 페이지의', '왼쪽 페이지에 있는'
+PAGE = re.compile(r'\s*(?:(?:왼쪽|오른쪽)(?:\s*페이지)?|\d+\s*(?:쪽|페이지))(?:\s*(?:에\s*있는|에서|의|에))?[\s,.]*')
+
+
+def split_page(text):
+    """(문장 앞에 말한 쪽, 나머지 문장)을 반환한다. 쪽을 말하지 않았으면 앞이 빈 글이다. 예: '142쪽 5번 풀어 줘' → ('142쪽 ', '5번 풀어 줘')"""
+    found = PAGE.match(text)
+    return (found[0], text[found.end():]) if found else ('', text)
+
+
 def either(words):
     """단어 목록 중 하나와 맞는 정규식을 반환한다. 겹치면 긴 단어를 먼저 맞춘다."""
     return '|'.join(re.escape(word) for word in sorted(words, key=len, reverse=True))
@@ -31,11 +41,12 @@ def match_sentence(text, sentences):
 def ask_number(text, keywords):
     """문항 번호만 빠진 힌트·풀이 문장이면 ('number', 번호 자리가 N인 명령 문장)을, 아니면 None을 반환한다.
 
-    'number'는 번호를 묻는 안내 음성의 이름이다.
+    'number'는 번호를 묻는 안내 음성의 이름이다. 앞에 말한 쪽은 명령 문장에도 남긴다.
     """
+    page, text = split_page(text)
     for sentence in (*keywords['HINT'], *keywords['SOLVE']):
         if match_sentence(text, [sentence.replace('N번', '')])[0]:
-            return 'number', sentence
+            return 'number', page + sentence
     return None
 
 
@@ -74,6 +85,27 @@ def find_page(text):
     return sides[0] if len(sides) == 1 and not re.search('말고|아니|아냐|아뇨', text) else ''
 
 
+def ask_tidy(text, keywords):
+    """무엇을 정리할지 빠진 "정리해 주세요"면 ('tidy_items', 물건 자리가 ITEMS인 명령 문장)을, 아니면 None을 반환한다.
+
+    'tidy_items'는 어떤 것을 정리할지 묻는 안내 음성의 이름이다. "다 정리해 주세요"는 묻지 않는다.
+    """
+    if match_sentence(text, keywords['CLEANUP'])[0] and not re.match(r'\s*(다|전부|모두)', text):
+        return 'tidy_items', 'ITEMS 정리해 주세요'
+    return None
+
+
+def find_tidy(text, keywords):
+    """어떤 것을 정리할지 물은 뒤의 대답에서 명령 문장의 ITEMS 자리에 넣을 말을 반환한다. 알 수 없으면 빈 문자열이다.
+
+    "다요", "둘 다"는 '다'이고, "펜이요"는 '펜'이다. 물건 이름과 조사 외에 다른 말이 섞이면 인정하지 않는다.
+    """
+    text = re.sub(r'\s*(이요|요|이에요|예요|입니다)?[\s,.!?~]*$', '', text)
+    if re.fullmatch(r'\s*((둘|셋|전부|모두)\s*)?다|\s*(전부|모두)', text):
+        return '다'
+    return text.strip() if find_items(f'{text} {keywords["tidy"][0]}', keywords, 'tidy') else ''
+
+
 def find_items(text, keywords, verb):
     """물건을 달라거나(verb가 fetch) 정리해 달라는(tidy) 문장이면 말한 순서대로 물건 이름 목록을, 아니면 빈 목록을 반환한다.
 
@@ -95,11 +127,13 @@ def interpret(text, keywords):
     keywords는 KEYWORDS를 키로 하는 단어 목록이다.
     아는 명령이 아니면 UNKNOWN이다. 과목과 번호가 없으면 빈 문자열이다.
     물건 목록은 FETCH(말한 물건만 가져오기)와 RETURN(말한 물건만 정리)일 때만 채운다.
-    "공부 준비해 주세요"는 STUDY_ITEMS를 모두 달라는 FETCH다. 물건 이름 없는 "정리해 주세요"는 가져온 물건을 모두 정리하는 CLEANUP이다.
+    "공부 준비해 주세요"는 STUDY_ITEMS를 모두 달라는 FETCH다. 물건 이름 없는 "다 정리해 주세요"는 펜과 지우개를 모두 정리하는 CLEANUP이다.
+    "정리해 주세요"도 CLEANUP이지만, 음성에서는 보내기 전에 어떤 것을 정리할지 먼저 묻는다(ask_tidy).
     """
     subject = 'math' if any(word in text for word in keywords['math']) else ''
     for intent in INTENTS:
-        matched, number = match_sentence(text, keywords[intent])
+        # 쪽 번호는 문장에 그대로 남아 작업 관리자가 어느 쪽인지 찾는다(question.find_said_page)
+        matched, number = match_sentence(split_page(text)[1] if intent in ('HINT', 'SOLVE') else text, keywords[intent])
         if matched:
             return intent, subject, number, []
     if match_sentence(text, keywords['prepare'])[0]:

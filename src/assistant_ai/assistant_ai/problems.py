@@ -90,15 +90,12 @@ def find_numbers(image, ink, config):
         abs(mark[2] - other[2]) < digit and abs(mark[3] - other[3]) < digit for other in marks)]
 
 
-def read_marks(image, marks, read):
-    """후보마다 read(사진)로 글자를 읽어 두 자리 숫자인 것만 [(번호, 후보)]로 반환한다."""
-    found = []
-    for x0, y0, x1, y1 in marks:
-        patch = image[max(y0 - 6, 0):y1 + 6, max(x0 - 8, 0):x1 + 4]
-        text = read(cv2.resize(patch, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC))
-        if match := re.fullmatch(r'\s*(\d\d)[\s.,]*', text):  # "[05~07]" 같은 안내는 괄호가 있어 빠진다
-            found.append((int(match[1]), (x0, y0, x1, y1)))
-    return found
+def read_marks(image, marks, read_many):
+    """후보의 글자를 read_many(사진 목록)로 한 번에 읽어 두 자리 숫자인 것만 [(번호, 후보)]로 반환한다."""
+    patches = [image[max(y0 - 6, 0):y1 + 6, max(x0 - 8, 0):x1 + 4] for x0, y0, x1, y1 in marks]
+    texts = read_many([cv2.resize(patch, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC) for patch in patches])
+    # "[05~07]" 같은 안내는 괄호가 있어 빠진다
+    return [(int(match[1]), mark) for mark, text in zip(marks, texts) if (match := re.fullmatch(r'\s*(\d\d)[\s.,]*', text))]
 
 
 def pick_chain(numbers, shift, step):
@@ -185,21 +182,18 @@ def find_rows(ink, digit):
     return [(int(rows[0]), int(rows[-1]) + 1) for rows in groups if rows[-1] - rows[0] >= 0.4 * digit]
 
 
-def extend_parts(problem, image, ink, read, config):
+def extend_parts(problem, image, ink, read_many, config):
     """단의 맨 아래 문제에 (1)이 있으면 (2), (3)이 나올 때까지 아래로 늘린 Problem을 반환한다.
 
     소문항 사이에는 풀이 칸이 있어 빈 줄만 보면 (1)에서 끝난 것으로 잘못 안다. (1)만 보이면 (2)가 화면 밖에 있는 것이다.
     """
     left, top, right, bottom = problem.box
     digit = problem.mark[3] - problem.mark[1]
-    strip, last = ink[:, left:right], 0
-    for start, end in find_rows(strip[problem.mark[3]:], digit):
-        start, end = start + problem.mark[3], end + problem.mark[3]
-        if end - start > 1.6 * digit:
-            continue
-        middle, half = (start + end) / 2, 0.8 * digit
-        patch = image[max(int(middle - half), 0):int(middle + half), left:left + int(4 * digit)]
-        text = read(cv2.resize(patch, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+    strip, last, half = ink[:, left:right], 0, 0.8 * digit
+    rows = [(start + problem.mark[3], end + problem.mark[3]) for start, end in find_rows(strip[problem.mark[3]:], digit) if end - start <= 1.6 * digit]
+    patches = [image[max(int((start + end) / 2 - half), 0):int((start + end) / 2 + half), left:left + int(4 * digit)] for start, end in rows]
+    texts = read_many([cv2.resize(patch, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC) for patch in patches])
+    for (start, end), text in zip(rows, texts):
         number = last + 1
         # (1) 다음의 (2)는 흐리면 ②로 읽히기도 한다. 처음부터 받으면 선택지 ①을 소문항으로 잘못 본다
         if not re.match(rf'\s*\({number}\)' + (f'|\\s*{chr(0x245F + number)}' if last else ''), text):
@@ -259,17 +253,18 @@ def set_sides(problems, fold, side, config):
     return [problem._replace(page=int(problem.page > 0 or problem.mark[0] >= third)) for problem in problems]
 
 
-def cut_problems(image, read, config, side=None):
+def cut_problems(image, read, config, side=None, read_many=None):
     """사진 한 장을 받아 [(Problem, 자른 사진)]을 반환한다. read는 자른 사진(BGR)을 받아 글자를 돌려주는 함수다.
 
+    read_many는 번호와 (1) 후보의 사진 목록을 한 번에 읽는 함수다. 없으면 read로 하나씩 읽는다.
     side는 로봇이 찍는 쪽('left', 'right')이다. 주지 않으면 page는 화면에서 센 순서다.
     """
-    ink = find_ink(image, config)
-    problems = split_problems(read_marks(image, find_numbers(image, ink, config), read), ink, config)
+    ink, read_many = find_ink(image, config), read_many or (lambda patches: [read(patch) for patch in patches])
+    problems = split_problems(read_marks(image, find_numbers(image, ink, config), read_many), ink, config)
     for index, problem in enumerate(problems):
         if not any(other.box[1] > problem.box[1] and other.box[0] < problem.box[2] and other.box[2] > problem.box[0]
                    for other in problems):
-            problems[index] = extend_parts(problem, image, ink, read, config)
+            problems[index] = extend_parts(problem, image, ink, read_many, config)
     if side:
         problems = set_sides(problems, find_fold(image, config, side), side, config)
     return [(problem, image[problem.box[1]:problem.box[3], problem.box[0]:problem.box[2]]) for problem in problems]

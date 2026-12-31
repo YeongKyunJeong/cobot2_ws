@@ -113,10 +113,10 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 
 - 품목마다 로봇에 `FETCH_ITEM` 또는 `RETURN_ITEM`을 한 번만 요청합니다. 찾기부터 놓기, 물러나기까지는 로봇이 맡습니다. 로봇의 진행 단계는 `TaskState.stage`에 나옵니다.
 - 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. "펜 다시 가져다줘"처럼 [manager.yaml](config/manager.yaml)의 `again_words`가 들어 있으면 기록과 상관없이 가지러 갑니다.
-- **펜과 지우개는 가져온 기록이 없어도 로봇이 책상에서 찾아 정리합니다.** 사람이 손으로 꺼낸 물건도 정리됩니다. "정리해 주세요"는 책상이 비어 있어도 로봇이 찾으러 움직입니다. 다만 로봇이 돌려놓은 뒤 사람이 다시 꺼낸 물건은 "펜 정리해 주세요"처럼 이름을 말해야 다시 찾습니다.
+- **펜과 지우개는 가져온 기록이 없어도 로봇이 책상에서 찾아 정리합니다.** 사람이 손으로 꺼낸 물건도 정리됩니다. "다 정리해 주세요"는 "펜이랑 지우개 정리해 주세요"처럼 **펜, 지우개 순서로** 움직이며, 책상이 비어 있어도 찾으러 갑니다. 로봇이 이미 돌려놓은 물건은 건너뜁니다. 다만 로봇이 돌려놓은 뒤 사람이 다시 꺼낸 물건은 "펜 정리해 주세요"처럼 이름을 말해야 다시 찾습니다.
 - 정리할 물건을 찾지 못하면 하나만 말했을 때는 `NOT_FOUND`로 끝내고, 전체 정리에서는 넘어간 뒤 "펜은 찾지 못해 넘어갔습니다."처럼 `detail`에 남깁니다. 이미 제자리에 있으면(로봇 서버의 `ALREADY_IN_PLACE`) 완료로 봅니다. 가려졌거나 집을 수 없는 곳에 있는 물건도 확인하지 못할 수 있으니 책상을 눈으로 확인하세요.
 - 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
-- **책 반납은 지원하지 않습니다.** 펜과 지우개만 정리하고 책은 `unresolved_ids`에 남겨 `NOT_IMPLEMENTED`로 끝냅니다. 따라서 책을 가져온 세션은 "정리해 주세요"로 닫히지 않습니다. 새 세션이 필요하면 현장을 확인하고 다시 시작합니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
+- **책 반납은 지원하지 않습니다.** "다 정리해 주세요"는 책을 책상에 둔 채 펜과 지우개만 정리하고 `SUCCEEDED`로 끝내며 세션도 닫습니다. 전에는 책을 가져온 날이면 늘 실패로 끝났습니다. "수학책 정리해 주세요"처럼 책을 직접 말하면 `NOT_IMPLEMENTED`입니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
 - 로봇 상태가 `server_lost_seconds` 동안 새로 오지 않거나 결과와 상태가 다르면 `BLOCKED`로 두고 다음 품목을 보내지 않습니다. 성공은 같은 `task_id`·`step_id`의 상태가 `READY`이고 `can_execute=true`일 때만 인정합니다.
 - 채점, 힌트, 풀이는 `voice:=true`일 때만 됩니다. 아니면 `NOT_IMPLEMENTED`입니다.
 
@@ -171,7 +171,7 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 
 - **시작 전 확인:** 촬영 프로그램이나 채점 노드가 꺼져 있으면 물러나라고 말하기 전에 `ROBOT_NOT_READY`나 `SERVER_UNAVAILABLE`로 끝냅니다. 로봇 서버가 켜져 있고 로봇이 물건을 들었거나 정지 상태면 `BLOCKED`입니다.
 - **취소:** 촬영 프로그램에 취소가 없어, 촬영 중에 취소하면 다 찍고 돌아온 뒤 `CANCELED`가 됩니다. 위험하면 비상정지를 누릅니다. 채점 중 취소는 바로 멈춥니다.
-- **채점 중 안내:** 촬영이 끝났는데 채점이 `grade_notice_seconds`(30초) 안에 끝나지 않으면 "채점 중입니다."라고 말하고, 끝날 때까지 같은 간격으로 되풀이합니다. 채점은 1분 넘게 걸리는데 아무 말이 없으면 로봇이 멈춘 것으로 보이기 때문입니다. 2026-12-30에 잰 채점 시간(95초, 141초)이면 서너 번 말합니다. 30초는 **임시값**이며 실제로 들어 보고 정합니다. 결과가 나오면 하던 안내를 끊고 결과를 말합니다.
+- **채점 중 안내:** 촬영이 끝났는데 채점이 `grade_notice_seconds`(30초) 안에 끝나지 않으면 "채점 중입니다."라고 말하고, 끝날 때까지 같은 간격으로 되풀이합니다. 채점이 길어지는데 아무 말이 없으면 로봇이 멈춘 것으로 보이기 때문입니다. 2026-12-31에 잰 시간(16~25초)이면 한 번도 말하지 않거나 한 번 말합니다. 30초는 **임시값**이며 실제로 들어 보고 정합니다. 결과가 나오면 하던 안내를 끊고 결과를 말합니다.
 - **실패:** 촬영하지 못했으면 `SCAN_FAILED`이고 이유는 `detail`에 있습니다. 촬영 프로그램이 도중에 꺼지거나 `scan_limit_seconds`(240초) 안에 끝나지 않으면 로봇이 멈췄는지 알 수 없으므로 `BLOCKED`, `ROBOT_LOST`로 둡니다. 2026-12-30 실제 촬영은 돌아오기까지 한 쪽에 1분 5~20초 걸렸습니다.
 - **토픽:** 이름은 [manager.yaml](config/manager.yaml)의 `scan_topic`에 있고 `page_scan.py`, `page_scan_wait.py`에 적힌 이름과 같아야 합니다. 시험이 이를 검사합니다. 로봇 담당이 임시로 정한 이름이라 바뀔 수 있습니다.
 
@@ -185,10 +185,11 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 | 같은 힌트를 또 부탁 | 다시 말하고 `code`를 `HINT_REPEATED`로 둠 | 위와 같음 |
 | 번호를 말하지 않았거나 그 쪽에 없는 번호 | `WAITING_USER`. 힌트가 있는 번호 가운데 고르게 함 | "몇 번 힌트를 드릴까요?" |
 | 채점한 적이 없음 | `WAITING_USER`. "네"면 같은 작업에서 채점을 시작 | "먼저 채점할까요?" |
+| "142쪽 5번 힌트 주세요"인데 142쪽을 채점하지 않음 | `WAITING_USER`. "네"면 채점을 시작 | "142쪽은 아직 채점하지 않았어요. 먼저 채점할까요?" |
 | 맞은 문항이거나 힌트를 만들지 못함 | `FAILED`, `NO_HINT` | "2번은 이미 맞은 문제예요." |
 
 - **공개 시점:** 채점 결과를 발행할 때는 `hint`를 비웁니다. 힌트가 있는지는 요청하기 전에 알 수 없습니다.
-- **두 쪽을 채점했을 때:** 쪽마다 따로 보관하고, 같은 번호가 있으면 가장 최근에 채점한 쪽의 힌트를 말합니다. 같은 쪽을 다시 채점하면 새 결과로 바꿉니다.
+- **두 쪽을 채점했을 때:** 쪽마다 따로 보관하고, 같은 번호가 있으면 가장 최근에 채점한 쪽의 힌트를 말합니다. "142쪽 5번"처럼 쪽을 말하면 그 쪽의 힌트만 찾습니다. 같은 쪽을 다시 채점하면 새 결과로 바꿉니다.
 - **지우는 때:** 학습 세션이 바뀌면 이전 힌트를 쓰지 않습니다. 작업 관리자를 다시 켜도 사라집니다.
 
 ## 교재 준비와 정리 시험
@@ -228,14 +229,16 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 
 | 순서 | `phase` · `stage` | 하는 일 | 말 |
 | --- | --- | --- | --- |
-| 1 | `WAITING_USER` · `CONFIRM_PROBLEM` | 이번 세션에 채점한 문제에서 찾아 확인. 다시 촬영하지 않습니다 | "3번, 2x+3=11, 맞나요?" |
+| 1 | `WAITING_USER` · `CONFIRM_PROBLEM` | 이번 세션에 채점한 문제에서 찾아 확인. 다시 촬영하지 않습니다 | "3번, 2x+3=11, 맞나요?" 문장으로 된 문제는 "141쪽 13번 문제, 맞나요?" |
 | 2 | `SOLVING` · `SOLVE` | `ai/solve`에 풀이와 검산 요청 | 없음 |
 | 3 | `EXECUTING` · `WRITE` | 로봇에 `WRITE` 요청. **Enter 없이 바로 움직입니다** | 해설의 첫 줄(시작 안내) |
+| 3-1 | `EXECUTING` · `WIPING` | **보드에 글씨가 남아 있을 때만** 지우개로 지우기 | "기존 판서를 지울게요." |
 | 4 | `EXECUTING` · `WRITING` | 판서. 답을 쓰기 시작하면 해설 시작 | 해설의 나머지 |
 | 5 | `EXECUTING` · `RETREATING` | 마카를 돌려놓고 HOME으로 이동 | 해설이 남았으면 계속 |
 
 - 실제 로봇은 `SUCCEEDED`, 모의 로봇은 `PREVIEWED`로 끝납니다. 둘이 뒤바뀐 결과가 오면 `MODE_MISMATCH`로 보류합니다.
-- 두 쪽에 같은 번호가 있으면 왼쪽인지 오른쪽인지 묻습니다. "왼쪽 3번 풀어 주세요"처럼 말하면 묻지 않습니다.
+- 두 쪽에 같은 번호가 있으면 왼쪽인지 오른쪽인지 묻습니다. "왼쪽 3번 풀어 주세요"나 "142쪽 3번 풀어 주세요"처럼 말하면 묻지 않습니다.
+- 쪽을 말했는데 그 쪽을 채점하지 않았으면 "142쪽은 아직 채점하지 않았어요. 먼저 채점할까요?"라고 묻습니다. 다른 쪽의 같은 번호를 대신 풀지 않습니다. 쪽 번호를 읽지 못한 채점 결과가 있으면 번호로 찾고 식을 확인받습니다.
 - 번호가 없거나, 채점한 쪽에 없거나, 식이 틀렸다고 답하면 번호를 고르게 합니다. 식을 잘못 읽었으면 여기서 "다시 채점"을 고릅니다.
 - 채점한 적이 없으면 먼저 채점할지 묻습니다. 채점이 끝나면 풀이를 다시 요청해야 합니다.
 - 검산하지 못한 풀이는 쓰지도 말하지도 않습니다. 쓸 수식이 없는 문제(일부 ○×)는 말로만 풀이하고 `SUCCEEDED`로 끝냅니다.
@@ -252,7 +255,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 
 ## 화면·음성 담당이 알아 둘 규칙
 
-- `stage`는 `INTERPRET`, `READ_PAGE`, `SELECT_INTENT`, `SELECT_PROBLEM`, `CONFIRM_PROBLEM`, `SOLVE`, `WRITE`입니다. 물품 작업은 `VIEW`, `LOCATE`, `INVENTORY`, `SELECT_ITEM`, `TRANSFER`, `VERIFY`, `RETREATING`, `CLOSE_BOOK`, `WAIT_ROBOT_READY`를 더 사용합니다. `voice_robot.launch.py`에서는 `FETCH_ITEM`·`RETURN_ITEM`으로 시작해 로봇이 알린 `OBSERVING`, `GRASPING`, `MOVING`, `PLACING`, `VERIFYING`, `RETREATING`이 나옵니다. 판서는 `WRITE`로 시작해 `WRITING`, `RETREATING`이 나옵니다. 이때 `phase`는 `EXECUTING`입니다. 끝난 작업에는 마지막 단계가 남아 어디서 끝났는지 알 수 있습니다.
+- `stage`는 `INTERPRET`, `READ_PAGE`, `SELECT_INTENT`, `SELECT_PROBLEM`, `CONFIRM_PROBLEM`, `SOLVE`, `WRITE`입니다. 물품 작업은 `VIEW`, `LOCATE`, `INVENTORY`, `SELECT_ITEM`, `TRANSFER`, `VERIFY`, `RETREATING`, `CLOSE_BOOK`, `WAIT_ROBOT_READY`를 더 사용합니다. `voice_robot.launch.py`에서는 `FETCH_ITEM`·`RETURN_ITEM`으로 시작해 로봇이 알린 `OBSERVING`, `GRASPING`, `MOVING`, `PLACING`, `VERIFYING`, `RETREATING`이 나옵니다. 판서는 `WRITE`로 시작해 (지울 글씨가 있으면 `WIPING`,) `WRITING`, `RETREATING`이 나옵니다. 이때 `phase`는 `EXECUTING`입니다. 끝난 작업에는 마지막 단계가 남아 어디서 끝났는지 알 수 있습니다.
 - 접수한 요청을 같은 내용으로 다시 보내면 처음 결과를 반환합니다. 거절한 요청은 기록하지 않으므로 `BUSY`가 풀린 뒤 같은 `request_id`로 다시 보낼 수 있습니다.
 - `WAIT_ROBOT_READY`는 책을 닫았다는 답을 받은 뒤 차단 해제를 기다리는 상태입니다. `WAITING_USER`이지만 질문과 선택지가 비어 있고 취소할 수 있습니다.
 - `current_object_id`, `completed_ids`, `unresolved_ids`에는 `math_book` 같은 품목 이름을 넣습니다. `book_7` 같은 개별 ID는 관측·동작 목표에만 씁니다.

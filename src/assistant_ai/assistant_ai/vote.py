@@ -9,6 +9,7 @@ import numpy as np
 from assistant_ai.answer import find_answer, find_work, is_long
 from assistant_ai.equation import solve_problem
 from assistant_ai.multiple import join_multiple, split_multiple
+from assistant_ai.process import hide_labels
 from assistant_ai.written import split_story
 
 # image는 자른 문제 사진, digit은 번호 글자의 높이, wide는 번호의 폭(픽셀), sharp는 식의 선명도, name은 사진 이름, notice는 번호 바로 위 사진(없으면 None),
@@ -101,7 +102,7 @@ def tidy(text, number):
     # 줄 끝의 '때'가 책이 접힌 곳이나 사진 끝에 걸리면 빠지거나 '^d'로 읽힌다(132쪽 20번)
     text = re.sub(r'(해가\s*x\s*=[^\n가-힣]*\d\s*일)(?!\s*때)[^\n가-힣]*\n\s*(?=상수)', r'\1 때,\n', text)
     text = split_beside(text)
-    return re.sub(r' +', ' ', re.sub(r'\(\s*\)|(?<=[^가-힣,.?]) (?=[^가-힣\[])', '', text)).strip()
+    return hide_labels(re.sub(r' +', ' ', re.sub(r'\(\s*\)|(?<=[^가-힣,.?]) (?=[^가-힣\[])', '', text)).strip())
 
 
 def vote(texts):

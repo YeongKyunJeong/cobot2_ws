@@ -21,8 +21,8 @@ from assistant_ai.vote import UNREAD, read_shots, vote_answer
 from assistant_ai.written import match_values, read_values, say_values, split_story
 
 # state는 GradeResult.grade_state(CORRECT, INCORRECT, BLANK, UNCERTAIN), answer는 계산한 정답('' 이면 계산하지 않음), reason은 UNCERTAIN인 이유, hint는 hint.Hint,
-# kind는 안내문이 묻는 것(equation.ASKS의 이름)이다
-Grade = namedtuple('Grade', 'state answer reason hint kind', defaults=[Hint(), ''])
+# kind는 안내문이 묻는 것(equation.ASKS의 이름), words는 안내문의 글이다
+Grade = namedtuple('Grade', 'state answer reason hint kind words', defaults=[Hint(), '', ''])
 MARKS = ('O', 'X')
 UNFINISHED = '풀다 만 문제'  # 답은 없지만 쓴 데까지는 맞게 풀었을 때의 이유
 CANNOT = '풀 수 없는 문제'
@@ -111,6 +111,8 @@ def needs_notice(reading):
         return True
     if re.search('[a-z]', reading.text) and '=' not in reading.text and not re.search('[가-힣]', reading.text):
         return True  # '3x+5'는 간단히 하기, 식의 값, 차수처럼 여러 가지를 물을 수 있다
+    if not re.search('[시지][오요]|\\?|=', reading.text) and solve_problem(reading.text) is None:
+        return True  # '(3, -2)', '12, 18'처럼 무엇을 묻는지 글에 없고 계산기가 모르는 것
     unsolved = reading.answer == '' or reading.reason == UNREAD
     return unsolved and not re.search('구하[시지]|,', reading.text) and bool(re.search('[=a-z]', reading.text))
 
@@ -138,17 +140,26 @@ def fill_answer(reading, shots, look, config):
     return reading._replace(answer=answer, reason='' if answer is not None else UNREAD, pairs=[*reading.pairs, *((reading.text, one) for one in seen)])
 
 
-def grade_page(shots, read, config, look=None, tell=None):
+def read_page(shots, read, config, look=None, each=map):
+    """{번호: [Shot]}의 문제와 답을 읽어 {번호: Reading}을 반환한다. 인자는 grade_page와 같다."""
+    def read_number(number):
+        """문제 하나를 읽어 Reading을 반환한다."""
+        reading = read_shots(shots[number], number, read, config, lambda shot: wipe_written(shot, config))
+        return fill_answer(reading, shots[number], look, config) if look else reading
+
+    return dict(zip(sorted(shots), each(read_number, sorted(shots))))
+
+
+def grade_page(shots, read, config, look=None, tell=None, each=map):
     """한 쪽의 {번호: [Shot]}을 읽고 채점해 {번호: (Reading, Grade)}를 반환한다. read는 vote.read_shots와 같다.
 
     look은 자른 사진을 그대로 읽는 함수다. 없으면 객관식과 문장 문제의 답을 찾지 않는다. tell은 grade와 같다.
+    each는 map처럼 여러 문제를 처리하는 함수다. together.Together.each를 주면 여러 문제를 동시에 읽는다.
     """
-    readings = {number: read_shots(taken, number, read, config, lambda shot: wipe_written(shot, config)) for number, taken in sorted(shots.items())}
-    if look:
-        readings = {number: fill_answer(reading, shots[number], look, config) for number, reading in readings.items()}
+    readings = read_page(shots, read, config, look, each)
     asked = find_notices(shots, [number for number, reading in readings.items() if needs_notice(reading)], read, config)
     # 식이나 수만 있는데 '값을 구하시오'라고만 읽혔으면 조건('x=3일 때')을 놓친 것이다
-    kinds = {number: OTHER if number in asked and not asked[number] and '=' not in reading.text else asked.get(number, '') for number, reading in readings.items()}
+    kinds = {number: '' if number not in asked else OTHER if not asked[number].kind and '=' not in reading.text else asked[number].kind for number, reading in readings.items()}
     with ThreadPoolExecutor(ASKERS) as pool:
         results = dict(zip(readings, pool.map(lambda number: grade(readings[number], kinds[number], tell), readings)))
     graded = {}
@@ -156,5 +167,5 @@ def grade_page(shots, read, config, look=None, tell=None):
         kind, result = kinds[number], results[number]
         hint = make_hint(reading, result.state, kind)
         reason = UNFINISHED if hint.partly and result.reason == UNREAD else result.reason
-        graded[number] = reading, result._replace(hint=hint, reason=reason, kind='unknown' if reading.answer in MARKS and kind in ('', OTHER) else kind)
+        graded[number] = reading, result._replace(hint=hint, reason=reason, kind='unknown' if reading.answer in MARKS and kind in ('', OTHER) else kind, words=asked[number].words if number in asked else '')
     return graded

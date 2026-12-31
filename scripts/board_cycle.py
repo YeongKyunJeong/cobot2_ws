@@ -182,6 +182,8 @@ def clean(arm, hand, home, poses, camera, view):
             from assistant_grasp.segment import Segmenter
             finder = Segmenter().find
         print(f'글씨가 있어 지웁니다({count+1}번째)', flush=True)
+        if not count:
+            common.report('wiping')    # 작업 관리자가 이때 '기존 판서를 지울게요.'라고 말하게 한다.
         wipe(arm, hand, home, poses, camera, finder, view)
 
 

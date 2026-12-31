@@ -11,14 +11,15 @@ class Dialog:
     """
 
     def __init__(self, wake_word, listen_seconds, is_command, guess=lambda text: None,
-                 agree=lambda text: None, phantoms=(), ask_page=lambda text: None,
-                 reply=lambda text: None):
+                 agree=lambda text: None, phantoms=(), ask_more=lambda text: None,
+                 reply=lambda text: None, find_tidy=lambda text: ''):
         """is_command는 문장이 아는 명령인지 True/False로 답하는 함수다.
 
         guess는 모르는 문장의 (확인 질문, 명령 문장)이나 None을 준다. 명령 문장에 N번이 있으면
         번호를 묻는 질문이다. agree는 대답이 긍정이면 True,
         부정이면 False, 알 수 없으면 None을 주는 함수다. phantoms는 말끝에서 지울 정규식 목록이다.
-        ask_page는 쪽이 빠진 채점 명령의 (안내 음성 이름, 쪽 자리가 PAGE인 명령 문장)이나 None을 준다.
+        ask_more는 할 말이 빠진 명령의 (안내 음성 이름, 빠진 자리를 표시한 명령 문장)이나 None을 준다. 채점할 쪽의
+        자리는 PAGE, 정리할 물건의 자리는 ITEMS다. find_tidy는 대답에서 ITEMS 자리에 넣을 말이나 빈 문자열을 준다.
         reply는 시간을 묻는 말처럼 로봇 없이 바로 답할 수 있는 말의 대답이나 None을 준다.
         """
         self.wake = re.compile(rf'\s*{re.escape(wake_word)}(?:[\s,.!?~]+|$)')
@@ -26,7 +27,7 @@ class Dialog:
             rf'(?:[\s,.!?~]*(?:^|(?<=[\s,.!?~]))(?:{"|".join([re.escape(wake_word), *phantoms])})[\s,.!?~]*)+$')
         self.listen_seconds = listen_seconds
         self.is_command, self.guess, self.agree = is_command, guess, agree
-        self.ask_page, self.reply = ask_page, reply
+        self.ask_more, self.reply, self.find_tidy = ask_more, reply, find_tidy
         self.pending = None  # 확인 질문을 하고 긍정을 기다리는 명령 문장
         self.deadline = None  # 명령을 기다리는 마감 시각. None이면 호출어 대기 중
         self.retried = False
@@ -67,7 +68,9 @@ class Dialog:
         if pending and 'N번' in pending:
             return self.take_number(text, pending)
         if pending and 'PAGE' in pending:
-            return self.take_page(text, pending)
+            return self.take_blank(text, pending, 'PAGE', find_page(text), 'page')
+        if pending and 'ITEMS' in pending:
+            return self.take_blank(text, pending, 'ITEMS', self.find_tidy(text), 'tidy_items')
         agreed = self.agree(text) if pending else None
         if agreed:
             return self.order(pending)
@@ -85,8 +88,8 @@ class Dialog:
         return self.wait('retry')
 
     def order(self, command):
-        """명령이 정해지면 hear에서 호출한다. 어느 쪽 페이지인지 빠진 채점이면 먼저 묻고, 아니면 명령을 낸다."""
-        question = self.ask_page(command)
+        """명령이 정해지면 hear에서 호출한다. 채점할 쪽이나 정리할 물건이 빠졌으면 먼저 묻고, 아니면 명령을 낸다."""
+        question = self.ask_more(command)
         if question:
             self.retried = False
             sound, self.pending = question
@@ -94,20 +97,20 @@ class Dialog:
         self.deadline = None
         return None, command
 
-    def take_page(self, text, pending):
-        """왼쪽인지 오른쪽인지 물은 뒤 명령이 아닌 말을 들으면 hear에서 호출한다. hear와 같은 값을 반환한다.
+    def take_blank(self, text, pending, mark, found, sound):
+        """쪽이나 물건을 물은 뒤 명령이 아닌 말을 들으면 hear에서 호출한다. hear와 같은 값을 반환한다.
 
-        어느 쪽인지 모르면 한 번 더 묻고, 또 모르거나 거절하면 대기로 돌아간다.
+        found는 대답에서 찾은 말이고 명령 문장의 mark 자리에 넣는다. 못 찾았으면 sound로 한 번 더 묻고,
+        또 못 찾거나 거절하면 대기로 돌아간다.
         """
-        page = find_page(text)
-        if page:
+        if found:
             self.deadline = None
-            return None, pending.replace('PAGE', page)
+            return None, pending.replace(mark, found)
         if self.retried or self.agree(text) is False:
             self.deadline = None
             return 'standby', None
         self.retried, self.pending = True, pending
-        return self.wait('page')
+        return self.wait(sound)
 
     def take_number(self, text, pending):
         """번호를 물은 뒤 명령이 아닌 말을 들으면 hear에서 호출한다. hear와 같은 값을 반환한다.
@@ -152,10 +155,10 @@ class Dialog:
         return sound, None
 
     def hint(self, call_hint, listen_hint):
-        """받아쓰기 직전에 호출한다. 지금 기다리는 말에 맞는 힌트를, 네/아니요를 기다리면 None을 반환한다."""
+        """받아쓰기 직전에 호출한다. 지금 기다리는 말에 맞는 힌트를, 네/아니요나 쪽, 번호를 기다리면 None을 반환한다."""
         if self.deadline is None:
             return call_hint
-        return None if self.pending else listen_hint
+        return None if self.pending and 'ITEMS' not in self.pending else listen_hint
 
     def start_timer(self, now):
         """안내 음성 재생이 끝나면 호출한다. 기다리는 중이면 마감 시각(초)을 정한다."""

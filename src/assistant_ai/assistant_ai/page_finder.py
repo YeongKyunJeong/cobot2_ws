@@ -33,7 +33,7 @@ class PageFinder:
         self.thread.start()
 
     def watch(self, idle_seconds):
-        """뒤에서 도는 스레드. 새 사진을 한 장씩 넣는다."""
+        """뒤에서 도는 스레드. 새 사진을 한 장씩 넣고, 새 사진이 없는 틈에는 로봇이 지나간 문제를 미리 읽는다."""
         last = time.monotonic()
         while time.monotonic() - last < idle_seconds and not self.stopping.wait(LOOK_SECONDS):
             for path in sorted(self.folder.glob('*.png')):
@@ -43,6 +43,8 @@ class PageFinder:
                     added = self.add(path)
                 if added:
                     last = time.monotonic()
+            with self.lock:
+                self.grader.read_ahead()
 
     def add(self, path):
         """사진 한 장에서 문제를 찾는다. 새로 넣었는지를 반환한다. 도중에 예외가 나면 넣지 않은 것으로 남는다."""

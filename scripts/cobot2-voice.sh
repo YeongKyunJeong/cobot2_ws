@@ -14,9 +14,18 @@ case "${1:-}" in
   *) echo "사용법: $0 build | check | models | test [사용자@웹PC] | run [사용자@웹PC]" >&2; exit 2 ;;
 esac
 
+# 규칙이 모르는 말을 GPT-4o에 물을 키. 환경 변수나 저장소의 .env에서 그 한 줄만 읽고, 화면과 명령줄에는 남기지 않는다.
+read_key() {
+  [[ -n "${OPENAI_API_KEY:-}" || ! -r "$root/.env" ]] ||
+    OPENAI_API_KEY=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?OPENAI_API_KEY=[\"']?([A-Za-z0-9_-]+).*/\2/p" "$root/.env" | tail -n 1)
+  export OPENAI_API_KEY="${OPENAI_API_KEY:-}"
+}
+
 mkdir -p "$cache"
 args=(--rm --user "$(id -u):$(id -g)" -e HOME=/tmp/voice-home -e ROS_LOG_DIR=/tmp/ros_log
-      -v "$cache:/tmp/voice-home/.cache")
+      -v "$cache:/tmp/voice-home/.cache"
+      # 이미지에 담긴 코드 대신 지금 저장소의 코드와 설정을 읽기 전용으로 쓴다. git pull 뒤에 이미지를 다시 만들지 않아도 된다.
+      -v "$root/src/assistant_ai:/ws/src/assistant_ai:ro" -v "$root/docker/voice/entrypoint.sh:/ws/entrypoint.sh:ro")
 if [[ "$1" == models ]]; then
   exec docker run "${args[@]}" "$image" models
 fi
@@ -69,6 +78,7 @@ if [[ "$1" == test ]]; then
 fi
 
 echo '실기 통신에 연결합니다. 음성 요청이 실제 로봇으로 전달될 수 있습니다.'
-start "${args[@]}" --name cobot2-voice --network host \
+read_key
+start "${args[@]}" --name cobot2-voice --network host -e OPENAI_API_KEY \
   -e ROS_DOMAIN_ID=50 -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET "$image" run

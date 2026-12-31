@@ -17,7 +17,7 @@ from .delivery_flow import DeliveryFlow
 from .grade_flow import GradeFlow
 from .item_flow import ItemFlow
 from .items import check_items
-from .robot_worker import ANSWER_STAGE, STATE_QOS, WRITE_STAGES, ItemWorker, RobotMonitor
+from .robot_worker import ANSWER_STAGE, STATE_QOS, WIPE_STAGE, WRITE_STAGES, ItemWorker, RobotMonitor
 from .scan_worker import ScanWorker
 from .task_logic import TaskLogic
 from .worker import MockWorker, SplitWorker, UnavailableWorker, check_mock, is_seconds
@@ -159,10 +159,13 @@ class TaskManager(Node):
         return {'say': ai, 'grade': ai, 'scan': scan, 'solve': ai}
 
     def on_motion(self, step_id, detail, stage):
-        """로봇이 진행 단계를 알릴 때 호출한다. 판서면 화면용 stage로 바꾸고, 답을 쓰기 시작하면 해설을 읽게 한다."""
+        """로봇이 진행 단계를 알릴 때 호출한다. 판서면 화면용 stage로 바꾸고, 보드를 지우면 알리고 답을 쓰면 해설을 읽게 한다."""
         if step_id == self.logic.running and self.logic.kind == 'write':
-            if stage == ANSWER_STAGE and self.speaker and self.logic.state.phase == 'EXECUTING':
-                self.speaker.explain(self.logic.state)
+            if self.speaker and self.logic.state.phase == 'EXECUTING':
+                if stage == ANSWER_STAGE:
+                    self.speaker.explain(self.logic.state)
+                elif stage == WIPE_STAGE:
+                    self.speaker.warn_wipe(self.logic.state)
             stage = WRITE_STAGES.get(stage, 'WRITE')
         self.logic.progress(step_id, detail, stage)
 

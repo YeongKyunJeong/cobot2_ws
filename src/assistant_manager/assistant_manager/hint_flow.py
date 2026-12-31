@@ -7,7 +7,10 @@ from copy import deepcopy
 
 from assistant_interfaces.msg import Choice
 
+from .question import find_said_page
+
 CONFIRM_GRADE = '먼저 채점할까요?'
+NOT_GRADED = '{page}쪽은 아직 채점하지 않았어요. 먼저 채점할까요?'
 SELECT_HINT = '몇 번 힌트를 드릴까요?'
 
 
@@ -37,7 +40,9 @@ class HintFlow:
         logic = self.grading.logic
         if not self.ready():
             return self.ask_grade()
-        recent = list(self.pages.values())[::-1]
+        if not (pages := self.said_pages()):
+            return self.ask_grade(NOT_GRADED.format(page=find_said_page(logic.state.request_text)))
+        recent = list(pages.values())[::-1]
         for observation_id, results in recent:  # 두 쪽에 같은 번호가 있으면 가장 최근에 채점한 쪽이다
             if logic.state.problem_number in results:
                 return self.tell(observation_id, results[logic.state.problem_number])
@@ -52,9 +57,21 @@ class HintFlow:
         """이번 학습 세션에서 채점한 결과가 있는지 반환한다."""
         return bool(self.pages) and self.session_id == self.grading.logic.state.session_id
 
-    def ask_grade(self):
+    def said_pages(self):
+        """보관한 쪽 가운데 요청문에 말한 쪽 번호("142쪽 5번")의 것만 반환한다. 풀이(SolveFlow)도 함께 쓴다.
+
+        쪽 번호를 말하지 않았으면 모두다. 쪽 번호를 읽지 못한 쪽은 그 쪽일 수도 있으므로, 맞는 쪽이 없을 때 반환한다.
+        """
+        said = find_said_page(self.grading.logic.state.request_text)
+        if not said:
+            return self.pages
+        numbers = {page: next((item.page for item in results.values()), '') for page, (_, results) in self.pages.items()}
+        wanted = said if said in numbers.values() else ''
+        return {page: kept for page, kept in self.pages.items() if numbers[page] == wanted}
+
+    def ask_grade(self, question=CONFIRM_GRADE):
         """채점한 결과가 없을 때 호출한다. 먼저 채점할지 묻는다. 풀이(SolveFlow)도 함께 쓴다."""
-        self.grading.logic.ask('CONFIRM_GRADE', CONFIRM_GRADE, [
+        self.grading.logic.ask('CONFIRM_GRADE', question, [
             Choice(choice_id='confirm', label='네, 채점할게요'), Choice(choice_id='cancel', label='아니요')], self.on_confirm)
 
     def on_confirm(self, choice):

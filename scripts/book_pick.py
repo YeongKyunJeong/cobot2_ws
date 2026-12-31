@@ -120,7 +120,7 @@ AUTO = False  # main이 True로 바꾼다. --ask면 False다. 확인 입력만 �
 def report(kind, **values):
     """진행 상황을 알리는 자리. 평소에는 아무 일도 하지 않고, 로봇 서버가 켠 action_bridge.py가 자기 함수로 바꾼다.
 
-    grasping 집으러 감, closing 닫기 시작, held 잡음 확인, placing 놓으러 내려감, released 열어서 놓음, leaving 빈손으로 빠짐,
+    grasping 집으러 감, closing 닫기 시작, held 잡음 확인, placing 놓으러 내려감, released 열어서 놓음, leaving 빈손으로 빠짐, wiping 보드의 글씨를 지우러 감,
     in_place 물건이 이미 목적지에 있어 옮기지 않음
     """
 

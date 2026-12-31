@@ -144,7 +144,8 @@ python3 scripts/board_write.py plan -- '2x=11-3' '2x=8' 'x=4'   # 이동 없이 
 
 - **쓰기 전에 카메라로 보드를 확인한다.** 서버는 `board_write.py`를 감싼 [board_cycle.py](../../scripts/board_cycle.py)를 실행한다. 지금 자리에서 보드 위로 가서 찍고, 글씨가 없으면 바로 쓴다. 남아 있으면 보드 지우개를 찾아 지운 뒤 다시 찍어 확인하고 쓴다. 두 번 지워도 남으면 쓰지 않고 끝낸다. 그래서 판서에도 카메라가 켜져 있어야 한다. 확인만 해 보려면 `python3 scripts/board_cycle.py look`을 쓴다. **실물로는 아직 확인하지 않았다.**
 - 빈 줄, 쓸 수 없는 글자, 보드를 벗어나는 수식은 움직이기 전에 `EMPTY_BOARD_LINES`, `UNSUPPORTED_GLYPH`, `BOARD_BOUNDS_EXCEEDED`로 거절한다.
-- 피드백은 `GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING`이다. `WRITING_ANSWER`는 마지막 줄의 첫 획을 긋기 직전이며, 작업 관리자가 이때 해설을 읽게 한다. 시간으로 어림한 값이 아니다.
+- 보드에 글씨가 남아 있으면 처음 지우기 직전에 `WIPING`을 한 번 보낸다. 작업 관리자가 이때 "기존 판서를 지울게요."라고 말하게 한다. 두 번째로 지울 때는 보내지 않는다.
+- 그 뒤의 피드백은 `GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING`이다. `WRITING_ANSWER`는 마지막 줄의 첫 획을 긋기 직전이며, 작업 관리자가 이때 해설을 읽게 한다. 시간으로 어림한 값이 아니다.
 - 쓰는 중에 취소하면 긋던 획까지만 쓰고, 마카를 돌려놓고 HOME까지 간 다음 `CANCELED`로 끝난다.
 - `OK`는 답까지 쓰기 시작했고 마카를 돌려놓은 뒤 HOME에 도착했다는 뜻이다. **글씨가 제대로 써졌는지는 확인하지 않으므로** 눈으로 본다.
 - 마카를 헛집거나 쓰다가 자세가 어긋나면 `GRIP_UNCERTAIN`으로 끝나고 집게를 자동으로 열지 않는다. 마카를 받치고 현장을 정리한 뒤 서버와 작업 관리자를 다시 시작한다.

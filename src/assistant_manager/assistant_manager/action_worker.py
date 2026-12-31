@@ -10,7 +10,7 @@ from action_msgs.msg import GoalStatus
 from assistant_interfaces.action import GradePage, InterpretRequest, SolveProblem, Speak
 from rclpy.action import ActionClient
 
-from .question import GRADE_NOTICE, announcement
+from .question import GRADE_NOTICE, WIPE_NOTICE, announcement
 from .worker import Outcome
 
 STATUS = {GoalStatus.STATUS_SUCCEEDED: 'SUCCEEDED', GoalStatus.STATUS_CANCELED: 'CANCELED'}
@@ -237,6 +237,11 @@ class Speaker:
         """로봇이 답을 쓰기 시작하면 호출한다. 시작 안내를 뺀 해설을, 말하던 안내가 끝난 뒤에 읽게 한다."""
         if self.announce and (rest := state.explanation.partition('\n')[2]):
             self.say(state, rest)
+
+    def warn_wipe(self, state):
+        """로봇이 보드에 남은 글씨를 지우기 시작하면 호출한다. 말하던 안내가 끝난 뒤에 알린다."""
+        if self.announce:
+            self.say(state, WIPE_NOTICE)
 
     def say(self, state, text):
         """문장 하나를 읽도록 요청한다. 앞서 요청한 문장이 있으면 그 뒤에 읽는다."""

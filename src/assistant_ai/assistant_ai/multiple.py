@@ -9,6 +9,7 @@ from fractions import Fraction
 
 from assistant_ai.choices import MARKS
 from assistant_ai.equation import EQUATION, MATH, evaluate, find_constants, gap, read_more, root, solve_mark, solve_value
+from assistant_ai.process import pick_used
 
 # body는 본문, choices는 ①~⑤의 글 다섯 개(''은 안 읽힌 것), written은 선택지 뒤나 물음 옆에 학생이 더 쓴 글, columns는 한 줄에 놓인 선택지 수(모르면 0)
 Multiple = namedtuple('Multiple', 'body choices written columns')
@@ -158,7 +159,7 @@ def find_right(text, tell=None, chosen=''):
         good = check_writing(problem.choices, tell)
     elif kind:
         good = [judge(choice, kind) for choice in problem.choices]
-    elif fits := pick_extreme(problem.body, problem.choices):
+    elif fits := pick_used(problem.body, problem.choices) or pick_extreme(problem.body, problem.choices):
         good = ['O' if fit else 'X' for fit in fits]
     else:
         value = find_value(problem.body)

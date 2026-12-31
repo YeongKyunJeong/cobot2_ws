@@ -27,6 +27,7 @@ GRADE_FAILURES = {
     'PAGE_UNREADABLE': '페이지가 잘 안 보여요. 책을 바로 놓고 다시 말해 주세요.'}
 
 RECOVERED = '로봇을 다시 쓸 수 있어요. 필요한 것을 다시 말해 주세요.'
+WIPE_NOTICE = '기존 판서를 지울게요.'  # 보드에 글씨가 남아 있어 쓰기 전에 지울 때 읽는다
 NOT_WRITTEN = '풀이를 끝까지 쓰지 못했어요. 관리자에게 알려 주세요.'
 # 풀이가 실패한 코드별로 말할 문장. 없는 코드는 상태의 설명을 읽는다
 SOLVE_FAILURES = {
@@ -34,6 +35,17 @@ SOLVE_FAILURES = {
                      'INVALID_GOAL'), NOT_READY),
     **dict.fromkeys(('ACTION_FAILED', 'PLAN_FAILED', 'VERIFY_FAILED', 'OPERATOR_STOPPED',
                      'MOTION_INHIBITED', 'UNSUPPORTED_GLYPH', 'BOARD_BOUNDS_EXCEEDED'), NOT_WRITTEN)}
+
+
+def find_said_page(text):
+    """요청문에서 책에 인쇄된 쪽 번호를 반환한다. 없으면 빈 글이다. 예: '142쪽 5번 풀어 주세요' → '142'"""
+    found = re.search(r'(\d+)\s*(?:쪽|페이지)', text)
+    return found[1] if found else ''
+
+
+def is_long(problem):
+    """소리 내어 끝까지 읽기에는 긴 문제인지 반환한다. 객관식과 문장으로 된 문제다."""
+    return '①' in problem or len(re.findall('[가-힣]', problem)) > 15
 
 
 def topic_particle(text):

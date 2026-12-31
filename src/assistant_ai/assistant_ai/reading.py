@@ -41,7 +41,7 @@ def add_particle(word, closed, opened):
 
     '으로'와 '로'는 받침이 ㄹ이어도 '로'다. 예: '7' → '7로'
     """
-    last = (LETTERS.get(word) or read_number(word))[-1]
+    last = word[-1] if '가' <= word[-1] <= '힣' else (LETTERS.get(word) or read_number(word))[-1]
     end = (ord(last) - 0xAC00) % 28
     return word + (closed if end and not (closed == '으로' and end == 8) else opened)
 

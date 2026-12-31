@@ -21,7 +21,7 @@ import termios
 import threading
 
 STAGES = dict(observing='OBSERVING', grasping='GRASPING', held='MOVING', placing='PLACING', leaving='RETREATING',
-              writing='WRITING', answering='WRITING_ANSWER', opening='RECOVER_OPEN', homing='RECOVER_HOME')
+              wiping='WIPING', writing='WRITING', answering='WRITING_ANSWER', opening='RECOVER_OPEN', homing='RECOVER_HOME')
 
 
 class Bridge:

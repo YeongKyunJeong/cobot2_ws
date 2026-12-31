@@ -80,7 +80,7 @@ def test_read_marks():
     """두 자리 숫자만 번호로 받고, 묶음 안내([05~07])의 숫자는 빼는지 확인한다."""
     texts = iter(['02', '-8', '[05', '07.', '123', '2x'])
     marks = [(100, 100, 126, 120)] * 6
-    assert [number for number, _ in read_marks(np.zeros((*SHAPE, 3), np.uint8), marks, lambda _: next(texts))] == [2, 7]
+    assert [number for number, _ in read_marks(np.zeros((*SHAPE, 3), np.uint8), marks, lambda patches: [next(texts) for _ in patches])] == [2, 7]
 
 
 @pytest.mark.parametrize('color', [(60, 60, 60), (110, 70, 60), (90, 130, 190), (70, 140, 70)])

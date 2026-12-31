@@ -7,6 +7,9 @@ import re
 
 from assistant_interfaces.msg import Choice, ProblemCandidate
 
+from .hint_flow import NOT_GRADED
+from .question import find_said_page, is_long
+
 SELECT_SOLVE = '몇 번 문제를 풀어 드릴까요? 식을 다시 읽으려면 다시 채점이라고 말해 주세요.'
 REGRADE = 'grade'  # 번호 대신 다시 채점하기를 고른 선택지 ID
 
@@ -29,6 +32,8 @@ class SolveFlow:
         hints, state = self.grading.hints, self.grading.logic.state
         if not hints.ready():
             hints.ask_grade()
+        elif not hints.said_pages():
+            hints.ask_grade(NOT_GRADED.format(page=find_said_page(state.request_text)))
         elif self.find(state.problem_number):
             self.choose(state.problem_number)
         else:
@@ -37,12 +42,12 @@ class SolveFlow:
     def find(self, number):
         """그 번호가 있는 쪽을 {쪽: (관측 ID, GradeResult)}로 반환한다. 최근에 채점한 쪽이 먼저다."""
         return {page: (observation_id, results[number]) for page, (observation_id, results) in
-                reversed(self.grading.hints.pages.items()) if number in results}
+                reversed(self.grading.hints.said_pages().items()) if number in results}
 
     def select(self):
         """번호를 정할 수 없거나 확인에서 아니라고 하면 호출한다. 읽은 문제의 번호나 다시 채점을 고르게 한다."""
         logic = self.grading.logic
-        numbers = {number: '' for _, results in self.grading.hints.pages.values()
+        numbers = {number: '' for _, results in self.grading.hints.said_pages().values()
                    for number, item in results.items() if item.problem_text.strip()}
         if not numbers:
             return logic.fail('PAGE_UNREADABLE', '읽은 문제가 없어요. 책을 바로 놓고 다시 채점해 주세요.')
@@ -63,7 +68,10 @@ class SolveFlow:
             lambda page: self.confirm(*found[page]))
 
     def confirm(self, observation_id, result):
-        """문제가 정해지면 호출한다. 번호와 식이 맞는지 묻고, 맞다고 할 때만 풀이를 요청한다."""
+        """문제가 정해지면 호출한다. 번호와 식이 맞는지 묻고, 맞다고 할 때만 풀이를 요청한다.
+
+        객관식과 문장 문제는 길어서 번호만 묻는다. 문제 글은 화면에 보인다.
+        """
         logic, number = self.grading.logic, result.problem_number
         logic.state.observation_id, logic.state.page = observation_id, result.page
         logic.state.problem_number, logic.state.problem_text = number, result.problem_text
@@ -71,7 +79,8 @@ class SolveFlow:
             return logic.fail('PAGE_UNREADABLE', f'{number}번은 문제를 읽지 못했어요. 책을 바로 놓고 다시 채점해 주세요.')
         logic.selected = observation_id, to_candidate(result)
         formula = re.sub(r' \([^()]*[가-힣][^()]*\)$', '', result.problem_text)  # 뒤에 붙은 안내문은 화면에만 보인다
-        logic.ask('CONFIRM_PROBLEM', f'{number}번, {formula}, 맞나요?', [
+        said = f'{result.page}쪽 {number}번' if result.page and result.page == find_said_page(logic.state.request_text) else f'{number}번'
+        logic.ask('CONFIRM_PROBLEM', f'{said} 문제, 맞나요?' if is_long(formula) else f'{said}, {formula}, 맞나요?', [
             Choice(choice_id='confirm', label='맞아요'), Choice(choice_id='retry', label='아니에요')],
             lambda choice: logic.solve() if choice == 'confirm' else self.reject())
 

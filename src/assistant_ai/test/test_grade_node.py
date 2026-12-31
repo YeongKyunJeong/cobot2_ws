@@ -61,6 +61,14 @@ def test_results_hide_answer():
     assert [r.problem_text for r in results] == ['x+5=3-8x (일차방정식이면 ○, 아니면 ×)', '2x=8', '3x=9', '']  # 풀이를 만들 때 묻는 것을 알 수 있다
 
 
+def test_results_question_only():
+    """객관식의 문제 글에는 물음만 싣고, 보기와 선택지까지 있는 글은 따로 돌려주는지 확인한다."""
+    text = '다음 보기 중 짝수의 개수는?\n• 보기 •\n4, 7, 10\n①1\n②2\n③3\n④4\n⑤5'
+    graded = {5: (Reading(text, '②', ''), Grade('CORRECT', '②', ''))}
+    assert grade_node.make_results('left/x', graded)[0].problem_text == '다음 보기 중 짝수의 개수는?'
+    assert grade_node.tell_problems(*graded[5])[1] == text
+
+
 class FakeReader:
     """글자를 읽는 모델 대신 쓰는 객체. gate가 닫혀 있으면 읽는 데 오래 걸리는 것처럼 기다린다."""
 
@@ -69,11 +77,11 @@ class FakeReader:
         self.gate, self.reading = threading.Event(), threading.Event()
         self.gate.set()
 
-    def read(self, image, length):
-        """빈 글을 돌려준다."""
+    def read_many(self, images, length, small=False):
+        """사진마다 빈 글을 돌려준다."""
         self.reading.set()
         self.gate.wait(10)
-        return '', 0.0
+        return [''] * len(images)
 
 
 @pytest.fixture
@@ -84,7 +92,7 @@ def ask(folder, monkeypatch):
     context.init(domain_id=58)
     reader = FakeReader()
     node = grade_node.GradeNode(reader, context=context, namespace='assistant', parameter_overrides=[
-        Parameter('scan_folder', value=str(folder)), Parameter('grade_action', value='ai/grade'),
+        Parameter('scan_folder', value=str(folder)), Parameter('problem_file', value=str(folder / 'texts.json')), Parameter('grade_action', value='ai/grade'),
         Parameter('scan_topics', value=['robot/page_scan']), Parameter('scan_idle_seconds', value=5.0),
         Parameter('ai_state_topic', value='ai/state'), Parameter('state_period_seconds', value=0.1),
         Parameter('llm_model', value=''), Parameter('story_timeout_seconds', value=1.0)])  # 모델 이름을 비워 인터넷을 쓰지 않는다

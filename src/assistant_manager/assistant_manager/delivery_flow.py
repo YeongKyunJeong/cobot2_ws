@@ -26,11 +26,12 @@ class DeliveryFlow(ItemFlow):
         super().check_records([name for name in names or () if name not in self.config['return_items']])
 
     def to_tidy(self):
-        """전체 정리에서 다룰 품목을 반환한다. 로봇이 돌려놓은 것은 빼고, 기록이 없는 품목은 뒤에 붙인다."""
-        known = {r.item for r in self.records.values()}
-        return list(dict.fromkeys([
-            *(r.item for r in self.records.values() if r.place != r.origin),
-            *(name for name in self.config['return_items'] if name not in known)]))
+        """전체 정리에서 다룰 품목을 return_items의 순서(펜, 지우개)로 반환한다. 로봇이 이미 돌려놓은 것은 뺀다.
+
+        "다 정리해 주세요"는 "펜이랑 지우개 정리해 주세요"와 같다. 돌려놓지 못하는 책은 가져왔어도 넣지 않는다.
+        """
+        return [name for name in self.config['return_items']
+                if all(r.place != r.origin for r in self.records.values() if r.item == name)]
 
     def record_of(self, name):
         """품목의 기록을 반환한다. 없으면 보관 자리와 책상 자리를 적은 새 Record를 만들며 저장하지는 않는다."""

@@ -218,7 +218,7 @@ def test_server_does_not_take_the_eraser_for_the_marker(monkeypatch, tmp_path):
     """지우개를 놓은 것은 마카를 놓은 것으로 세지 않고, 답까지 쓰고 마카를 놓아야 OK다."""
     code, stages, trip = serve(monkeypatch, tmp_path, World(OLD))
     assert code == 'OK' and trip.placed and trip.wrote and not trip.held
-    assert stages == ['OBSERVING', 'GRASPING', 'MOVING', 'GRASPING', 'MOVING', 'WRITING', 'WRITING_ANSWER', 'PLACING', 'VERIFYING', 'RETREATING']
+    assert stages == ['OBSERVING', 'WIPING', 'GRASPING', 'MOVING', 'GRASPING', 'MOVING', 'WRITING', 'WRITING_ANSWER', 'PLACING', 'VERIFYING', 'RETREATING']
 
 
 def test_server_failure_after_wiping_is_not_success(monkeypatch, tmp_path):

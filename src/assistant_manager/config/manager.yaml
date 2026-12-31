@@ -93,6 +93,7 @@
         hint: {text: "3번 힌트 주세요", intent: HINT, number: "3"}
         cleanup: {text: "공부 끝났어. 정리해 줘", intent: CLEANUP}
         cleanup_short: {text: "정리해 주세요", intent: CLEANUP}
+        cleanup_all: {text: "다 정리해 주세요", intent: CLEANUP}
         return_pen: {text: "펜 정리해 주세요", intent: RETURN, class_ids: ["pen"]}
         fetch_book: {text: "수학책 주세요", intent: FETCH, class_ids: ["math_book"]}
         fetch_two: {text: "펜과 지우개 주세요", intent: FETCH, class_ids: ["pen", "eraser"]}

@@ -8,7 +8,7 @@ import test_grade_flow
 from assistant_ai.solver import solve
 from assistant_interfaces.msg import GradeResult
 from assistant_interfaces.srv import CancelTask
-from assistant_robot import robot_server
+from assistant_robot import robot_runner, robot_server
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.parameter import Parameter
 from support import read_parameters, reply, settle
@@ -17,8 +17,9 @@ from test_grade_flow import room as grade_room  # noqa: F401
 from test_hint_flow import LEFT, RIGHT
 
 from assistant_manager.action_worker import Speaker
-from assistant_manager.hint_flow import CONFIRM_GRADE
-from assistant_manager.question import NOT_READY, ROBOT_STOPPED, announcement
+from assistant_manager.grade_flow import PAGE_QUESTION
+from assistant_manager.hint_flow import CONFIRM_GRADE, NOT_GRADED
+from assistant_manager.question import NOT_READY, ROBOT_STOPPED, WIPE_NOTICE, announcement
 from assistant_manager.solve_flow import SELECT_SOLVE
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'assistant_robot/test'))
@@ -29,9 +30,9 @@ SOLUTION = solve('2x+3=11', INTRO)
 MARK = '3x+5 (일차방정식이면 ○, 아니면 ×)'
 
 
-def results(page, problems):
-    """{번호: 문제 글}을 채점 결과 목록으로 바꾼다."""
-    return [GradeResult(candidate_id=f'{page}/{number}', page='130', problem_number=number,
+def results(page, problems, printed='130'):
+    """{번호: 문제 글}을 채점 결과 목록으로 바꾼다. printed는 책에 인쇄된 쪽 번호다."""
+    return [GradeResult(candidate_id=f'{page}/{number}', page=printed, problem_number=number,
                         problem_text=text, grade_state='INCORRECT')
             for number, text in problems.items()]
 
@@ -43,14 +44,14 @@ def start(desk, intent, number=''):
     desk.finish(data={'intent': intent, 'problem_number': number})
 
 
-def grade(desk, page, **problems):
+def grade(desk, page, printed='130', **problems):
     """{'n3': 식}으로 적은 문제가 있는 쪽의 채점을 끝낸다."""
     desk.text = ('왼쪽' if page == LEFT else '오른쪽') + ' 페이지 다 풀었어요'
     start(desk, 'GRADE')
     desk.finish()
     desk.finish(data={'observation_id': page})
     desk.finish(detail=SUMMARY, data={'results': results(
-        page, {name[1:]: text for name, text in problems.items()})})
+        page, {name[1:]: text for name, text in problems.items()}, printed)})
     desk.worker.problems.clear()
     desk.worker.started.clear()
 
@@ -113,6 +114,48 @@ def test_instruction_is_kept(desk):
     assert desk.state.question == '3번, 3x+5, 맞나요?' and desk.state.problem_text == MARK
     answer(desk, 'confirm')
     assert desk.worker.problems[-1].text == MARK
+
+
+@pytest.mark.parametrize('text,place,said', [
+    ('142쪽 3번 풀어 주세요', LEFT, '142쪽 3번'), ('143 페이지의 3번 풀어 줘', RIGHT, '143쪽 3번'), ('오른쪽 페이지 3번 풀어 주세요', RIGHT, '3번')])
+def test_said_page(text, place, said):
+    """두 쪽에 같은 번호가 있어도 요청에 말한 쪽 번호로 그 쪽의 문제를 고르는지 확인한다."""
+    desk = Desk()
+    grade(desk, LEFT, '142', n3='2x=4')
+    grade(desk, RIGHT, '143', n3='x+1=5')
+    ask(desk, text=text)
+    formula = '2x=4' if place == LEFT else 'x+1=5'
+    assert desk.state.question == f'{said}, {formula}, 맞나요?'
+    assert (desk.state.observation_id, desk.state.page) == (place, '142' if place == LEFT else '143')
+
+
+@pytest.mark.parametrize('intent', ['SOLVE', 'HINT'])
+def test_page_not_graded(desk, intent):
+    """채점하지 않은 쪽을 말하면 다른 쪽의 같은 번호를 고르지 않고, 그 쪽을 채점할지 묻는지 확인한다."""
+    desk.text = '142쪽 3번 풀어 주세요'
+    start(desk, intent, '3')
+    assert desk.state.question == NOT_GRADED.format(page='142')
+    answer(desk, 'confirm')
+    assert desk.state.question == PAGE_QUESTION and desk.state.intent == 'GRADE'
+
+
+def test_page_number_unread():
+    """쪽 번호를 읽지 못한 쪽은 말한 쪽일 수도 있으므로 그 쪽에서 찾아 식을 확인받는지 본다."""
+    desk = Desk()
+    grade(desk, LEFT, '', n3='2x=4')
+    ask(desk, text='142쪽 3번 풀어 주세요')
+    assert desk.state.question == '3번, 2x=4, 맞나요?'
+
+
+@pytest.mark.parametrize('text', ['해가 x=3일 때, 상수 a의 값은?\n①1\n②3\n③5\n④7\n⑤9', '소와 닭이 모두 13마리 있는데 다리의 수를 세어 보니 모두 42개였다. 각각 몇 마리인지 구하시오.'])
+def test_long_problem_is_not_read_out(text):
+    """객관식과 문장 문제는 확인할 때 번호만 말하고, 문제 글은 화면과 풀이에 그대로 넘기는지 확인한다."""
+    desk = Desk()
+    grade(desk, LEFT, '141', n13=text)
+    ask(desk, '13', '141쪽 13번 풀어 주세요')
+    assert desk.state.question == '141쪽 13번 문제, 맞나요?' and desk.state.problem_text == text
+    answer(desk, 'confirm')
+    assert desk.worker.problems[-1].text == text
 
 
 def test_words_only(desk):
@@ -309,6 +352,18 @@ def test_from_grading_to_board(study, mode, phase):
     assert set(stages) == {'WRITE', 'WRITING', 'RETREATING'}
     if test.bench:
         assert test.bench.programs == ['board_cycle.py cycle --camera /camera/camera --auto -- 2x=11-3 2x=8 x=4']
+
+
+def test_says_before_wiping(study, monkeypatch):
+    """보드에 남은 글씨를 지우기 시작하면 안내에 이어 한 번 알리고, 화면의 단계는 그대로인지 확인한다."""
+    monkeypatch.setattr(robot_runner, 'WRITING', ('WIPING', *robot_runner.WRITING))
+    test = study()
+    room, before = test.room, len(test.room.spoken)
+    assert room.client.reach(test.confirm(), 'PREVIEWED', *ENDS).phase == 'PREVIEWED'
+    settle(room.client)
+    intro, rest = SOLUTION['explanation'].split('\n', 1)
+    assert room.spoken[before:] == ['3번, 2x+3=11, 맞나요?', intro, WIPE_NOTICE, rest]
+    assert {s.stage for s in room.client.states if s.phase == 'EXECUTING' and s.intent == 'SOLVE'} == {'WRITE', 'WRITING', 'RETREATING'}
 
 
 def test_failed_return_blocks(study):

@@ -69,7 +69,7 @@ def config():
 
 def collect(monkeypatch, config, photos, side='left'):
     """photos에 적은 (쪽, 번호, 온전한지) 목록이 사진마다 보인 것처럼 PageGrader에 넣는다."""
-    def find(image, read, settings, given):
+    def find(image, read, settings, given, read_marks):
         """사진 대신 정해 둔 문제를 돌려준다."""
         assert given == side
         return [(Problem(number, page, (0, 0, 400, 60), (10, 10, 36, 30), whole), np.zeros((60, 400, 3), np.uint8))
@@ -89,6 +89,37 @@ def test_numbers(monkeypatch, config):
     assert list(grader.numbers(0)) == [1, 2, 3, 4, 5] and not grader.numbers(1)
     graded = {number: (grade.state, grade.reason) for number, (_, grade) in grader.grade(0).items()}
     assert graded == {**dict.fromkeys((1, 2, 4), ('CORRECT', '')), **dict.fromkeys((3, 5), ('UNCERTAIN', MISSING))}
+
+
+@pytest.mark.parametrize('fake, last', [(52, 9), (36, 9), (13, 9), (11, 11)])
+def test_written_number(monkeypatch, config, fake, last):
+    """풀이에 쓴 수가 여러 장에서 번호로 읽혀도(130쪽의 52, 132쪽의 36) 그 쪽의 마지막 번호로 보지 않는지 확인한다.
+
+    번호가 이어지면 적게 보였어도 진짜로 본다. 페이지 끝의 문제는 원래 몇 장에만 나온다.
+    """
+    usual = [(0, number, True) for number in range(1, 10)]
+    grader = collect(monkeypatch, config, [usual + [(0, fake, True)]] * 4 + [usual] * 12)
+    assert list(grader.numbers(0)) == list(range(1, last + 1))
+
+
+def test_far_numbers_seen_often(monkeypatch, config):
+    """사이의 번호를 여럿 놓쳤어도, 떨어진 번호가 다른 번호만큼 자주 보였으면 진짜로 보는지 확인한다."""
+    grader = collect(monkeypatch, config, [[(0, 1, True), (0, 2, True), (0, 8, True)]] * 5)
+    assert list(grader.numbers(0)) == list(range(1, 9))
+
+
+def test_read_ahead(monkeypatch, config):
+    """로봇이 지나간 문제만 미리 읽고, 채점할 때 같은 사진을 다시 읽지 않으며 결과가 같은지 확인한다."""
+    photos = [[(0, 1, True)]] * 3 + [[(0, 2, True)]] * 3
+    plain, grader, read = collect(monkeypatch, config, photos), collect(monkeypatch, config, photos), []
+    for index in range(6):  # 가짜 사진이 모두 같으면 처음부터 한 번만 읽으므로 다르게 만든다
+        for one in (plain, grader):
+            shots = one.shots[0, 1 + index // 3]
+            shots[index % 3] = shots[index % 3]._replace(image=np.full((60, 400, 3), index, np.uint8))
+    grader.read = lambda image, length: read.append(length) or 'x+1=3 x=2'
+    assert grader.read_ahead() and grader.ahead == {(0, 1): 3} and len(read) == 3
+    assert not grader.read_ahead() and len(read) == 3
+    assert grader.grade(0) == plain.grade(0) and read.count(600) == 6
 
 
 def test_foot(monkeypatch, config):

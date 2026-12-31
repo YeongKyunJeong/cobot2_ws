@@ -23,7 +23,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 
 from .clock import answer_time
-from .intent import KEYWORDS, ask_number, ask_page, choose, interpret
+from .intent import KEYWORDS, ask_number, ask_page, ask_tidy, choose, find_tidy, interpret
 from .llm import Guesser
 from .reading import to_speech
 from .speaker import Ahead, Voice, play, read_sound
@@ -63,9 +63,10 @@ class VoiceNode(Node):
         self.dialog = Dialog(self.config['wake_word'], self.get_parameter('listen_seconds').value,
                              lambda text: interpret(text, self.keywords)[0] != 'UNKNOWN',
                              self.guess, self.agree, self.config['phantoms'],
-                             lambda text: ask_page(text, self.keywords),
+                             lambda text: ask_page(text, self.keywords) or ask_tidy(text, self.keywords),
                              lambda text: answer_time(text, self.config['time_sentences'],
-                                                      self.config['utc_offset_hours']))
+                                                      self.config['utc_offset_hours']),
+                             lambda text: find_tidy(text, self.keywords))
         self.guesser = self.open_guesser()
         self.sounds = Path(get_package_share_directory('assistant_ai')) / 'sounds'
         config = yaml.safe_load((self.sounds / 'sounds.yaml').read_text())
@@ -279,10 +280,10 @@ class VoiceNode(Node):
         """jobs에서 꺼낸 안내 음성, 확인 질문, ai/speak 문장을 재생한다. 마이크를 멈춘 상태에서 호출한다."""
         if isinstance(job, str):
             with self.status.doing('SPEAKING'):
-                if job in self.phrases:
-                    play(*read_sound(self.sounds / f'{job}.wav'))
-                else:
-                    play(self.voice.say(job), self.voice.rate)
+                if (sound := self.sounds / f'{job}.wav').exists():
+                    play(*read_sound(sound))
+                else:  # 다시 빌드하지 않아 새 음성 파일이 없으면 그 자리에서 만든다
+                    play(self.voice.say(self.phrases.get(job, job)), self.voice.rate)
             return
         goal = job.goal
         self.status.show(state='SPEAKING', task_id=goal.request.task_id, step_id=goal.request.step_id)

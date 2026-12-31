@@ -80,13 +80,18 @@ def test_cut_notice(config):
     assert cut_notice(image, Problem(1, 0, (50, 80, 450, 200), (60, 90, 86, 110), True), config) is None
 
 
+def find_kinds(page, numbers, config):
+    """번호마다 찾은 안내문이 묻는 것의 이름만 모은다."""
+    return {number: notice.kind for number, notice in find_notices(page, numbers, read, config).items()}
+
+
 def test_find_notices(config):
     """거슬러 올라가 가장 가까운 안내문만 쓰고, 안내문이 없으면 빼는지 확인한다."""
     page = {1: shots('', LINEAR), 2: shots('', 'x=1'), 4: shots('', 'x=1'), 5: shots('', '[05~08] 다음 일차방정식을 푸시오.'), 6: shots('', '')}
-    assert find_notices(page, [1, 2, 4, 6], read, config) == {1: 'linear', 2: 'linear', 4: 'linear', 6: ''}
+    assert find_kinds(page, [1, 2, 4, 6], config) == {1: 'linear', 2: 'linear', 4: 'linear', 6: ''}
     assert find_notices({1: shots('', LINEAR, 1)}, [1], read, config) == {}  # 한 장만으로는 믿지 않는다
     long = {number: shots('', '[01~14] 다음 수를 소인수분해하시오.' if number == 1 else '') for number in range(1, 16)}
-    assert find_notices(long, range(1, 15), read, config) == dict.fromkeys(range(1, 15), 'factor')  # 묶음이 길어도 뒷번호까지 찾는다
+    assert find_kinds(long, range(1, 15), config) == dict.fromkeys(range(1, 15), 'factor')  # 묶음이 길어도 뒷번호까지 찾는다
     assert 15 not in find_notices(long, [1, 15], read, config)
 
 

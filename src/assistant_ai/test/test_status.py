@@ -175,7 +175,7 @@ def test_voice_speaking(context, host, monkeypatch):
     screen, status = Screen(context, 'voice'), Status(host, 'voice')
     status.ready()
     screen.until(lambda: screen.states('voice')[-1:] == ['READY'])
-    node = SimpleNamespace(status=status, phrases=['busy'], sounds=Path(), get_logger=host.get_logger,
+    node = SimpleNamespace(status=status, phrases={'busy': '잠시만요.'}, sounds=Path(), get_logger=host.get_logger,
                            voice=SimpleNamespace(rate=1, say=lambda text: text), ahead=SimpleNamespace(get=lambda text: text))
 
     def job():

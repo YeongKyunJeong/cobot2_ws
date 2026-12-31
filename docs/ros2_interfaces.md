@@ -338,7 +338,7 @@ string detail
 string stage
 ```
 
-`intent`는 PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH, “펜 정리해 주세요”처럼 지정한 물품만 정리하면 RETURN, 물품 없이 “정리해 주세요”면 CLEANUP이다. “공부 준비해 주세요”는 AI가 `["math_book", "pen", "eraser"]`을 담은 FETCH로 보낸다. RETURN은 CLEANUP과 달리 세션을 닫지 않는다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+`intent`는 PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH, “펜 정리해 주세요”처럼 지정한 물품만 정리하면 RETURN, 물품 없이 “다 정리해 주세요”나 “정리해 주세요”면 CLEANUP이다. 다만 음성 노드는 “정리해 주세요”를 보내기 전에 어떤 것을 정리할지 묻고 “펜 정리해 주세요”나 “다 정리해 주세요”로 바꿔 보낸다. 작업 관리자는 CLEANUP을 펜, 지우개 순서로 처리하고 책은 책상에 둔다. “공부 준비해 주세요”는 AI가 `["math_book", "pen", "eraser"]`을 담은 FETCH로 보낸다. RETURN은 CLEANUP과 달리 세션을 닫지 않는다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. “142쪽 5번 풀어 주세요”의 쪽수는 결과에 칸이 없으므로 작업 관리자가 요청 문장에서 읽는다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
 
 `class_ids`는 FETCH에서 가져올, RETURN에서 정리할 물품의 종류 ID를 말한 순서대로 담는다. “펜과 지우개 주세요”는 `["pen", "eraser"]`다. 다른 의도는 빈 배열을 보내며 작업 관리자도 두 의도에서만 읽는다. 목록이 비었거나 공백·미등록 ID가 섞이면 동작 전에 전체를 `INVALID_ITEMS`로 거절한다. `detail`은 설명과 오류 사유에만 쓰고 품목을 넣지 않는다.
 
@@ -451,7 +451,7 @@ string object_id
 
 `FETCH_ITEM`·`RETURN_ITEM`의 피드백은 OBSERVING → GRASPING → MOVING → PLACING → VERIFYING → RETREATING 중 실제로 수행한 단계다. MOVING과 PLACING은 물건을 든 뒤에만 보낸다. 지원하지 않는 동작·품목은 움직이지 않고 `NOT_IMPLEMENTED`, 구역·품목·ID가 잘못된 목표는 `INVALID_GOAL`, 배치 근거가 없으면 `VERIFY_FAILED`를 반환한다. 종료 뒤 로봇 상태는 결과와 같은 장비 값으로 만들며 `OK`이면 `READY`, `can_execute=true`다.
 
-`WRITE`의 피드백은 GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING이다. WRITING_ANSWER는 마지막 줄(답)을 쓰기 시작할 때 보내며, 작업 관리자는 이때 해설을 읽게 한다. `TaskState.stage`에는 WRITE → WRITING → RETREATING으로 나온다. 판서를 지원하지 않는 제어 방식은 `NOT_IMPLEMENTED`를 반환한다.
+`WRITE`의 피드백은 (보드에 글씨가 있으면 WIPING →) GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING이다. WRITING_ANSWER는 마지막 줄(답)을 쓰기 시작할 때 보내며, 작업 관리자는 이때 해설을 읽게 한다. WIPING은 처음 지우기 직전에 한 번 보내며, 작업 관리자는 “기존 판서를 지울게요.”라고 말하게 한다. `TaskState.stage`에는 WRITE → (WIPING →) WRITING → RETREATING으로 나온다. 판서를 지원하지 않는 제어 방식은 `NOT_IMPLEMENTED`를 반환한다.
 
 `RECOVER`의 피드백은 RECOVER_OPEN → RECOVER_HOME이며 `TaskState.stage`에 그대로 나온다.
 

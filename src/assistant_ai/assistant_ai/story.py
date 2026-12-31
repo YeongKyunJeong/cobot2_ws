@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from assistant_ai.equation import evaluate, gap, root
+from assistant_ai.mistake import is_mistake, solve_mistake
 from assistant_ai.written import match_values
 
 URL = 'https://api.openai.com/v1/chat/completions'
@@ -40,6 +41,7 @@ WRITE = f"""너는 중학교 1학년 수학에서 문장을 등식으로 옮기�
 equation에 문장의 뜻 그대로 등식 한 개를 쓴다. 계산해서 정리하지 않는다. 숫자, x, + - × ÷ / ( ) = 만 쓴다.
 한 개의 가격이 x원인지, 여러 개의 가격이 x원인지 구분한다. 문장에 나온 큰 양에서 작은 양을 뺀 것이 차다. x를 분모에 쓰지 않는다.
 {READ}"""
+MOST_TOKENS = 1200  # 답의 최대 길이. GPT가 수를 끝없이 늘어놓을 때 60초까지 걸려서 끊는다. 보통 답은 600을 넘지 않는다
 TEXT = {'type': 'string'}
 VALUES = {'type': 'array', 'items': {'type': 'object', 'additionalProperties': False, 'required': ['name', 'value'], 'properties': {'name': TEXT, 'value': TEXT}}}
 FIELDS = {EQUATE: {'x_means': TEXT, 'quantities': TEXT, 'equation': TEXT, 'answers': VALUES}, ANSWER: {'steps': TEXT, 'answers': VALUES},
@@ -97,7 +99,7 @@ class Teller:
 
     def ask(self, prompt, text):
         """지시문과 글을 보내고 답을 dict로 반환한다. 잠깐 바쁘다는 답(429, 5xx)이면 한 번만 다시 보낸다."""
-        body = {'model': self.model, 'temperature': 0, 'store': False,
+        body = {'model': self.model, 'temperature': 0, 'store': False, 'max_tokens': MOST_TOKENS,
                 'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': text}],
                 'response_format': {'type': 'json_schema', 'json_schema': {'name': 'made', 'strict': True, 'schema': {
                     'type': 'object', 'additionalProperties': False, 'required': list(FIELDS[prompt]), 'properties': FIELDS[prompt]}}}}
@@ -120,6 +122,8 @@ class Teller:
                     self.known[job] = self.send(*job)
                 except (OSError, HTTPException, *BROKEN) as error:  # HTTPException은 답을 받다가 끊긴 것이다
                     self.error = f'{type(error).__name__}: {error}'
+                    if isinstance(error, json.JSONDecodeError):  # 너무 길어 끊긴 답이다. 다시 물어도 같다
+                        self.known[job] = None
                     return None
             return self.known[job]
 
@@ -128,6 +132,11 @@ class Teller:
 
     def solve(self, text):
         """문제 글의 답을 [(이름, 값)]으로 반환한다. 두 방법의 답이 다르거나 풀지 못했으면 None이다."""
+        if is_mistake(text):  # GPT의 두 방법이 똑같이 틀리는 꼴이라 직접 계산한다
+            try:
+                return [('', evaluate(solve_mistake(text)[0]))]
+            except BROKEN:
+                return None
         equated, answered = self.tell((EQUATE, text), (ANSWER, text))
         try:
             first = solve_equation(equated)

@@ -18,6 +18,9 @@ KEYWORDS = {key: CONFIG[key.lower() + '_keywords'] for key in KEYS}
 @pytest.mark.parametrize('text,expected', [
     ('다 풀었어요.', ('GRADE', '', '')), ('왼쪽 다풀었어', ('GRADE', '', '')), ('오른쪽 다 풀었어요', ('GRADE', '', '')), ('다 풀었어', ('GRADE', '', '')), ('정리해주세요', ('CLEANUP', '', '')),
     ('3번 힌트 주세요', ('HINT', '', '3')), ('12번 풀어주세요', ('SOLVE', '', '12')),
+    *((text, ('CLEANUP', '', '')) for text in ('정리해줘', '정리해 줘요.', '다 정리해주세요', '전부 다 정리해 줘')),
+    *((text, ('SOLVE', '', '5')) for text in ('142쪽 5번 풀어 주세요', '142 페이지의 5번 풀어 주세요.', '142페이지에 있는 5번 문제 풀어줘', '왼쪽 페이지 5번 풀어 주세요', '오른쪽 5번 풀어줘')),
+    ('141쪽, 13번 힌트 주세요', ('HINT', '', '13')), ('142쪽 다 풀었어요', ('UNKNOWN', '', '')), ('142쪽 정리해 주세요', ('UNKNOWN', '', '')),
     *((text, ('UNKNOWN', '', '')) for text in (
         '안녕', '채점해 주세요', '아직 다 풀었어요', '힌트 주세요', '번 힌트 주세요', '풀어주세요',
         '두 번 풀어주세요', '3번 풀이해 주세요', '끝났어요', '정리해 주세요 다 풀었어요')),
@@ -32,7 +35,7 @@ def test_interpret(text, expected):
     ('수학책 주세요', ['math_book']), ('펜 주세요.', ['pen']), ('지우개 좀 줄래요?', ['eraser']),
     ('펜과 지우개 주세요', ['pen', 'eraser']), ('지우개랑 펜 가져다줘', ['eraser', 'pen']),
     ('수학책, 펜, 지우개 주세요', ['math_book', 'pen', 'eraser']), ('펜 펜 주세요', ['pen']),
-    ('펜 다시 가져다줘', ['pen']), ('지우개 또 주세요', ['eraser']),
+    ('펜 다시 가져다줘', ['pen']), ('펜 다시 주세요', ['pen']), ('볼펜 주세요', ['pen']), ('지우개 또 주세요', ['eraser']),
     ('공부 준비해주세요.', ['math_book', 'pen', 'eraser']), ('공부 준비해 줘', ['math_book', 'pen', 'eraser'])])
 def test_fetch(text, items):
     """달라고 한 물건을 말한 순서대로 찾는지 확인한다."""
@@ -49,7 +52,8 @@ def test_not_fetch(text):
 
 
 @pytest.mark.parametrize('text,items', [
-    ('수학책 정리해 주세요', ['math_book']), ('펜 정리해주세요.', ['pen']), ('지우개 정리해 줘', ['eraser']),
+    ('수학책 정리해 주세요', ['math_book']), ('펜 정리해주세요.', ['pen']), ('지우개 정리해 줘', ['eraser']), ('볼펜 정리해주세요', ['pen']),
+    ('펜이랑 지우개 정리해주세요', ['pen', 'eraser']),
     ('지우개랑 펜 정리해 주세요', ['eraser', 'pen'])])
 def test_return(text, items):
     """정리해 달라고 한 물건만 말한 순서대로 찾는지 확인한다."""
@@ -79,6 +83,15 @@ def test_llm_again():
     question, command = to_sentences('FETCH', ['pen'], '', True)
     assert '다시' in question and '다시' in command and interpret(command, KEYWORDS)[0::3] == ('FETCH', ['pen'])
     assert '다시' not in to_sentences('RETURN', ['pen'], '', True)[1]
+
+
+def test_page_is_kept():
+    """번호만 빠졌거나 LLM이 알아들은 문장에도 말한 쪽 번호가 남고, 쪽 번호가 필요 없는 명령에는 붙지 않는지 확인한다."""
+    assert ask_number('142쪽 풀어 주세요', KEYWORDS) == ('number', '142쪽 N번 풀어 주세요')
+    question, command = to_sentences('SOLVE', [], '5', page='142')
+    assert question.startswith('142쪽 5번') and command == '142쪽 5번 풀어 주세요' and interpret(command, KEYWORDS)[0::2] == ('SOLVE', '5')
+    assert to_sentences('HINT', [], '', page='142') == ('number', '142쪽 N번 힌트 주세요')
+    assert to_sentences('CLEANUP', [], '', page='142')[1] == '다 정리해 주세요'
 
 
 def test_llm_nothing():

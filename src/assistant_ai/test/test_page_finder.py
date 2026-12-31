@@ -16,6 +16,7 @@ class FakeGrader:
         """바로 끝나는 상태로 시작한다."""
         self.names, self.gate, self.adding, self.fail = [], threading.Event(), threading.Event(), False
         self.gate.set()
+        self.ahead = 0
 
     def add(self, image, name):
         """사진 한 장을 받는다."""
@@ -24,6 +25,10 @@ class FakeGrader:
         if self.fail:
             raise InterruptedError
         self.names.append(name)
+
+    def read_ahead(self):
+        """지나간 문제를 미리 읽으라는 부탁을 받은 횟수를 센다."""
+        self.ahead += 1
 
 
 def save(folder, name, part=1.0):

@@ -23,6 +23,7 @@ WHOLE_MOTIONS = (*ITEM_MOTIONS, 'WRITE')  # 집기부터 물러나기까지 한 
 CARRY_MOTIONS = ('TRANSFER', *WHOLE_MOTIONS)  # 물체를 드는 동작
 RECOVER = 'RECOVER'  # 보류한 뒤 그리퍼를 열고 홈으로 가는 동작. 물체를 든 상태에서도 받는다
 ANSWER_STAGE = 'WRITING_ANSWER'  # 판서의 마지막 줄(답)을 쓰기 시작했다는 피드백 단계
+WIPE_STAGE = 'WIPING'  # 보드에 남은 글씨를 지우기 시작했다는 피드백 단계. 화면에는 WRITE로 보인다
 HELD_STAGES = ('MOVING', 'WRITING', ANSWER_STAGE, 'PLACING')  # WHOLE_MOTIONS에서 물체를 든 뒤에만 오는 피드백 단계
 # 판서 중 화면에 보일 stage. 여기 없는 피드백 단계는 WRITE로 둔다
 WRITE_STAGES = {'WRITING': 'WRITING', ANSWER_STAGE: 'WRITING', 'RETREATING': 'RETREATING'}

@@ -3,7 +3,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from test_logic import KEYWORDS
 
+from assistant_ai.intent import ask_tidy, find_tidy, interpret
 from assistant_ai.speaker import Ahead, trim_tail
 from assistant_ai.speech import transcribe
 from assistant_ai.voice import Dialog
@@ -199,10 +201,36 @@ def test_ask_page_dialog(first, answers, expected):
     talk = Dialog('선생님', 5.0, lambda text: text in ('펜 주세요', '다 풀었어요'),
                   lambda text: ('채점해 드릴까요?', '다 풀었어요') if '했어요' in text else None,
                   lambda text: {'네': True, '아니요': False}.get(text),
-                  ask_page=lambda text: ('page', f'PAGE 페이지 {text}') if text == '다 풀었어요' else None)
+                  ask_more=lambda text: ('page', f'PAGE 페이지 {text}') if text == '다 풀었어요' else None)
     talk_first = [talk.hear(text) for text in first]
     assert talk_first[-1] == ('page', None)
     assert [talk.hear(text) for text in answers] == expected
+
+
+@pytest.mark.parametrize('answers,expected', [
+    (['펜이요'], [(None, '펜 정리해 주세요')]), (['볼펜이랑 지우개요.'], [(None, '볼펜이랑 지우개 정리해 주세요')]),
+    (['둘 다요'], [(None, '다 정리해 주세요')]), (['다 정리해 주세요'], [(None, '다 정리해 주세요')]),
+    (['지우개 정리해줘'], [(None, '지우개 정리해줘')]), (['음', '지우개'], [('tidy_items', None), (None, '지우개 정리해 주세요')]),
+    (['칠판지우개', '펜 말고'], [('tidy_items', None), ('standby', None)]), (['아니요'], [('standby', None)])])
+@pytest.mark.parametrize('first', ['선생님, 정리해 주세요', '선생님 정리해줘'])
+def test_ask_tidy_dialog(first, answers, expected):
+    """무엇을 정리할지 빠졌으면 묻고, 대답한 물건만 또는 모두 정리하는 명령으로 바꾸는지 실제 단어 목록으로 확인한다."""
+    talk = Dialog('선생님', 5.0, lambda text: interpret(text, KEYWORDS)[0] != 'UNKNOWN',
+                  agree=lambda text: False if '아니' in text else None, ask_more=lambda text: ask_tidy(text, KEYWORDS),
+                  find_tidy=lambda text: find_tidy(text, KEYWORDS))
+    assert talk.hear(first) == ('tidy_items', None)
+    assert talk.hint('call', 'listen') == 'listen'  # 물건 이름을 기다린다
+    assert [talk.hear(text) for text in answers] == expected
+    intents = {'다 정리해 주세요': ('CLEANUP', []), '펜 정리해 주세요': ('RETURN', ['pen']), '지우개 정리해 주세요': ('RETURN', ['eraser']),
+               '볼펜이랑 지우개 정리해 주세요': ('RETURN', ['pen', 'eraser'])}
+    if expected[-1][1] in intents:
+        assert interpret(expected[-1][1], KEYWORDS)[::3] == intents[expected[-1][1]]
+
+
+@pytest.mark.parametrize('text', ['다 정리해 주세요', '다 정리해줘', '전부 정리해 줘', '모두 정리해 주세요', '펜 정리해 주세요', '펜 주세요'])
+def test_no_ask_tidy(text):
+    """무엇을 정리할지 말했으면 묻지 않는지 확인한다."""
+    assert ask_tidy(text, KEYWORDS) is None
 
 
 def test_ahead():

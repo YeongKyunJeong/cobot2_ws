@@ -250,24 +250,31 @@ def test_fetch_again(room):
 
 
 def test_book_return_is_left(room):
-    """책 반납은 로봇에 보내지 않고, 섞인 정리에서는 필기구만 돌려놓은 뒤 책을 남기는지 확인한다."""
+    """책 반납은 로봇에 보내지 않고 실패로 알리며, 전체 정리는 책을 빼고 펜, 지우개만 돌려놓는지 확인한다."""
     test = room()
-    session = test.ask('FETCH', 'math_book').session_id
+    test.ask('FETCH', 'math_book')
     assert test.jobs == [FETCH_BOOK]
-    for intent, items in (('RETURN', ['math_book']), ('CLEANUP', [])):
-        state = test.ask(intent, *items, phase='FAILED', code='NOT_IMPLEMENTED')
-        assert '수학책 반납은 아직 지원하지 않습니다' in state.detail
-        assert list(state.unresolved_ids) == ['math_book'] and FETCH_BOOK not in test.jobs[1:]
-    assert test.jobs[1:] == [RETURN_PEN, RETURN_ERASER]  # 전체 정리는 기록이 없는 필기구도 보러 간다
+    state = test.ask('RETURN', 'math_book', phase='FAILED', code='NOT_IMPLEMENTED')
+    assert '수학책 반납은 아직 지원하지 않습니다' in state.detail
+    assert list(state.unresolved_ids) == ['math_book'] and len(test.jobs) == 1
     test.ask('FETCH', 'pen', 'eraser')
     state = test.ask('RETURN', 'math_book', 'pen', phase='FAILED', code='NOT_IMPLEMENTED')
     assert (list(state.completed_ids), list(state.unresolved_ids)) == (['pen'], ['math_book'])
-    for done in (['eraser'], []):  # 반복해도 이미 돌려놓은 것은 다시 옮기지 않는다
-        state = test.ask('CLEANUP', phase='FAILED', code='NOT_IMPLEMENTED')
-        assert (list(state.completed_ids), list(state.unresolved_ids)) == (done, ['math_book'])
-        assert state.session_id == session
-    assert test.jobs[3:] == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_ERASER]
-    assert test.places['math_book'] == 'desk_book'
+    state = test.ask('CLEANUP')
+    assert (list(state.completed_ids), list(state.unresolved_ids)) == (['eraser'], [])  # 이미 돌려놓은 펜은 다시 옮기지 않는다
+    assert test.jobs[1:] == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_ERASER]
+
+
+@pytest.mark.parametrize('fetched', [(), ('eraser', 'pen'), ('eraser',), ('math_book', 'eraser', 'pen')])
+def test_cleanup_order(room, fetched):
+    """전체 정리는 가져온 순서나 책을 가져왔는지와 상관없이 펜, 지우개 순서로 하는지 확인한다."""
+    test = room()
+    for name in fetched:
+        test.ask('FETCH', name)
+    put(test, **{name: place for name, place in (('pen', 'desk_pen'), ('eraser', 'desk_eraser')) if name not in fetched})
+    count = len(test.jobs)
+    assert list(test.ask('CLEANUP').completed_ids) == ['pen', 'eraser']
+    assert test.jobs[count:] == [RETURN_PEN, RETURN_ERASER]
 
 
 def test_no_motion_for_bad_requests(room):
@@ -435,7 +442,7 @@ def test_speaks_failure_once(room):
     """물품 작업의 실패와 보류, 옮기지 않고 끝난 이유만 한 번씩 읽고, 옮긴 성공은 읽지 않는지 확인한다."""
     test = room(speak=True)
     test.ask('FETCH', 'math_book')
-    test.ask('CLEANUP', phase='FAILED')
+    test.ask('RETURN', 'math_book', phase='FAILED')
     settle(test.client)
     spoken = test.ai.goals['speak']
     assert [goal.text for goal in spoken] == ['수학책 반납은 아직 지원하지 않습니다.']
@@ -486,7 +493,7 @@ def test_launched_sim(context, control):
                 ('수학책 주세요', 'SUCCEEDED', ['math_book'], []),
                 ('펜과 지우개 주세요', 'SUCCEEDED', ['pen', 'eraser'], []),
                 ('펜 정리해 주세요', 'SUCCEEDED', ['pen'], []),
-                ('정리해 주세요', 'FAILED', ['eraser'], ['math_book'])):
+                ('다 정리해 주세요', 'SUCCEEDED', ['eraser'], [])):
             state = client.reach(submit(client, text, text, 'VOICE').task_id, *ENDS)
             assert (state.phase, list(state.completed_ids), list(state.unresolved_ids)) == (
                 phase, done, left), state
