@@ -1,7 +1,7 @@
 """실기 실행부 시험에서 로봇 프로그램의 main()만 대신하는 대체 장비. 실제 로봇, 그리퍼, 카메라에 접근하지 않는다.
 
 scripts/를 임시 폴더에 복사한 뒤 각 프로그램 끝에 이 파일의 main을 덮어쓴다(install). 옮기는 순서, Enter 확인,
-진행 보고는 복사한 실제 코드(pen_pick, book_pick, desk_vision, eraser_vision, assistant_grasp)가 그대로 한다.
+진행 보고는 복사한 실제 코드(pen_pick, book_pick, desk_vision, eraser_vision, board_write, assistant_grasp)가 그대로 한다.
 시험 상황은 환경변수 SCENE으로 고른다. 실제로 한 일은 calls.txt, 집게 상태는 hand.json에 남는다.
 """
 import fcntl
@@ -21,6 +21,7 @@ PROGRAMS = {
     'eraser_vision': 'main = fakes.eraser\nfind_eraser = fakes.look\nmeasure = fakes.measure\n',
     'book_vision': 'main = fakes.book\nshoot = fakes.look\nmeasure = decide = fakes.measure\n',
     'route_run': 'main = fakes.route\n',
+    'board_write': 'main = fakes.board\n',
     'mode2': 'main = fakes.grasp\n'}
 NEEDED = ('cup_pen', 'find_eraser', 'measure', 'shoot', 'decide', 'main')
 
@@ -241,4 +242,76 @@ def grasp():
                                grip=grip, read=hand.read)
         if not mode2.carry_one(session, name, sys.argv[2] == 'return'):
             raise SystemExit(1)
+    run(work)
+
+
+def board():
+    """판서. 실제 board_write.write와 pen_real.execute가 실측 설정으로 만든 경로를 그대로 따라간다."""
+    import board_write
+    from assistant_robot import pen_real as pen
+    from assistant_robot.pen_path import generate, vector
+    from assistant_robot.pen_route import pen_strokes
+    lines = sys.argv[sys.argv.index('--') + 1:]
+    config = Path(__file__).resolve().parents[1] / 'config'
+    cfg, home = (pen.yaml.safe_load((config / name).read_text())
+                 for name in ('pen_real.yaml', 'm0609_home.yaml'))
+    pen.time = SimpleNamespace(sleep=lambda _: None, monotonic=time.monotonic)
+    pen.reach = lambda *_: np.zeros(6)  # 역기구학만 뺀다. 보드와 TCP 범위 검사는 실제 것이다
+
+    class Pen(pen.Arm):
+        """명령한 자세에 바로 가는 팔. 자세 비교와 이동 명령 만들기는 실제 Arm의 것이다."""
+
+        def __init__(self, node, cfg):
+            """HOME에서 시작한다."""
+            super().__init__(node, cfg)
+            self.now = vector(home['home_tcp_base_mm_deg'], 6)
+
+        def ready(self, *_):
+            """언제나 준비돼 있다."""
+        check_joints = ready
+
+        def check_home(self, home):
+            """관절 대신 자세로 HOME인지 본다."""
+            self.check_pose(vector(home['home_tcp_base_mm_deg'], 6))
+
+        def pose(self):
+            """지금 자세를 반환한다."""
+            return self.now
+
+        def joint(self, joints, target, radius=0.):
+            """관절로 간다."""
+            self.motion('joint', None, pos=target)
+
+        def motion(self, name, kind, **fields):
+            """마지막 자세로 가고 남긴다. lost면 두 번째 획을 쓰다가 엉뚱한 곳에 멈춘다."""
+            points = fields['pos']
+            self.now = np.array(getattr(points[-1], 'data', points)
+                                if name.endswith('spline_task') else points, float)
+            strokes = getattr(self, 'landed', 0)
+            note('ink' if self.zone in ('write', 'long_line') else 'move')
+            if SCENE == 'die' and strokes:
+                os._exit(9)
+            if SCENE == 'lost' and strokes == 2:
+                self.now = self.now + [0, 0, 5, 0, 0, 0]
+            time.sleep(0.02 if SCENE == 'slow' else 0)
+
+    class Grip(Hand):
+        """실제 RG2와 같은 방법으로 불리는 집게."""
+
+        def __init__(self, node, cfg):
+            """열린 채 시작한다."""
+            super().__init__()
+
+        def verify(self, held, initial=False):
+            """신호가 다르면 실제 RG2처럼 멈춘다."""
+            if self.now[1] != int(held):
+                raise ValueError(f'RG2 grip signal {self.now[1]}')
+    pen.Arm, pen.RG2 = Pen, Grip
+
+    def work(*_):
+        """검사를 마친 뒤의 실제 순서를 돌린다."""
+        total, last = len(pen_strokes(lines, cfg)), len(pen_strokes(lines[-1:], cfg))
+        arm, hand = board_write.make_tools(None, cfg, total - last)
+        board_write.write(arm, hand, cfg, home, generate(cfg, home, lines), np.zeros(6))
+        note('landed', arm.landed, 'of', total)
     run(work)

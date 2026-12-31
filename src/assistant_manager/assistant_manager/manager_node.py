@@ -17,7 +17,7 @@ from .delivery_flow import DeliveryFlow
 from .grade_flow import GradeFlow
 from .item_flow import ItemFlow
 from .items import check_items
-from .robot_worker import STATE_QOS, ItemWorker, RobotMonitor
+from .robot_worker import ANSWER_STAGE, STATE_QOS, WRITE_STAGES, ItemWorker, RobotMonitor
 from .scan_worker import ScanWorker
 from .task_logic import TaskLogic
 from .worker import MockWorker, SplitWorker, UnavailableWorker, check_mock, is_seconds
@@ -40,7 +40,8 @@ class TaskManager(Node):
         self.items = None  # 교재 시험과 로봇 연동에서만 만드는 ItemFlow
         self.grading = None  # 음성을 켠 로봇 연동에서만 만드는 GradeFlow
         worker = self.make_worker()
-        self.logic = TaskLogic(worker, self.publish, self.items, self.grading)
+        self.logic = TaskLogic(worker, self.publish, self.items, self.grading,
+                               self.value('robot_mode') == 'real')
         self.create_service(SubmitTask, self.value('submit_service'), self.on_submit)
         self.create_service(AnswerPrompt, self.value('answer_service'), self.on_answer)
         self.create_service(CancelTask, self.value('cancel_service'), self.on_cancel)
@@ -98,7 +99,7 @@ class TaskManager(Node):
         """음성·로봇 연동의 단계별 실행기를 만든다. mode가 off면 로봇에 연결하지 않는다.
 
         해석과 채점은 AI에, 물건 찾기와 옮기기는 로봇 서버에, 페이지 촬영은 촬영 프로그램에 맡긴다.
-        풀이와 판서는 모의로 대신하지 않는다. 채점은 물러나 달라는 안내를 말할 수 있을 때(speak)만 한다.
+        채점은 물러나 달라는 안내를 말할 수 있을 때(speak)만 한다. 채점한 문제의 풀이와 판서도 이때만 연결한다.
         """
         if mode not in ('off', 'sim', 'real'):
             raise ValueError(f'robot_mode는 off, sim, real 중 하나여야 합니다. 받은 값: "{mode}"')
@@ -122,17 +123,16 @@ class TaskManager(Node):
         robot = RobotMonitor(self, topic, execute.lost_seconds)
         self.items = DeliveryFlow(config, robot)
         workers['move'] = ItemWorker(
-            None, execute, robot, '모의 로봇' if mode == 'sim' else '로봇',
-            lambda *progress: self.logic.progress(*progress))
+            None, execute, robot, '모의 로봇' if mode == 'sim' else '로봇', self.on_motion)
         self.watched.append(workers['move'])
         if speak:
-            workers.update(self.grade_workers(ai, mode, robot))
+            workers.update(self.grade_workers(ai, mode, robot), write=workers['move'])
         self.get_logger().info(f'robot_mode={mode} 해석={ai.interpret.name} 동작={execute.name} '
                                f'로봇 상태={robot.topic}')
         return SplitWorker(workers)
 
     def grade_workers(self, ai, mode, robot):
-        """채점의 순서를 만들고 안내, 촬영, 채점 단계의 실행기를 반환한다. 필요한 프로그램은 요청 때 확인한다."""
+        """채점과 풀이의 순서를 만들고 안내, 촬영, 채점, 풀이 단계의 실행기를 반환한다. 필요한 프로그램은 요청 때 확인한다."""
         topic, limit = self.value(f'robot.{mode}.scan_topic'), self.value('scan_limit_seconds')
         if ('/test/' in self.resolve_topic_name(topic)) != (mode == 'sim'):
             raise ValueError('robot.sim의 이름에만 test/가 있어야 합니다. 모의와 실제 로봇을 구분합니다.')
@@ -141,6 +141,7 @@ class TaskManager(Node):
         if not is_seconds(self.speaker.notice_seconds) or not self.speaker.notice_seconds:
             raise ValueError('grade_notice_seconds는 0보다 큰 숫자(초)여야 합니다.')
         ai.say, ai.grade = self.speaker.port, self.port(GradePage, 'grade_action')
+        ai.solve = self.port(SolveProblem, 'solve_action')
         scan = ScanWorker(self, topic, ai.grade.lost_seconds, limit)
         self.watched.append(scan)
 
@@ -152,7 +153,15 @@ class TaskManager(Node):
                 return 'SERVER_UNAVAILABLE', f'{ai.grade.name} 서버가 실행 중이 아닙니다.'
             return None
         self.grading = GradeFlow(robot.hazard, missing)
-        return {'say': ai, 'grade': ai, 'scan': scan}
+        return {'say': ai, 'grade': ai, 'scan': scan, 'solve': ai}
+
+    def on_motion(self, step_id, detail, stage):
+        """로봇이 진행 단계를 알릴 때 호출한다. 판서면 화면용 stage로 바꾸고, 답을 쓰기 시작하면 해설을 읽게 한다."""
+        if step_id == self.logic.running and self.logic.kind == 'write':
+            if stage == ANSWER_STAGE and self.speaker and self.logic.state.phase == 'EXECUTING':
+                self.speaker.explain(self.logic.state)
+            stage = WRITE_STAGES.get(stage, 'WRITE')
+        self.logic.progress(step_id, detail, stage)
 
     def item_config(self):
         """물품·과목·구역 설정을 검사해 ItemFlow에 넘길 dict로 반환한다."""

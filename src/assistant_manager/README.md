@@ -1,6 +1,6 @@
 # assistant_manager
 
-요청 접수, 확인 질문, 취소와 작업 상태 발행을 맡는 `/assistant/task_manager` 노드입니다. HMI와 음성 노드가 같은 서비스를 사용합니다. 해석과 풀이는 AI 노드의 액션에 연결할 수 있습니다. 물품 가져오기와 정리는 [로봇 서버](../assistant_robot/README.md)에 요청하거나 시험용 모의 서버로 진행합니다. 실제 로봇 이송은 연결했지만 **실물로는 아직 확인하지 않았고**, 관측과 판서는 모의입니다.
+요청 접수, 확인 질문, 취소와 작업 상태 발행을 맡는 `/assistant/task_manager` 노드입니다. HMI와 음성 노드가 같은 서비스를 사용합니다. 해석과 풀이는 AI 노드의 액션에 연결할 수 있습니다. 물품 가져오기와 정리는 [로봇 서버](../assistant_robot/README.md)에 요청하거나 시험용 모의 서버로 진행합니다. 실제 로봇의 이송과 판서는 연결했지만 **실물로는 아직 확인하지 않았습니다**. `manager.launch.py`의 관측과 판서는 모의입니다.
 
 ## 실행
 
@@ -92,7 +92,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | `ai` | `true` | AI를 Docker 등에서 이미 실행 중이면 `false`로 둡니다. |
 | `robot_server` | `true` | 로봇 PC에서 서버를 따로 실행하면 `false`로 둡니다. |
 
-AI가 Docker에 있으면 컨테이너에 같은 RMW·도메인·탐색 범위를 넘기고 `ros2 launch assistant_ai ai.launch.py voice:=true`를 실행합니다. 호스트에서는 `ai:=false voice:=true`로 켭니다. 컨테이너 설정은 [AI 실행법](../assistant_ai/README.md)과 [Cyclone DDS 가이드](../../docs/cyclonedds.md)를 따릅니다.
+**음성 노드만 Docker로 분리할 때**는 [음성 Docker 실행 순서](../assistant_ai/README.md#도커에서-실행)를 따릅니다. 아래 작업 관리자 명령에 `ai:=false`를 추가하고 `voice:=true`를 유지합니다. 다른 터미널에서 `ros2 launch assistant_ai ai.launch.py voice:=false`로 해석 노드를 켜고, 음성은 `./scripts/cobot2-voice.sh run`으로 한 번만 실행합니다.
 
 **실제 로봇으로 실행하기** — 움직이기 전마다 사람이 Enter를 눌러야 해서 로봇 서버는 launch에 넣지 않고 로봇 PC의 터미널에서 따로 켭니다. 로봇 실물로는 아직 확인하지 않았습니다. 확인·취소·정지 방법은 [로봇 README](../assistant_robot/README.md)를 먼저 읽으세요.
 
@@ -111,7 +111,7 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 - 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
 - **책 반납은 지원하지 않습니다.** 펜과 지우개만 정리하고 책은 `unresolved_ids`에 남겨 `NOT_IMPLEMENTED`로 끝냅니다. 따라서 책을 가져온 세션은 "정리해 주세요"로 닫히지 않습니다. 새 세션이 필요하면 현장을 확인하고 다시 시작합니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
 - 로봇 상태가 `server_lost_seconds` 동안 새로 오지 않거나 결과와 상태가 다르면 `BLOCKED`로 두고 다음 품목을 보내지 않습니다. 성공은 같은 `task_id`·`step_id`의 상태가 `READY`이고 `can_execute=true`일 때만 인정합니다.
-- 풀이는 이 구성에서 `NOT_IMPLEMENTED`입니다. 채점과 힌트는 `voice:=true`일 때만 됩니다.
+- 채점, 힌트, 풀이는 `voice:=true`일 때만 됩니다. 아니면 `NOT_IMPLEMENTED`입니다.
 
 ## 음성으로 채점하기
 
@@ -194,6 +194,26 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 - 이송 중 취소·실패하면 로봇 서버가 물체를 내려놓고 멈춘 결과를 확인한 뒤 끝냅니다. 비상·보호정지, 정지나 보유 상태 불명, 로봇 단절은 취소 중이어도 `BLOCKED`입니다.
 - 로봇이 준비되지 않았으면 `server_wait_seconds`까지 기다린 뒤 `ROBOT_NOT_READY`로 끝냅니다.
 
+## 음성으로 풀이와 판서 요청하기
+
+채점이 끝난 뒤 "선생님, 3번 풀어 주세요"라고 하면 번호와 식을 확인받고, 풀이를 보드에 쓰면서 말로 설명합니다. 채점만으로는 시작하지 않고 답도 알려 주지 않습니다. 채점과 같이 `voice:=true`가 필요합니다.
+
+| 순서 | `phase` · `stage` | 하는 일 | 말 |
+| --- | --- | --- | --- |
+| 1 | `WAITING_USER` · `CONFIRM_PROBLEM` | 이번 세션에 채점한 문제에서 찾아 확인. 다시 촬영하지 않습니다 | "3번, 2x+3=11, 맞나요?" |
+| 2 | `SOLVING` · `SOLVE` | `ai/solve`에 풀이와 검산 요청 | 없음 |
+| 3 | `EXECUTING` · `WRITE` | 로봇에 `WRITE` 요청. 로봇 PC에서 **Enter 네 번**을 확인받습니다 | 해설의 첫 줄(시작 안내) |
+| 4 | `EXECUTING` · `WRITING` | 판서. 답을 쓰기 시작하면 해설 시작 | 해설의 나머지 |
+| 5 | `EXECUTING` · `RETREATING` | 마카를 돌려놓고 HOME으로 이동 | 해설이 남았으면 계속 |
+
+- 실제 로봇은 `SUCCEEDED`, 모의 로봇은 `PREVIEWED`로 끝납니다. 둘이 뒤바뀐 결과가 오면 `MODE_MISMATCH`로 보류합니다.
+- 두 쪽에 같은 번호가 있으면 왼쪽인지 오른쪽인지 묻습니다. "왼쪽 3번 풀어 주세요"처럼 말하면 묻지 않습니다.
+- 번호가 없거나, 채점한 쪽에 없거나, 식이 틀렸다고 답하면 번호를 고르게 합니다. 식을 잘못 읽었으면 여기서 "다시 채점"을 고릅니다.
+- 채점한 적이 없으면 먼저 채점할지 묻습니다. 채점이 끝나면 풀이를 다시 요청해야 합니다.
+- 검산하지 못한 풀이는 쓰지도 말하지도 않습니다. 쓸 수식이 없는 문제(일부 ○×)는 말로만 풀이하고 `SUCCEEDED`로 끝냅니다.
+- 판서 중 취소하면 로봇이 마카를 돌려놓은 뒤 `CANCELED`가 됩니다. 마카를 든 채 멈췄으면 `BLOCKED`입니다.
+- 실제 판서는 로봇 서버를 `vision`으로 켰을 때만 됩니다. **보드가 비었는지와 글씨가 잘 써졌는지는 사람이 확인합니다.** 자세한 내용은 [로봇 README](../assistant_robot/README.md)의 "보드에 판서하기"에 있습니다.
+
 ## AI 서버가 없거나 꺼질 때
 
 - 요청할 때 서버가 없으면 `server_wait_seconds`(10초)까지 기다리고, 그 안에 켜지면 이어서 진행합니다.
@@ -204,7 +224,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 
 ## 화면·음성 담당이 알아 둘 규칙
 
-- `stage`는 `INTERPRET`, `READ_PAGE`, `SELECT_INTENT`, `SELECT_PROBLEM`, `CONFIRM_PROBLEM`, `SOLVE`, `WRITE`입니다. 물품 작업은 `VIEW`, `LOCATE`, `INVENTORY`, `SELECT_ITEM`, `TRANSFER`, `VERIFY`, `RETREATING`, `CLOSE_BOOK`, `WAIT_ROBOT_READY`를 더 사용합니다. `voice_robot.launch.py`에서는 `FETCH_ITEM`·`RETURN_ITEM`으로 시작해 로봇이 알린 `OBSERVING`, `GRASPING`, `MOVING`, `PLACING`, `VERIFYING`, `RETREATING`이 나옵니다. 이때 `phase`는 `EXECUTING`입니다. 끝난 작업에는 마지막 단계가 남아 어디서 끝났는지 알 수 있습니다.
+- `stage`는 `INTERPRET`, `READ_PAGE`, `SELECT_INTENT`, `SELECT_PROBLEM`, `CONFIRM_PROBLEM`, `SOLVE`, `WRITE`입니다. 물품 작업은 `VIEW`, `LOCATE`, `INVENTORY`, `SELECT_ITEM`, `TRANSFER`, `VERIFY`, `RETREATING`, `CLOSE_BOOK`, `WAIT_ROBOT_READY`를 더 사용합니다. `voice_robot.launch.py`에서는 `FETCH_ITEM`·`RETURN_ITEM`으로 시작해 로봇이 알린 `OBSERVING`, `GRASPING`, `MOVING`, `PLACING`, `VERIFYING`, `RETREATING`이 나옵니다. 판서는 `WRITE`로 시작해 `WRITING`, `RETREATING`이 나옵니다. 이때 `phase`는 `EXECUTING`입니다. 끝난 작업에는 마지막 단계가 남아 어디서 끝났는지 알 수 있습니다.
 - 접수한 요청을 같은 내용으로 다시 보내면 처음 결과를 반환합니다. 거절한 요청은 기록하지 않으므로 `BUSY`가 풀린 뒤 같은 `request_id`로 다시 보낼 수 있습니다.
 - `WAIT_ROBOT_READY`는 책을 닫았다는 답을 받은 뒤 차단 해제를 기다리는 상태입니다. `WAITING_USER`이지만 질문과 선택지가 비어 있고 취소할 수 있습니다.
 - `current_object_id`, `completed_ids`, `unresolved_ids`에는 `math_book` 같은 품목 이름을 넣습니다. `book_7` 같은 개별 ID는 관측·동작 목표에만 씁니다.
@@ -218,7 +238,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | --- | --- |
 | `INVALID_REQUEST` | `request_id`나 요청문이 비어 있음 |
 | `ALREADY_FINISHED` | 이미 끝난 작업을 취소하려 함 |
-| `MODE_MISMATCH` | 미리보기에서 `PREVIEW_ONLY`가 아닌 성공 결과가 옴. `BLOCKED`로 보류 |
+| `MODE_MISMATCH` | 미리보기에서 `PREVIEW_ONLY`가 아닌 성공 결과가 오거나, 실제 판서에서 `PREVIEW_ONLY`가 옴. `BLOCKED`로 보류 |
 | `NOT_IMPLEMENTED` | 연결되지 않은 기능. AI 풀이 모듈이 이미 사용 중 |
 | `SERVER_UNAVAILABLE` | 기다려도 액션 서버가 나타나지 않음 |
 | `SERVER_LOST` | 처리 중이던 액션 서버가 사라지거나 다시 시작됨 |
@@ -256,6 +276,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | [delivery_flow.py](assistant_manager/delivery_flow.py) | 로봇이 스스로 찾아 옮길 때의 순서와 위치 기록 |
 | [items.py](assistant_manager/items.py) | 품목 목록 변환, 관측과 파지 기준점 검사 |
 | [grade_flow.py](assistant_manager/grade_flow.py) | 채점의 안내, 촬영, 채점 순서 |
+| [solve_flow.py](assistant_manager/solve_flow.py) | 채점한 문제 가운데 풀 문제 찾기와 확인 질문 |
 | [scan_worker.py](assistant_manager/scan_worker.py) | 페이지 촬영 요청, 결과와 사진 묶음 이름 받기 |
 | [robot_worker.py](assistant_manager/robot_worker.py) | 관측·동작 액션 요청, 로봇 상태 감시, 정지·보유 판정 |
 | [book_test_node.py](assistant_manager/book_test_node.py) | 시험용 모의 비전·로봇 서버 |
@@ -273,7 +294,6 @@ colcon test-result --test-result-base build/assistant_manager --verbose
 실행기는 `describe(kind)`, `start(step_id, kind, state, finish, request=None)`, `cancel(step_id)`를 가집니다. 단계가 끝나면 `finish(step_id, Outcome)`을 부르고, 로봇이 멈춘 것을 확인하지 못했으면 `stopped=False`로 전달합니다. 새 실행기는 `manager_node.py`의 `make_worker()`에서 단계별로 바꿔 넣습니다.
 
 - **관측(`observe`)**: `Observe(READ_PAGE)`의 `result.scene`에서 `observation_id`, `page`, `problems`를 `Outcome.data`에 넣습니다. 문항 원본은 이미 풀이까지 그대로 전달됩니다. 촬영 자세 이동(`VIEW`)이 먼저 필요합니다.
-- **판서(`write`)**: 로봇 담당과 미리보기 전용 모드를 확인한 뒤 `ExecuteMotion(WRITE)`에 `board_lines`를 전달합니다. 이때 정지 미확인은 `BLOCKED`로 처리합니다.
 
 **모델과 실기 계약이 확정되면 바꿀 곳**
 
@@ -285,4 +305,4 @@ colcon test-result --test-result-base build/assistant_manager --verbose
 | 책 반납 지원 | `manager.yaml`의 `return_items`와 로봇 서버의 지원 품목 |
 | 그리퍼 상태와 현장 확인이 필요한 코드 | `robot_worker.py`의 `EMPTY_GRIPS`, `UNSAFE_CODES`, `judge_motion()` |
 
-미구현 범위는 풀이용 관측·판서, `BLOCKED` 복구, 지우기, 학생 전환, 재시작 후 복구입니다.
+미구현 범위는 풀이만을 위한 촬영, 판서 결과의 카메라 확인, `BLOCKED` 복구, 지우기, 학생 전환, 재시작 후 복구입니다.

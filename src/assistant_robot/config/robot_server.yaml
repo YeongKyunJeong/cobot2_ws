@@ -29,7 +29,7 @@
     # robot_mode:=sim에서 제어 방식별로 흉내 낼 동작. 실기 지원 여부를 뜻하지 않는다.
     sim:
       step_seconds: 0.5     # 모의 단계 하나에 걸리는 시간(초)
-      vision: {fetch: ["math_book", "pen", "eraser"], return: ["pen", "eraser"]}
+      vision: {fetch: ["math_book", "pen", "eraser"], return: ["pen", "eraser"], write: ["board_marker"]}
       grasp: {fetch: ["math_book", "pen", "eraser"], return: ["pen", "eraser"]}
       # 재현할 문제. 없으면 none
       # not_found: 물건을 못 찾음, dropped: 든 뒤 실패해 목적지에 내려놓음, verify: 배치 확인 실패

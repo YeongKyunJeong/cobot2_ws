@@ -20,6 +20,7 @@
 | 펜 주기 / 정리 | `pen_fetch` / `pen_return` | `desk_vision.py` | `route_run.py pen` / `pen_return` |
 | 지우개 주기 / 정리 | `eraser_fetch` / `eraser_return` | `eraser_vision.py` | `route_run.py eraser` / `eraser_return` |
 | 책 주기 | `book_fetch` | `book_vision.py` | `route_run.py book` |
+| 음성으로 판서 | 없음(액션 `WRITE`) | `board_write.py` | **그대로**(팀원 코드). HOME에서 시작한다 |
 | 판 지우기, 판서, 페이지 찍기 | `wipe`, `write`, `scan` | `desk_vision.py board`, `pen_write.bash`, `page_scan.py` | **그대로.** 새 버전으로 실물을 확인한 뒤 바꾼다 |
 | 모드 2(`grasp`) 전부 | | `mode2.py` | 그대로 |
 
@@ -58,11 +59,12 @@
 | 책 주기 | `FETCH_ITEM` | `math_book` | `bookshelf` → `desk_book` |
 | 펜 주기 / 정리 | `FETCH_ITEM` / `RETURN_ITEM` | `pen` | `pencil_cup` → `desk_pen` / 거꾸로 |
 | 지우개 주기 / 정리 | `FETCH_ITEM` / `RETURN_ITEM` | `eraser` | `eraser_tray` → `desk_eraser` / 거꾸로 |
+| 판서 | `WRITE` | 비움 | 비움. 식은 `board_lines`에 한 줄씩 |
 
-- 피드백 `stage`: `OBSERVING` → `GRASPING` → `MOVING` → `PLACING` → `VERIFYING` → `RETREATING`.
+- 물건 옮기기의 피드백 `stage`: `OBSERVING` → `GRASPING` → `MOVING` → `PLACING` → `VERIFYING` → `RETREATING`.
 - 결과 `code`: `OK`, `NOT_FOUND`(못 찾음), `PLAN_FAILED`(집기 전에 멈춤. 길이나 놓을 곳이 막힘), `CANCELED`, `VERIFY_FAILED`(놓았지만 HOME까지 못 감), `ROBOT_NOT_READY`(움직이기 전에 끝남). 이유는 `detail`에 있다.
 - 새 동작을 더할 때: `robot_mode.py`의 `TASKS`에 명령을 넣고, 로봇 프로그램에서 `book_pick.report('closing')`처럼 진행을 알린다. 토픽을 새로 만들지 않는다.
-- 아직 음성, 웹으로 못 시키는 것: 책 정리, 판 지우기, 판서. 로봇 서버가 `FETCH_ITEM`과 `RETURN_ITEM`만 받는다.
+- 아직 음성, 웹으로 못 시키는 것: 책 정리, 판 지우기. 로봇 서버는 `FETCH_ITEM`, `RETURN_ITEM`, `WRITE`만 받는다.
 
 ### 다른 팀원이 받은 뒤
 
@@ -117,7 +119,7 @@ cd ~/cobot2_ws && source scripts/pen_env.bash     # 터미널마다 한 번
 
 ### ⚠ 아직 확인 안 된 것과 주의할 것
 
-- **장애물을 돌아서 가는 것**은 가짜 로봇 시험만 통과했다. 실물 기록이 없다. 놓을 곳이 막혔을 때 옆 빈 자리에 놓는 것은 지우개만 실물에서 됐다(12-31, 2번). 펜은 시험 전이다. 처음에는 `--auto`와 `--fast` 없이 비상정지에 손을 두고 한다.
+- **장애물을 돌아서 가는 것**은 실물에서 한 번만 됐다(12-31 11:10 `pen`. 물건 한 곳을 돌아 옆 빈 자리 X 334, Y -367에 놓고 101초에 완주). 놓을 곳이 막혔을 때 옆 빈 자리에 놓는 것은 지우개 2번, 펜 1번 됐다. 처음에는 `--auto`와 `--fast` 없이 비상정지에 손을 두고 한다.
 - 옆 빈 자리(26 cm 안)에 놓는 것은 `eraser`와 `pen`만 된다. 다른 동작은 놓을 곳이 막히면 멈춘다.
 - 사진을 찍은 뒤에 들어온 손이나 옮긴 물건, 투명한 물건은 못 피한다. 약 17 cm보다 낮은 물건은 위로 지나간다.
 - 지우개는 팔이 닿으면 어디에 두어도 되지만, 펜 정리는 저장한 자리에서 36 cm, 보드 지우개는 20 cm 안이어야 한다.
@@ -131,7 +133,7 @@ cd ~/cobot2_ws && source scripts/pen_env.bash     # 터미널마다 한 번
 | `scripts/eraser_route.py` | 처음 만든 지우개 전용 시험판. `route_run.py`가 장애물 찾기를 여기서 가져다 쓰므로 지우지 않는다. 실행은 `route_run.py`로 한다 |
 | `scripts/hmi.bash` | 로봇, 카메라, 서버, 음성, 웹을 켠다. 이름 없이 실행하면 모두 켠다 |
 | `scripts/voice_cpu.py` | GPU 없는 노트북에서 음성 노드를 켠다. 유료 LLM은 부르지 않는다. `hmi.bash voice`가 쓴다 |
-| `src/assistant_robot/test/test_route_run.py`, `test_eraser_route.py` | 새 버전의 가짜 로봇 시험(116개, 12개) |
+| `src/assistant_robot/test/test_route_run.py`, `test_eraser_route.py` | 새 버전의 가짜 로봇 시험(124개, 12개) |
 
 ### 고친 파일
 

@@ -6,6 +6,7 @@
 from assistant_interfaces.msg import Choice
 
 from .hint_flow import HintFlow
+from .solve_flow import SolveFlow
 
 PAGES = {'left': '왼쪽', 'right': '오른쪽'}
 PAGE_QUESTION = '왼쪽 페이지인가요, 오른쪽 페이지인가요?'
@@ -20,7 +21,7 @@ class GradeFlow:
     def __init__(self, hazard, missing):
         """hazard는 로봇이 위험한 상태일 때, missing은 필요한 프로그램이 꺼져 있을 때 (코드, 설명)을 반환하는 함수다."""
         self.hazard, self.missing = hazard, missing
-        self.hints = HintFlow(self)
+        self.hints, self.solves = HintFlow(self), SolveFlow(self, PAGES)
 
     def begin(self):
         """채점 진입점. 요청문에 어느 쪽인지 있으면 바로 시작하고 없으면 묻는다."""

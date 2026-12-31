@@ -20,6 +20,14 @@ GRADE_FAILURES = {
     'SCAN_FAILED': '페이지를 찍지 못했어요. 책이 바로 놓여 있는지 확인하고 다시 말해 주세요.',
     'PAGE_UNREADABLE': '페이지가 잘 안 보여요. 책을 바로 놓고 다시 말해 주세요.'}
 
+NOT_WRITTEN = '풀이를 끝까지 쓰지 못했어요. 관리자에게 알려 주세요.'
+# 풀이가 실패한 코드별로 말할 문장. 없는 코드는 상태의 설명을 읽는다
+SOLVE_FAILURES = {
+    **dict.fromkeys(('SERVER_UNAVAILABLE', 'SERVER_LOST', 'ROBOT_NOT_READY', 'GOAL_REJECTED',
+                     'INVALID_GOAL'), NOT_READY),
+    **dict.fromkeys(('ACTION_FAILED', 'PLAN_FAILED', 'VERIFY_FAILED', 'OPERATOR_STOPPED',
+                     'MOTION_INHIBITED', 'UNSUPPORTED_GLYPH', 'BOARD_BOUNDS_EXCEEDED'), NOT_WRITTEN)}
+
 
 def topic_particle(text):
     """앞말 뒤에 붙일 '은' 또는 '는'을 반환한다. 읽었을 때 받침이 없는 끝 글자만 '는'이다."""
@@ -59,6 +67,20 @@ def name_objects(objects):
     return names
 
 
+def solve_sentence(state):
+    """풀이 작업에서 읽을 문장을 반환한다. 판서를 시작할 때는 해설의 첫 줄(시작 안내), 못 끝내면 그 사유다.
+
+    나머지 해설은 답을 쓰기 시작할 때 Speaker.explain이 읽는다.
+    """
+    if state.phase == 'EXECUTING':
+        return state.explanation.split('\n')[0]
+    if state.phase == 'BLOCKED':
+        return ROBOT_STOPPED
+    if state.phase != 'FAILED':
+        return ''
+    return SOLVE_FAILURES.get(state.code) or re.sub(r'\s*\([^()]*\)$', '', state.detail)
+
+
 def failure_sentence(state):
     """물품 작업이 실패하거나 보류됐을 때 음성으로 읽을 문장을 반환한다. 읽지 않을 상태면 빈 문자열이다.
 
@@ -77,10 +99,12 @@ def announcement(state):
     """질문이 아닌데 음성으로 읽을 문장을 반환한다. 읽을 것이 없으면 빈 문자열이다.
 
     채점은 기다려 달라는 안내, AI가 만든 결과 요약, 실패 사유를 읽는다. 힌트는 줄 힌트가 없을 때만 읽는다. 힌트 자체는
-    HintFlow가 단계로 말한다. 나머지 작업은 실패만 읽는다.
+    HintFlow가 단계로 말한다. 풀이는 판서를 시작할 때의 안내와 실패를, 나머지 작업은 실패만 읽는다.
     """
     if state.intent == 'HINT':
         return state.detail if (state.phase, state.code) == ('FAILED', 'NO_HINT') else ''
+    if state.intent == 'SOLVE':
+        return solve_sentence(state)
     if state.intent != 'GRADE':
         return failure_sentence(state)
     return {'GRADING': GRADE_WAIT, 'SUCCEEDED': state.detail, 'BLOCKED': ROBOT_STOPPED,
