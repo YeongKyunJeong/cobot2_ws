@@ -35,9 +35,8 @@ class HintFlow:
     def begin(self):
         """힌트 진입점. 채점한 적이 없으면 먼저 채점할지 묻고, 번호를 모르면 힌트가 있는 번호 가운데 고르게 한다."""
         logic = self.grading.logic
-        if not self.pages or self.session_id != logic.state.session_id:
-            return logic.ask('CONFIRM_GRADE', CONFIRM_GRADE, [
-                Choice(choice_id='confirm', label='네, 채점할게요'), Choice(choice_id='cancel', label='아니요')], self.on_confirm)
+        if not self.ready():
+            return self.ask_grade()
         recent = list(self.pages.values())[::-1]
         for observation_id, results in recent:  # 두 쪽에 같은 번호가 있으면 가장 최근에 채점한 쪽이다
             if logic.state.problem_number in results:
@@ -48,6 +47,15 @@ class HintFlow:
             return logic.fail('NO_HINT', '지금은 드릴 힌트가 없어요.')
         logic.ask('SELECT_PROBLEM', SELECT_HINT, [Choice(choice_id=number, label=f'{number}번') for number in ready],
                   lambda number: self.tell(observation_id, results[number]))
+
+    def ready(self):
+        """이번 학습 세션에서 채점한 결과가 있는지 반환한다."""
+        return bool(self.pages) and self.session_id == self.grading.logic.state.session_id
+
+    def ask_grade(self):
+        """채점한 결과가 없을 때 호출한다. 먼저 채점할지 묻는다. 풀이(SolveFlow)도 함께 쓴다."""
+        self.grading.logic.ask('CONFIRM_GRADE', CONFIRM_GRADE, [
+            Choice(choice_id='confirm', label='네, 채점할게요'), Choice(choice_id='cancel', label='아니요')], self.on_confirm)
 
     def on_confirm(self, choice):
         """먼저 채점할지 답하면 호출한다. 채점하기로 하면 같은 작업에서 채점을 시작한다."""

@@ -19,9 +19,19 @@ STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 SAFETY_STOPS = ('PROTECTIVE_STOP', 'EMERGENCY_STOP')
 UNSAFE_CODES = ('GRIP_UNCERTAIN', 'SAFETY_STOP', 'DRIVER_LOST')  # 받으면 현장 확인이 필요한 코드
 ITEM_MOTIONS = ('FETCH_ITEM', 'RETURN_ITEM')  # 로봇이 찾기부터 물러나기까지 맡는 동작
-CARRY_MOTIONS = ('TRANSFER', *ITEM_MOTIONS)  # 물체를 들어 옮기는 동작
-HELD_STAGES = ('MOVING', 'PLACING')  # ITEM_MOTIONS에서 물체를 든 뒤에만 오는 피드백 단계
+WHOLE_MOTIONS = (*ITEM_MOTIONS, 'WRITE')  # 집기부터 물러나기까지 한 목표로 끝내는 동작. 판서는 마카를 집어 쓰고 돌려놓는다
+CARRY_MOTIONS = ('TRANSFER', *WHOLE_MOTIONS)  # 물체를 드는 동작
+ANSWER_STAGE = 'WRITING_ANSWER'  # 판서의 마지막 줄(답)을 쓰기 시작했다는 피드백 단계
+HELD_STAGES = ('MOVING', 'WRITING', ANSWER_STAGE, 'PLACING')  # WHOLE_MOTIONS에서 물체를 든 뒤에만 오는 피드백 단계
+# 판서 중 화면에 보일 stage. 여기 없는 피드백 단계는 WRITE로 둔다
+WRITE_STAGES = {'WRITING': 'WRITING', ANSWER_STAGE: 'WRITING', 'RETREATING': 'RETREATING'}
 EMPTY_GRIPS = ('OPEN', 'CLOSED')  # 물체를 들고 있지 않다고 볼 수 있는 그리퍼 상태
+
+
+def is_done(operation, outcome):
+    """동작이 정상으로 끝났는지 반환한다. 판서는 쓰지 않고 순서만 확인한 PREVIEW_ONLY도 정상 종료다."""
+    codes = ('OK', 'PREVIEW_ONLY') if operation == 'WRITE' else ('OK',)
+    return outcome.status == 'SUCCEEDED' and outcome.code in codes
 
 
 def judge_motion(operation, outcome, grasped):
@@ -30,7 +40,7 @@ def judge_motion(operation, outcome, grasped):
     outcome.data는 ExecuteMotion 결과 필드, grasped는 이 목표에서 물체를 든 것이 확인됐는지다.
     """
     data, code = outcome.data, outcome.code
-    done = outcome.status == 'SUCCEEDED' and code == 'OK'
+    done = is_done(operation, outcome)
     need_open = operation in CARRY_MOTIONS and (done or grasped)
     grips = ('OPEN',) if need_open else EMPTY_GRIPS
     if code in UNSAFE_CODES:
@@ -111,7 +121,7 @@ class RobotMonitor:
         state, reason = self.newer(0), ''
         if (state and (state.task_id, state.step_id) == (goal.task_id, goal.step_id)
                 and state.gripper_state == gripper_state
-                and state.state not in ('MOVING', 'HOLDING')):
+                and state.state not in ('MOVING', 'HOLDING', 'WRITING')):
             if succeeded:
                 reason = self.not_ready(True)
                 if state.state == 'READY' and not reason:
@@ -185,7 +195,7 @@ class MotionCall:
     def on_stage(self, feedback):
         """피드백을 받으면 호출한다. 물체를 든 뒤의 단계면 기억하고 진행 상황을 알린다."""
         self.moved = True
-        if self.goal.operation in ITEM_MOTIONS and feedback.stage in HELD_STAGES:
+        if self.goal.operation in WHOLE_MOTIONS and feedback.stage in HELD_STAGES:
             self.grasped = True
         self.on_feedback(feedback)
 
@@ -212,7 +222,7 @@ class MotionCall:
     def settle(self):
         """결과와 로봇 상태가 어긋나지 않으면 끝낸다. 계속 어긋나면 BLOCKED로 끝낸다."""
         hazard = self.robot.hazard()
-        if self.goal.operation in ITEM_MOTIONS and self.result.stopped:
+        if self.goal.operation in WHOLE_MOTIONS and self.result.stopped:
             hazard = hazard or self.robot.disagreement(
                 self.goal, self.result.data['gripper_state'],
                 self.result.status == 'SUCCEEDED', self.moved)
@@ -239,7 +249,7 @@ class MotionCall:
 
 
 class ItemWorker:
-    """물품 관측(look)과 로봇 동작(move) 단계를 액션으로 처리하는 실행기."""
+    """물품 관측(look)과 로봇 동작(move, write) 단계를 액션으로 처리하는 실행기."""
 
     def __init__(self, observe, execute, robot, label, on_progress):
         """observe와 execute는 ActionPort, label은 상태 설명, on_progress는 진행 알림이다.
@@ -256,19 +266,19 @@ class ItemWorker:
         return self.label
 
     def start(self, step_id, kind, state, finish, request=None):
-        """작업 규칙이 단계를 시작할 때 호출한다. request는 item_flow가 정한 목표 필드다."""
+        """작업 규칙이 단계를 시작할 때 호출한다. request는 작업 규칙이 정한 목표 필드다."""
         ids = {'task_id': state.task_id, 'step_id': step_id}
 
         def done(outcome):
             """요청이 끝나면 목록에서 지우고 작업 규칙에 알린다."""
             self.calls.pop(step_id, None)
-            if outcome.code != 'OK' and outcome.status == 'SUCCEEDED':
+            if outcome.status == 'SUCCEEDED' and not is_done(request.get('operation'), outcome):
                 outcome = replace(outcome, status='ABORTED')
             finish(step_id, outcome)
 
         def progress(feedback):
-            """서버가 알린 진행 단계를 상태 설명에 덧붙인다. 품목 동작이면 stage로도 알린다."""
-            stage = feedback.stage if request.get('operation') in ITEM_MOTIONS else ''
+            """서버가 알린 진행 단계를 상태 설명에 덧붙인다. 품목 동작과 판서면 stage로도 알린다."""
+            stage = feedback.stage if request.get('operation') in WHOLE_MOTIONS else ''
             self.on_progress(step_id, f'{self.label} · {feedback.stage}', stage)
         if kind == 'look':
             seconds, nanoseconds = divmod(request['not_before'], 10**9)
@@ -277,7 +287,7 @@ class ItemWorker:
             self.calls[step_id] = call = ActionCall(self.observe, goal, done, progress)
             if call.ended:
                 self.calls.pop(step_id, None)
-        elif kind == 'move':
+        elif kind in ('move', 'write'):
             self.calls[step_id] = call = MotionCall(
                 self.execute, self.robot, self.make_motion(ids, **request), done, progress)
             call.tick()

@@ -214,7 +214,12 @@ class Speaker:
         self.calls = []  # 재생 중이거나 중단을 기다리는 목표. 마지막이 최신이다
 
     def follow(self, state):
-        """상태를 발행할 때마다 호출한다. 읽을 말이 바뀌면 이전 재생을 중단하고 새로 읽게 한다."""
+        """상태를 발행할 때마다 호출한다. 읽을 말이 바뀌면 이전 재생을 중단하고 새로 읽게 한다.
+
+        판서가 정상으로 끝나면 읽던 해설은 끊지 않는다. 다음 작업이 시작되면 끊는다.
+        """
+        if state.intent == 'SOLVE' and state.phase in ('SUCCEEDED', 'PREVIEWED'):
+            return
         sentence = announcement(state) if self.announce else ''
         current = state.prompt_id or sentence and (state.task_id, state.phase)
         now = self.port.now()
@@ -226,9 +231,17 @@ class Speaker:
         for call in self.calls:
             call.cancel()
         if current:
-            self.calls.append(ActionCall(self.port, Speak.Goal(
-                task_id=state.task_id, step_id=str(uuid.uuid4()), text=state.question or sentence),
-                self.done))
+            self.say(state, state.question or sentence)
+
+    def explain(self, state):
+        """로봇이 답을 쓰기 시작하면 호출한다. 시작 안내를 뺀 해설을, 말하던 안내가 끝난 뒤에 읽게 한다."""
+        if self.announce and (rest := state.explanation.partition('\n')[2]):
+            self.say(state, rest)
+
+    def say(self, state, text):
+        """문장 하나를 읽도록 요청한다. 앞서 요청한 문장이 있으면 그 뒤에 읽는다."""
+        self.calls.append(ActionCall(self.port, Speak.Goal(
+            task_id=state.task_id, step_id=str(uuid.uuid4()), text=text), self.done))
 
     def done(self, outcome):
         """재생이 끝나면 호출한다. 끝까지 재생하지 못한 성공 응답은 로그에 남긴다."""

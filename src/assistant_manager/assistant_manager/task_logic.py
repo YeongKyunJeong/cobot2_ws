@@ -14,6 +14,7 @@ FINISHED = ('SUCCEEDED', 'PREVIEWED', 'CANCELED', 'FAILED')
 STEPS = {'interpret': ('INTERPRETING', 'INTERPRET'), 'observe': ('OBSERVING', 'READ_PAGE'),
          'solve': ('SOLVING', 'SOLVE'), 'write': ('EXECUTING', 'WRITE')}
 ITEM_STEPS = ('look', 'move')  # 물품 관측과 로봇 동작. (phase, stage)는 item_flow가 정한다
+KEEP_FAILURE = (*ITEM_STEPS, 'write')  # 취소하는 중이어도 실패를 취소로 덮지 않을 단계
 
 
 def new_id():
@@ -24,13 +25,13 @@ def new_id():
 class TaskLogic:
     """작업 관리자의 판단을 맡는 객체. 현재 상태는 state에 있고 바뀔 때마다 on_change를 부른다."""
 
-    def __init__(self, worker, on_change, items=None, grading=None):
+    def __init__(self, worker, on_change, items=None, grading=None, writes=False):
         """worker는 하위 단계 실행기, on_change는 상태 발행 함수다. IDLE 상태로 시작한다.
 
         items는 물품 준비·정리를 맡는 ItemFlow, grading은 채점과 힌트를 맡는 GradeFlow다.
-        없으면 해당 의도를 NOT_IMPLEMENTED로 끝낸다.
+        없으면 해당 의도를 NOT_IMPLEMENTED로 끝낸다. writes는 판서가 실제 로봇에 연결됐는지다.
         """
-        self.items, self.grading = items, grading
+        self.items, self.grading, self.writes = items, grading, writes
         for flow in (items, grading):
             if flow:
                 flow.logic = self
@@ -132,7 +133,7 @@ class TaskLogic:
         self.running = None
         if self.kind == 'move':
             self.items.ended(outcome)
-        failed = self.kind in ITEM_STEPS and outcome.status == 'ABORTED'
+        failed = self.kind in KEEP_FAILURE and outcome.status == 'ABORTED'
         if not outcome.stopped:
             self.block(outcome.code, outcome.detail or '정지 여부를 확인하지 못했습니다.')
         elif self.state.phase == 'CANCELING' and not failed:
@@ -193,7 +194,9 @@ class TaskLogic:
     # 풀이 ------------------------------------------------------------------
 
     def start_solve(self):
-        """풀이 진입점이자 재관측 지점. 이전 판독을 버리고 페이지를 새로 읽는다."""
+        """풀이 진입점이자 재관측 지점. 채점을 하는 구성이면 채점한 문제를 쓰고, 아니면 페이지를 새로 읽는다."""
+        if self.grading:
+            return self.grading.solves.begin()
         self.selected = None
         self.state.observation_id = self.state.page = self.state.problem_text = ''
         self.run('observe', self.after_observe)
@@ -242,16 +245,25 @@ class TaskLogic:
                              outcome.detail or '풀이 검산을 통과하지 못했습니다.')
         self.state.explanation, self.state.answer = data['explanation'], data['answer']
         self.state.board_lines = data['board_lines']
-        if not self.state.board_lines:
+        if self.state.board_lines:
+            return self.run('write', self.after_write, {
+                'operation': 'WRITE', 'board_lines': list(self.state.board_lines)})
+        if not self.grading:
             return self.fail('EMPTY_BOARD_LINES', '판서할 줄이 없습니다.')
-        self.run('write', self.after_write)
+        self.run('say', self.after_say, data['explanation'], ('SOLVING', 'SPEAKING'))
+
+    def after_say(self, outcome):
+        """쓸 수식이 없는 문제의 해설을 끝까지 말하면 호출한다. 로봇을 움직이지 않고 마친다."""
+        self.change(phase='SUCCEEDED', code='OK', detail='판서할 수식이 없는 문제라 말로만 풀이했습니다.')
 
     def after_write(self, outcome):
-        """판서 단계 결과를 받는다. 미리보기 완료만 정상 종료로 본다."""
-        if outcome.code == 'PREVIEW_ONLY':
-            self.change(phase='PREVIEWED', code=outcome.code, detail=outcome.detail)
+        """판서 단계 결과를 받는다. 실제 로봇은 OK, 모의는 PREVIEW_ONLY만 정상 종료로 본다."""
+        phase, code = ('SUCCEEDED', 'OK') if self.writes else ('PREVIEWED', 'PREVIEW_ONLY')
+        if outcome.code == code:
+            self.change(phase=phase, code=code, detail=outcome.detail)
         else:
-            self.block('MODE_MISMATCH', f'미리보기에서 예상하지 못한 결과 {outcome.code}을(를) 받았습니다.')
+            self.block('MODE_MISMATCH', f'{"실제 판서" if self.writes else "미리보기"}에서 예상하지 못한 결과 '
+                       f'{outcome.code}을(를) 받았습니다.')
 
     # 상태 ------------------------------------------------------------------
 

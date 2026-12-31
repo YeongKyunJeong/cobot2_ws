@@ -426,10 +426,12 @@ string object_id
 | VIEW | 관측할 `zone_id` | 관측 자세 도달과 정지 확인 |
 | TRANSFER | 출발 구역, 목적지, 관측 ID, 개별 ID·종류, 촬영 시각과 광학 프레임을 보존한 기준점 XYZ | 내려놓기·이탈·정지·미보유 확인 후 관리자가 영상으로 배치를 별도 검증 |
 | WRITE · 미리보기 전용 서버 | `task_id`, `step_id`, `operation=WRITE`, 비어 있지 않은 `board_lines` | 경로만 생성하고 `code=PREVIEW_ONLY`를 반환한다. 파지 자세를 읽거나 장비를 호출하지 않는다. |
-| WRITE · 향후 실기 | 마카 거치 구역, 판서 목적지, 마카 관측 ID·물체 ID·종류·파지 자세, 판서 줄 | 전체 판서와 마카 반납, 이탈 확인. 중단 시 보유 상태 보고 |
+| WRITE · 실기 | 미리보기와 같다. 마카 자리와 보드는 로봇의 실측 설정을 쓴다 | 답까지 쓰기 시작, 마카 반납, 이탈·정지·미보유를 확인하면 `OK`. 글씨는 확인하지 않는다. 중단 시 보유 상태 보고 |
 | RETREAT | 사전에 정의한 대기 구역 ID | 후퇴와 정지 확인 |
 
 `FETCH_ITEM`·`RETURN_ITEM`의 피드백은 OBSERVING → GRASPING → MOVING → PLACING → VERIFYING → RETREATING 중 실제로 수행한 단계다. MOVING과 PLACING은 물건을 든 뒤에만 보낸다. 지원하지 않는 동작·품목은 움직이지 않고 `NOT_IMPLEMENTED`, 구역·품목·ID가 잘못된 목표는 `INVALID_GOAL`, 배치 근거가 없으면 `VERIFY_FAILED`를 반환한다. 종료 뒤 로봇 상태는 결과와 같은 장비 값으로 만들며 `OK`이면 `READY`, `can_execute=true`다.
+
+`WRITE`의 피드백은 GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING이다. WRITING_ANSWER는 마지막 줄(답)을 쓰기 시작할 때 보내며, 작업 관리자는 이때 해설을 읽게 한다. `TaskState.stage`에는 WRITE → WRITING → RETREATING으로 나온다. 판서를 지원하지 않는 제어 방식은 `NOT_IMPLEMENTED`를 반환한다.
 
 **인수인계와 제안의 경계** — 팀원이 명시한 내용은 SVG 미리보기, `WRITE`의 `PREVIEW_ONLY` 반환, 실기 미동작이다. 아래 예시의 필수 필드, ROS 액션 종료 상태와 결과 코드 매핑은 협의용 제안이다. 기존 액션에 중복 명령 토픽을 추가하지 않는다.
 
@@ -450,7 +452,7 @@ detail: "SVG 경로 생성 완료 · 실기 미실행"
 | 미리보기 전용 서버에서 ROS 종료 상태 `SUCCEEDED`와 결과 `PREVIEW_ONLY` | `TaskState.phase=PREVIEWED`로 종료하고 결과 코드를 보존한다. 다음 동작이나 자동 재시도를 요청하지 않는다. |
 | 실기 요청에 `PREVIEW_ONLY`가 오거나 미리보기에서 예상 밖의 `OK`가 옴 | 모드 불일치로 보류한다. 장비 상태를 확인하기 전 후속 실행을 막는다. |
 | 취소·실패·이전 목표의 결과 | 해당 취소·실패 처리를 우선한다. 늦은 결과와 SVG로 상태를 덮어쓰지 않는다. |
-| 향후 실기에서 `SUCCEEDED`와 `OK` | 마카 반납과 판서 결과 검증으로 진행한다. 검증을 통과한 뒤에만 전체 작업을 성공으로 처리한다. |
+| 실기에서 `SUCCEEDED`와 `OK` | 로봇이 마카 반납까지 확인한 결과이므로 `SUCCEEDED`로 끝낸다. 판서 결과를 카메라로 검증하는 단계는 아직 없다. |
 
 시험과 실기 서버는 동시에 같은 액션 이름으로 실행하지 않는다. 배포 시 서버의 동작 모드를 명시적으로 맞춘다. 모드를 확인할 수 없으면 목표를 보내지 않는다. 누락된 파지 정보만으로 미리보기 모드를 추론하지 않는다. 미리보기의 미관측 장비 필드는 실제 정지·파지 상태의 근거로 쓰지 않는다.
 
@@ -510,7 +512,7 @@ choice_id: confirm
 | BUSY · ID_CONFLICT · STALE_PROMPT · INVALID_CHOICE | 기존 작업을 유지하고 거절 사유를 입력기에 반환 |
 | INVALID_REQUEST | `request_id` 또는 요청문이 비어 있어 거절 |
 | ALREADY_FINISHED | 이미 종료된 작업의 취소 요청 |
-| MODE_MISMATCH | 미리보기에서 PREVIEW_ONLY 이외의 성공 결과를 받아 BLOCKED |
+| MODE_MISMATCH | 미리보기에서 PREVIEW_ONLY 이외의 성공 결과를 받거나 실기에서 PREVIEW_ONLY를 받아 BLOCKED |
 | OPERATOR_STOPPED | 로봇 PC의 작업자가 확인을 거절하거나 멈춤. 정지·미보유를 확인하면 FAILED |
 | RETURN_MODE_MISMATCH | 가져온 제어 방식과 다르거나 기록이 없어 반납하지 않음 |
 | MOTION_INHIBITED | 동작은 끝났으나 재시작이 차단돼 성공으로 인정하지 않음 |

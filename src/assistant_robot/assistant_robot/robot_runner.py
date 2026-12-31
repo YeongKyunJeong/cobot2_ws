@@ -1,4 +1,4 @@
-"""로봇 서버가 품목 하나를 옮길 때 쓰는 실행부. 모의 실행부와 실기 연결 지점을 담는다.
+"""로봇 서버가 품목 하나를 옮기거나 판서할 때 쓰는 실행부. 모의 실행부와 실기 연결 지점을 담는다.
 
 실행부는 mode, refuses_cancel, unsupported(job), status(), run(job, on_stage, canceled), close()를 제공한다.
 run은 서버의 작업 스레드에서 한 번에 하나씩 불리며 동작이 끝날 때까지 돌아오지 않는다.
@@ -9,7 +9,9 @@ from dataclasses import dataclass, replace
 
 FAULTS = ('none', 'not_found', 'dropped', 'verify', 'grip_unknown', 'stop_unknown',
           'protective_stop', 'disconnect', 'refuse_cancel')
-OPERATIONS = {'FETCH_ITEM': 'fetch', 'RETURN_ITEM': 'return'}  # 액션의 동작 이름: 설정 이름
+OPERATIONS = {'FETCH_ITEM': 'fetch', 'RETURN_ITEM': 'return', 'WRITE': 'write'}  # 액션의 동작 이름: 설정 이름
+MARKER = 'board_marker'  # 판서하는 동안 들고 있는 것으로 알리는 ID
+WRITING = ('WRITING', 'WRITING_ANSWER')  # 쓰는 중의 피드백 단계. 뒤엣것은 마지막 줄(답)을 쓰기 시작한 때다
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,7 @@ class Job:
     destination: str
     task_id: str = ''
     step_id: str = ''
+    lines: tuple = ()  # 판서할 수식. WRITE에서만 쓴다
 
 
 @dataclass(frozen=True)
@@ -82,7 +85,7 @@ class SimRunner:
     def unsupported(self, job):
         """이 제어 방식이 못 하는 동작이면 사유를, 할 수 있으면 빈 문자열을 반환한다."""
         kind = OPERATIONS[job.operation]
-        return '' if job.class_id in self.settings[self.mode][kind] else '지원하지 않는 동작입니다.'
+        return '' if job.class_id in self.settings[self.mode].get(kind, ()) else '지원하지 않는 동작입니다.'
 
     def status(self):
         """모의 장비 상태를 반환한다."""
@@ -99,8 +102,9 @@ class SimRunner:
         return replace(result, stopped=not lost)
 
     def act(self, job, on_stage, canceled):
-        """단계와 장비 상태를 바꿔 가며 종료 코드와 설명을 정한다."""
+        """단계와 장비 상태를 바꿔 가며 종료 코드와 설명을 정한다. 판서는 쓰지 않으므로 PREVIEW_ONLY로 끝낸다."""
         self.jobs.append(job)
+        writes = job.operation == 'WRITE'
         fault = self.settings['fault']
         if self.settings['fault_class'] not in ('', job.class_id):
             fault = 'none'
@@ -110,9 +114,9 @@ class SimRunner:
             on_stage(name)
             time.sleep(self.settings['step_seconds'])
             return not canceled()
-        if not step('OBSERVING'):
+        if not writes and not step('OBSERVING'):
             return Result('CANCELED')
-        if fault == 'not_found' or self.places[job.class_id] != job.source:
+        if fault == 'not_found' or not writes and self.places[job.class_id] != job.source:
             return Result('NOT_FOUND', f'{job.source}에서 물건을 찾지 못했습니다.')
         if not step('GRASPING'):
             return Result('CANCELED')
@@ -127,8 +131,11 @@ class SimRunner:
         if fault == 'grip_unknown':
             self.set(held_object_id='', gripper_state='UNKNOWN')
             return Result('GRIP_UNCERTAIN', '물건을 들고 있는지 확인하지 못했습니다.')
+        for name in WRITING if writes else ():
+            kept = kept and step(name)
         kept = step('PLACING') and kept
-        self.places[job.class_id] = job.destination
+        if not writes:
+            self.places[job.class_id] = job.destination
         self.set(held_object_id='', gripper_state='OPEN')
         if fault == 'stop_unknown':
             return Result('STOP_UNCONFIRMED', '로봇이 멈췄는지 확인하지 못했습니다.')
@@ -139,6 +146,8 @@ class SimRunner:
             return Result('PLAN_FAILED', '옮기는 중 문제가 생겨 물건을 내려놓았습니다.')
         if fault == 'verify':
             return Result('VERIFY_FAILED', '물건이 놓였는지 확인하지 못했습니다.')
+        if writes:
+            return Result('PREVIEW_ONLY' if kept else 'CANCELED', '모의 판서입니다. 실제로 쓰지 않았습니다.')
         return Result('OK' if kept else 'CANCELED', '모의 동작입니다. 배치 근거도 모의 값입니다.')
 
     def close(self):

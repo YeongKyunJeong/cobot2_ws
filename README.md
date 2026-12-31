@@ -22,9 +22,21 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 **2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
 AI 담당 [assistant_ai](src/assistant_ai/README.md)는 `/assistant/ai/interpret`와 `/assistant/ai/solve`를 모의 응답으로 제공합니다. 음성 노드는 “선생님” 호출과 명령을 작업 관리자에 전달하고 `/assistant/ai/speak`로 문장을 읽습니다. 해석, 풀이, 카메라, 음성, 물건 찾기, 채점의 상태는 `/assistant/ai/state/<기능>`으로 [따로 알립니다](src/assistant_ai/README.md#ai-상태-알리기).
 PM 담당 [assistant_manager](src/assistant_manager/README.md)는 작업 접수·답변·취소 서비스와 `/assistant/task/state`를 제공합니다. 장비 없이 실행하는 방법은 패키지 README에 있습니다.
-**팀 통합은 Cyclone DDS(`rmw_cyclonedds_cpp`), 도메인 50, `SUBNET`으로 통일합니다.** [HMI 백엔드](src/assistant_hmi/README.md)의 기본값은 한 PC 시험용 도메인 52와 `LOCALHOST`입니다. 같은 시험에 참여하는 노드는 [통신 설정](docs/cyclonedds.md)을 맞추세요. 기존 브링업만으로는 `/assistant/*`가 제공되지 않습니다.
+**팀 통합은 Cyclone DDS(`rmw_cyclonedds_cpp`), 도메인 50, `SUBNET`으로 통일합니다.** [HMI 백엔드](src/assistant_hmi/README.md)는 기본으로 실기에 연결합니다. 한 PC 시험에서는 `--test`로 도메인 52와 `LOCALHOST`를 선택합니다. 같은 시험에 참여하는 노드는 [통신 설정](docs/cyclonedds.md)을 맞추세요. 기존 브링업만으로는 `/assistant/*`가 제공되지 않습니다.
 
 [현재 학생 알림](docs/ros2_interfaces.md#현재-학생-알림)은 HMI 백엔드가 발행을 먼저 준비하는 후속 기능입니다. 작업 관리자의 학생 전환 연동은 1월 5일 시연에서 제외합니다. 표준 `std_msgs/msg/String`을 사용하므로 공통 패키지의 21개 타입은 그대로 유지합니다.
+
+### 음성 노드만 Docker에서 실행
+
+저장소 루트에서 [음성 실행 스크립트](scripts/cobot2-voice.sh)를 사용합니다. Linux와 Docker BuildKit이 필요하며, 마이크 시험과 실기 연결에는 NVIDIA GPU·Container Toolkit 및 PulseAudio 호환 소켓이 필요합니다.
+
+```bash
+./scripts/cobot2-voice.sh build   # 이미지 생성 및 의존성 검사
+./scripts/cobot2-voice.sh models  # 각 PC에서 최초 한 번 모델 다운로드
+./scripts/cobot2-voice.sh test    # 로봇과 연결하지 않고 마이크와 스피커 시험
+```
+
+**`run`은 실제 로봇으로 명령을 보낼 수 있습니다.** 먼저 [음성 Docker 실행 순서](src/assistant_ai/README.md#도커에서-실행)에 따라 호스트의 작업 관리자와 명령 해석 노드를 각각 한 번씩 실행합니다. 이미지와 모델은 Git에 포함하지 않습니다.
 
 ### 강의 예제를 사용하던 팀원 안내
 
@@ -199,7 +211,9 @@ cobot2_ws/
 ├── setup.sh                         # 의존성 설치, 빌드, 검증
 ├── .gitignore                       # 빌드 결과와 로컬 환경 제외
 ├── .gitmodules                      # 외부 저장소 주소와 경로
+├── docker/voice/                    # 음성 이미지 빌드 설정과 컨테이너 진입점
 ├── scripts/
+│   ├── cobot2-voice.sh              # 음성 이미지 빌드·점검·모델 준비·단독 시험·실기 연결
 │   ├── publish_board_lines.py       # AI 없이 판서용 문자열 한 건 발행
 │   └── board_lines.yaml             # 테스트 토픽과 수식 목록
 ├── docs/
