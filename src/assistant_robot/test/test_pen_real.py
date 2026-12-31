@@ -102,9 +102,9 @@ def test_supplied_board_and_cycle(monkeypatch):
     hand.command.side_effect = lambda held: events.append(('grip', held))
     arm.joint.side_effect = lambda q, p: events.append(tuple(p))
     execute(arm, hand, cfg, HOME, steps, joints=[0]*6)
-    assert events[2:5] == [tuple(cfg['pick']), ('wait', 2.), ('grip', True)]
+    assert events[2:5] == [tuple(cfg['pick']), ('wait', .5), ('grip', True)]
     assert events[-5] == tuple(cfg['pick'])
-    assert events[-4] == ('wait', 3.)
+    assert events[-4] == ('wait', .5)
     assert events[-3] == ('grip', False)
     assert events[-1] == tuple(HOME['home_tcp_base_mm_deg'])
 

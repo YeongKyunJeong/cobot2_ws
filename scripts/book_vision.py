@@ -11,7 +11,7 @@
 
 두 곳에서 앞표지의 면과 윗변, 책등 쪽 모서리를 재고, 기준과 달라진 만큼 저장한 잡는 자세를 옮기고 돌린다.
 기준도 같은 자세에서 재므로 카메라 위치 값에 남은 오차가 서로 지워진다.
-사진, 깊이, 로봇 자세는 datasets/book_vision에 남는다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
+사진, 깊이, 로봇 자세는 datasets/book_vision에 남는다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -249,7 +249,7 @@ def grasp_plan(arm, cfg, home, poses, grasp, start=None):
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'shoot', 'ref', 'hover', 'cycle', 'resume', 'back'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    common.common.add_auto(parser)
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
     if not env_ready():
@@ -311,9 +311,6 @@ def main():
                 require(width > 90, f'집게가 {width} mm로 닫혀 있음. 잡은 것을 받치고 gripper.py open으로 먼저 여세요')
             if args.stage not in ('resume', 'back'):
                 at_home(arm, home)
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             if args.stage == 'shoot':
                 shoot(arm, Eye(node, args.camera), views, names)
                 return

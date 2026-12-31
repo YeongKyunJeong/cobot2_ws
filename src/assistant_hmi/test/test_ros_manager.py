@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
+from threading import Thread
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +19,7 @@ from fastapi.testclient import TestClient
 from assistant_hmi.messages import item_names
 from assistant_hmi.mock_manager import STATE_FIELDS
 from assistant_hmi.operator_pages import ai_tile
+from assistant_hmi.operator_view import operator_view
 from assistant_hmi.recovery import conditions
 from assistant_hmi.ros_manager import RosTaskManager, to_dict
 from assistant_hmi.ros_node import choose_options, latest_only, open_node, read_config, ros_environment
@@ -79,7 +81,7 @@ def test_same_fields_as_team_message():
 def test_solve_with_team_manager(env, course):
     """풀이 요청이 팀의 작업 관리자를 거쳐 화면과 DB까지 이어지고, 거절과 음성 요청도 맞게 처리된다."""
     _, store, prefix = env
-    with team_manager(), backend(store, course) as client:
+    with team_manager('--test'), backend(store, course) as client:
         login(client, prefix + 'a')
         connect_team(client)
         with client.websocket_connect(SOCKET) as socket:
@@ -134,8 +136,8 @@ def see_cloud(client, node, driver, ask_camera):
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import CameraInfo, Image, JointState
     names = [f'joint_{number}' for number in range(1, 7)]
-    depth = node.create_publisher(Image, '/camera/aligned_depth_to_color/image_raw', qos_profile_sensor_data)
-    lens = node.create_publisher(CameraInfo, '/camera/color/camera_info', qos_profile_sensor_data)
+    depth = node.create_publisher(Image, '/camera/camera/aligned_depth_to_color/image_raw', qos_profile_sensor_data)
+    lens = node.create_publisher(CameraInfo, '/camera/camera/color/camera_info', qos_profile_sensor_data)
     image = Image(height=72, width=128, encoding='16UC1', step=256, data=np.full((72, 128), 400, '<u2').tobytes())
 
     def seen():
@@ -158,11 +160,11 @@ def see_cloud(client, node, driver, ask_camera):
 def test_items_with_team_manager(env, course):
     """책, 펜과 지우개, 정리를 이어서 요청하면 요청한 물건만 보이고 한 세션으로 중복 없이 저장된다."""
     _, store, prefix = env
-    with team_manager('mock:=true', 'book_test:=true'), backend(store, course, '--book-test') as client:
+    with team_manager('--book-test'), backend(store, course, '--book-test') as client:
         login(client, prefix + 'a')
         connect_team(client)
         until(lambda: client.app.state.service.manager.equipment['robot']['driver_connected'])
-        manager = client.app.state.service.manager        # 팀의 작업 관리자에는 아직 복구 서비스가 없다.
+        manager = client.app.state.service.manager        # 교재 시험용 실행에는 복구 서비스가 없다.
         assert [row['value'] for row in conditions(manager) if not row['ok']] == ['복구 서비스 미연결']
         with client.websocket_connect(SOCKET + '/operator', headers=OPERATOR) as socket:     # 받은 시각이 든 장비 상태도 보낼 수 있다.
             assert socket.receive_json()['equipment']['robot']['driver_connected']
@@ -184,7 +186,7 @@ def test_items_with_team_manager(env, course):
         url, ask_camera = '/api/operator/camera', partial(client.get, headers=OPERATOR)
         assert ask_camera(url).status_code == 503 and client.get(url).status_code == 401
         lens = voice.create_publisher(
-            CompressedImage, '/camera/color/image_raw/compressed', qos_profile_sensor_data)
+            CompressedImage, '/camera/camera/color/image_raw/compressed', qos_profile_sensor_data)
 
         def filmed():
             """영상을 한 장 보내고 관리자 앱이 받을 수 있는지 반환한다."""
@@ -236,10 +238,79 @@ def test_items_with_team_manager(env, course):
         assert '정리할 것이 없어요' in wait(client, 'FAILED')['message']
 
 
+@contextmanager
+def running(*command):
+    """팀의 프로그램을 켜고 블록이 끝나면 끈다."""
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        yield
+    finally:
+        os.killpg(process.pid, signal.SIGINT)
+        try:
+            process.wait(10)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
+def test_recover_with_team_robot(env, course):
+    """팀의 모의 로봇이 물건을 쥔 채 멈추면 관리자 앱의 복구 버튼으로 풀리고, 처음 원인이 이력에 남는다."""
+    from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
+    try:
+        manager_config, robot_config = (get_package_share_directory(f'assistant_{name}') + f'/config/{file}.yaml' for name, file in (
+            ('manager', 'manager'), ('robot', 'robot_server')))
+    except PackageNotFoundError:
+        pytest.skip('팀의 작업 관리자나 로봇 패키지를 빌드하지 않았다')
+    node = open_node('fake_interpret', read_config([]))
+    from rclpy.action import ActionServer
+    from rclpy.executors import SingleThreadedExecutor
+    kind = pytest.importorskip('assistant_interfaces.action').InterpretRequest
+
+    def interpret(handle):
+        """AI 대신 펜을 가져다 달라는 뜻으로 답한다."""
+        handle.succeed()
+        return kind.Result(intent='FETCH', class_ids=['pen'], code='OK')
+    server = ActionServer(node, kind, '/assistant/ai/interpret', interpret)
+    executor = SingleThreadedExecutor(context=node.context)
+    executor.add_node(node)
+    Thread(target=executor.spin, daemon=True).start()
+    _, store, prefix = env
+    base = ('-r', '__ns:=/assistant', '--params-file')
+    off = [word for name in ('mock', 'hybrid', 'speak', 'book_test') for word in ('-p', f'use_{name}:=false')]
+    try:
+        with running('ros2', 'run', 'assistant_robot', 'robot_server', '--ros-args', *base, robot_config,
+                     '-p', 'robot_mode:=sim', '-p', 'control_mode:=vision', '-p', 'sim.fault:=grip_unknown'), \
+                running('ros2', 'run', 'assistant_manager', 'task_manager', '--ros-args', *base, manager_config,
+                        '-p', 'robot_mode:=sim', *off), \
+                backend(store, course, '--book-test') as client:
+            connect_team(client)
+            login(client, prefix + 'a')
+            manager = client.app.state.service.manager
+            until(lambda: manager.equipment['robot']['driver_connected'])
+            task = ask(client, '펜 주세요').json()['task_id']
+            assert '가까이 가지 말고' in wait(client, 'BLOCKED')['message']
+            until(lambda: all(row['ok'] for row in conditions(manager)))
+            url = f'/api/operator/tasks/{task}/recover'
+            assert client.post(url, headers=OPERATOR).status_code == 202
+            assert client.post(url, headers=OPERATOR).status_code == 409        # 복구 중에는 또 보내지 않는다.
+            view = wait(client, 'FAILED', storage='SAVED')
+            assert '다시 준비됐어요' in view['message'] and not view['desk_busy'] and view['blocked'] is None
+            assert operator_view(client.app.state.service)['task']['recovery']['done'] and not manager.recovering
+            events = store.get_task(task)['events']
+            stages = list(dict.fromkeys(event['stage'] for event in events))
+            assert stages[-3:] == ['RECOVER_OPEN', 'RECOVER_HOME', 'RECOVERED']
+            assert events[-1]['code'] == 'GRIP_UNCERTAIN'
+    finally:
+        server.destroy()
+        executor.shutdown()
+        node.destroy_node()
+        node.context.try_shutdown()
+
+
 def test_restarts_keep_the_owner(env, course):
     """백엔드를 다시 켜면 하던 작업을 이어받고, 작업 관리자가 꺼졌다 켜지면 결과를 모른다고 알린다."""
     _, store, prefix = env
-    with team_manager() as process:
+    with team_manager('--test') as process:
         with backend(store, course) as client:
             login(client, prefix + 'a')
             connect_team(client)
@@ -260,7 +331,7 @@ def test_restarts_keep_the_owner(env, course):
             assert view['desk_busy'] and not view['can_cancel']
             assert ask(client).status_code == 503
             process.wait(15)
-            with team_manager():
+            with team_manager('--test'):
                 connect_team(client)
                 view = wait(client, 'FAILED', storage='SAVED')
                 assert view['task_id'] == task and '알 수 없어요' in view['message']
@@ -273,7 +344,7 @@ def test_restarts_keep_the_owner(env, course):
 def test_operator_never_pretends(env, course):
     """로봇 상태를 받기 전에는 모름으로 보이고, 조작과 긴급 정지는 됐다고 하지 않는다."""
     _, store, prefix = env
-    with team_manager(), backend(store, course) as client:
+    with team_manager('--test'), backend(store, course) as client:
         connect_team(client)
         login(client, prefix + 'a')
         task = ask(client).json()['task_id']
@@ -318,7 +389,7 @@ def test_network_without_discovery_server(env, course, monkeypatch):
     monkeypatch.setenv('ROS_STATIC_PEERS', '127.0.0.1')
     monkeypatch.setenv('CYCLONEDDS_URI', '<CycloneDDS><Domain><General><Interfaces>'
                        '<NetworkInterface name="lo"/></Interfaces></General></Domain></CycloneDDS>')
-    with team_manager('--network'), backend(store, course, '--network') as client:
+    with team_manager('--test', '--network'), backend(store, course, '--network') as client:
         login(client, prefix + 'a')
         connect_team(client)
         ask(client)
@@ -342,6 +413,27 @@ def test_real_is_default():
             choose_options(wrong)
 
 
+def test_manager_script_is_real_by_default(tmp_path):
+    """run_manager.sh는 옵션이 없으면 실제 로봇용을, --test면 모의를 켠다. 실행할 명령만 확인하고 켜지는 않는다."""
+    fake = tmp_path / 'ros2'
+    fake.write_text('#!/bin/sh\necho "$ROS_DOMAIN_ID $ROS_AUTOMATIC_DISCOVERY_RANGE $@"\n')
+    fake.chmod(0o755)
+    # setup.bash가 PATH 앞에 ROS를 더하므로 함수로 바꿔 넣는다.
+    (tmp_path / 'env').write_text(f'exec() {{ shift; "{fake}" "$@"; exit; }}\npgrep() {{ return 1; }}\n')
+
+    def command(*options):
+        """그 옵션으로 켤 때의 도메인과 명령을 반환한다."""
+        done = subprocess.run([RUN, *options], env={**os.environ, 'BASH_ENV': str(tmp_path / 'env')},
+                              capture_output=True, text=True, timeout=30)
+        return done.stdout.strip()
+    real = command('grade:=false')
+    assert real.startswith('50 SUBNET launch assistant_manager voice_robot.launch.py robot_mode:=real')
+    assert real.endswith('grade:=false')
+    assert command('--test') == '52 LOCALHOST launch assistant_manager manager.launch.py mock:=true'
+    assert command('--book-test').endswith('mock:=true book_test:=true')
+    assert command('--test', 'hybrid:=true').endswith('manager.launch.py hybrid:=true')
+
+
 def test_ai_parts_have_their_own_state(store, course):
     """AI 기능 여섯 개를 따로 받는다. 오지 않은 기능은 꺼짐이고, 카메라 준비는 camera 토픽만 따른다."""
     node = open_node('fake_ai', read_config([]))
@@ -360,6 +452,131 @@ def test_ai_parts_have_their_own_state(store, course):
             assert ai['parts']['grade'] == {'state': 'ERROR', 'code': 'MODEL_MISSING', 'detail': '모델 없음'}
             assert ai_tile(ai) == ('채점 오류', 'bad')
             until(lambda: manager.equipment['ai']['parts'] == {})     # 3초 동안 오지 않으면 꺼진 것으로 본다.
+    finally:
+        node.destroy_node()
+        node.context.try_shutdown()
+
+
+class TeamDesk:
+    """팀의 작업 판단 코드를 그대로 쓰고, 로봇·카메라·AI가 할 단계의 결과만 시험이 넣는 작업대."""
+
+    def __init__(self, node):
+        """상태가 바뀔 때마다 실제와 같은 토픽으로 보낸다."""
+        logic = pytest.importorskip('assistant_manager.task_logic')
+        flow = pytest.importorskip('assistant_manager.grade_flow')
+        self.outcome = pytest.importorskip('assistant_manager.worker').Outcome
+        self.node, self.step = node, ''
+        self.publisher = node.create_publisher(messages.TaskState, '/assistant/task/state', latest_only(50))
+        self.logic = logic.TaskLogic(self, self.publish, grading=flow.GradeFlow(lambda: None, lambda: None))
+
+    def describe(self, kind):
+        """단계의 설명을 반환한다."""
+        return ''
+
+    def start(self, step_id, kind, state, finish, problem=None):
+        """판단 코드가 새 단계를 시작하면 번호만 기억한다."""
+        self.step = step_id
+
+    def publish(self, state):
+        """현재 상태를 보낸다."""
+        state.stamp = self.node.get_clock().now().to_msg()
+        self.publisher.publish(state)
+
+    def ask(self, text, **meaning):
+        """음성 요청을 내고 해석 결과를 넣는다."""
+        assert self.logic.submit(text, 'VOICE', text)[0]
+        self.finish(**meaning)
+
+    def finish(self, **data):
+        """진행 중인 단계를 성공으로 끝낸다."""
+        self.logic.finish(self.step, self.outcome(data=data))
+
+    def answer(self, choice):
+        """현재 질문에 답한다."""
+        assert self.logic.answer(self.logic.state.task_id, self.logic.state.prompt_id, choice)[0]
+
+
+def test_solve_turns_into_grading(env, course):
+    """풀이를 부탁했다가 다시 채점으로 바꾸면 화면의 단계와 결과, DB의 문제와 답이 새 채점을 따른다."""
+    _, store, prefix = env
+    node = open_node('team_desk', read_config([]))
+
+    def graded(text, state):
+        """3번 문제 하나의 채점 결과를 만든다."""
+        return messages.GradeResult(candidate_id='left/03', page='130', problem_number='3', problem_text=text,
+                                    student_answer='x=4', grade_state=state, concept_ids=['transpose'], difficulty='HIGH')
+    try:
+        with backend(store, course) as client:
+            login(client, prefix + 'a')
+            desk, service = TeamDesk(node), client.app.state.service
+            until(lambda: desk.publisher.get_subscription_count())
+
+            def seen(phase, stage):
+                """HMI가 그 단계를 받을 때까지 기다리고 (학생 화면, 관리자 단계)를 반환한다."""
+                until(lambda: service.state and (service.state['phase'], service.state['stage']) == (phase, stage))
+                task = operator_view(service)['task']
+                return client.get('/api/current').json(), {row['name']: row['status'] for row in task['steps']}
+
+            desk.ask('왼쪽 페이지 다 풀었어요', intent='GRADE')
+            desk.finish()
+            desk.finish(observation_id='left/1')
+            desk.finish(results=[graded('2x+3=17', 'INCORRECT')])
+            wait(client, 'SUCCEEDED', storage='SAVED')
+
+            desk.ask('3번 풀어 주세요', intent='SOLVE', problem_number='3')
+            view, _ = seen('WAITING_USER', 'CONFIRM_PROBLEM')
+            assert view['intent'] == 'SOLVE' and '2x+3=17' in view['prompt']['question']
+            desk.answer('retry')
+            view, _ = seen('WAITING_USER', 'SELECT_PROBLEM')
+            assert view['prompt']['choices'][-1]['label'] == '다시 채점'
+            desk.answer('grade')
+            view, steps = seen('WAITING_USER', 'SELECT_PAGE')
+            assert (view['intent'], view['problem_text']) == ('GRADE', '')
+            assert steps['촬영 자세'] == 'WAITING' and '풀이 검산' not in steps
+            desk.answer('left')
+            seen('EXECUTING', 'SPEAKING')
+            desk.finish()
+            view, steps = seen('EXECUTING', 'VIEWING')
+            assert steps['페이지 촬영'] == 'ACTIVE' and view['filming'] and '찍고 있어요' in view['message']
+            desk.finish(observation_id='left/2')
+            view, steps = seen('GRADING', 'GRADE')
+            assert steps['채점 · 안내'] == 'ACTIVE'
+            desk.finish(results=[graded('2x+3=11', 'CORRECT')])
+            view = wait(client, 'SUCCEEDED', storage='SAVED')
+            assert [(row['problem_text'], row['grade_state']) for row in view['grades']] == [('2x+3=11', 'CORRECT')]
+            row, = store.get_problem_results(prefix + 'a', 'REAL' if view['mode'] == 'REAL' else 'MOCK')
+            assert row['correct'] and [old['correct'] for old in row['past']] == [False]
+            assert row['text'] == '2x+3=11' and row['difficulty'] == 'HIGH'      # AI가 매긴 난이도도 함께 남는다.
+            assert not service.rejected
+    finally:
+        node.destroy_node()
+        node.context.try_shutdown()
+
+
+def test_hint_shows_its_own_page(env, course):
+    """양쪽 페이지를 채점한 뒤 앞 페이지의 힌트를 부탁하면 그 페이지의 결과와 힌트가 보인다."""
+    _, store, prefix = env
+    node = open_node('team_desk', read_config([]))
+    try:
+        with backend(store, course) as client:
+            login(client, prefix + 'a')
+            desk = TeamDesk(node)
+            until(lambda: desk.publisher.get_subscription_count())
+            for side, page, number in (('left', '130', '3'), ('right', '131', '5')):
+                desk.ask(f'{page}쪽 다 풀었어요', intent='GRADE')
+                if desk.logic.state.phase == 'WAITING_USER':
+                    desk.answer(side)
+                desk.finish()
+                desk.finish(observation_id=side + '/1')
+                desk.finish(results=[messages.GradeResult(
+                    candidate_id=f'{side}/{number}', page=page, problem_number=number, problem_text='2x=6',
+                    student_answer='x=4', grade_state='INCORRECT', hint='양변을 2로 나눠요', concept_ids=['transpose'])])
+                until(lambda page=page: [row['page'] for row in client.get('/api/current').json().get('grades', [])] == [page])
+            desk.ask('3번 힌트 주세요', intent='HINT', problem_number='3')
+            desk.finish()
+            view = wait(client, 'SUCCEEDED', storage='SAVED')
+            assert [(row['page'], row['problem_number'], row['hint']) for row in view['grades']] == [
+                ('130', '3', '양변을 2로 나눠요')]
     finally:
         node.destroy_node()
         node.context.try_shutdown()

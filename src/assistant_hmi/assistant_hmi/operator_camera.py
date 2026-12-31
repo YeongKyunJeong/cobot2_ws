@@ -1,6 +1,6 @@
-"""관리자 앱의 카메라 화면. 왼쪽에 D435i의 RGB 영상, 오른쪽에 포인트클라우드와 로봇을 입체로 보여 준다.
+"""관리자 앱의 카메라 화면. 왼쪽에 D435i의 RGB 영상(로봇이 판을 찍으면 잠시 보드 판정), 오른쪽에 포인트클라우드와 로봇을 입체로 보여 준다.
 
-모드 2가 돌면 오른쪽에 잡을 곳과 길을 계산하는 과정도 나온다. 지난 실행을 고르면 그때 찍은 사진과 움직임을 다시 본다.
+로봇이 길을 계산하면 오른쪽에 그 과정과 피해 갈 물건, 지금 지나는 길이 나온다. 모드 2면 잡을 곳을 고르는 과정도 나온다. 지난 실행을 고르면 그때 찍은 사진과 움직임을 다시 본다.
 입력은 백엔드의 camera와 motion 창구다. 보기만 하며, 화면이 열려 있을 때만 받는다.
 """
 from datetime import datetime
@@ -10,6 +10,7 @@ from PyQt5.QtCore import QElapsedTimer, Qt, QTimer
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
+from .operator_board import BoardShow
 from .operator_link import Latest
 from .operator_scene import SceneView
 from .operator_widgets import STEP_MARKS, choices, clear, gap_text, label, local_time, show, side_by_side
@@ -32,6 +33,7 @@ class CameraPage(QWidget):
         self.camera = Latest(api.picture, self.got_camera)
         self.photo, self.cloud = Latest(api.picture, self.got_photo), Latest(api.picture, self.got_cloud)
         self.moments = Latest(api.get, self.got_moment)
+        self.board = BoardShow(api, self.board_changed)
 
         self.runs = QComboBox()
         self.runs.setFixedWidth(330)
@@ -43,13 +45,18 @@ class CameraPage(QWidget):
         self.screen.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.screen.setWordWrap(True)
         self.scene = SceneView()
+        self.rgb_name, self.board_text = label('RGB', 'heading'), label('', 'value')
+        self.board_text.setWordWrap(True)            # 설명이 길어도 왼쪽 칸이 넓어지지 않는다.
+        self.board_text.hide()
         halves = QHBoxLayout()
         halves.setSpacing(12)
-        for name, note, view in (('RGB', self.rgb_note, self.screen), ('포인트클라우드 3D', self.scene_note, self.scene)):
+        for name, note, view in ((self.rgb_name, self.rgb_note, self.screen), (label('포인트클라우드 3D', 'heading'), self.scene_note, self.scene)):
             half = QVBoxLayout()
             half.setSpacing(8)
-            half.addLayout(side_by_side(label(name, 'heading'), note, None))
+            half.addLayout(side_by_side(name, note, None))
             half.addWidget(view, 1)
+            if view is self.screen:
+                half.addWidget(self.board_text)
             halves.addLayout(half, 1)
 
         self.title, self.note, self.gap = label('', 'phase'), label('', 'muted'), label('', 'value')
@@ -105,6 +112,7 @@ class CameraPage(QWidget):
         self.picture_timer.stop()
         self.timer.stop()
         self.scene.follow_calc([])
+        self.board.stop()
 
     def wipe(self):
         """보던 것을 바꿀 때 앞의 사진, 점, 계산을 모두 지운다."""
@@ -113,6 +121,7 @@ class CameraPage(QWidget):
         self.rgb_note.clear()
         self.scene.show_cloud(b'')
         self.scene.follow_calc([])
+        self.board.stop()
 
     def got_runs(self, runs, error):
         """지난 실행 목록을 바꾼다. 고르고 있던 것은 그대로 둔다."""
@@ -190,6 +199,8 @@ class CameraPage(QWidget):
 
     def got_camera(self, _, data, error):
         """실시간 영상을 그린다. 끊기면 마지막 영상을 지워 지금 모습으로 잘못 보지 않게 한다."""
+        if self.board.now():                       # 판정을 다 보인 뒤 영상으로 돌아온다.
+            return
         if self.run or not error and self.draw_picture(data, f'실시간 · {datetime.now():%H:%M:%S}'):
             if not self.run:
                 self.shown_photo = ''
@@ -201,8 +212,22 @@ class CameraPage(QWidget):
 
     def got_photo(self, path, data, error):
         """그때 찍은 사진을 그린다."""
-        if not error and self.shown_photo:
+        if not error and self.shown_photo and not self.board.now():
             self.draw_picture(data, f'그때 찍은 사진 · {self.photo_at}')
+
+    def board_changed(self):
+        """왼쪽 화면을 보드 판정의 지금 단계로 바꾼다. 끝났으면 영상을 다시 받을 때까지 비워 둔다."""
+        shown = self.board.now()
+        self.rgb_name.setText(f'보드 판정 · {shown[1]}' if shown else 'RGB')
+        self.board_text.setVisible(bool(shown))
+        self.picture = shown[0] if shown else QPixmap()
+        if shown:
+            show(self.board_text, (shown[2], shown[3]))
+            self.fit()
+        else:
+            self.shown_photo = ''
+            self.screen.clear()
+        self.rgb_note.clear()
 
     def draw_picture(self, data, note):
         """영상을 바꾼다. 읽을 수 없는 영상이면 False를 반환한다."""
@@ -225,6 +250,8 @@ class CameraPage(QWidget):
             return self.refresh()
         self.bar.setVisible(bool(self.run))
         self.play.setText('멈춤' if self.playing else '재생')
+        if not error and not self.run:
+            self.board.follow(moment.get('board'))
         if error or moment['source'] == 'NONE':
             self.wipe_scene(error or '연결된 로봇과 카메라가 없습니다. 위에서 지난 실행을 골라 볼 수 있습니다.')
             return

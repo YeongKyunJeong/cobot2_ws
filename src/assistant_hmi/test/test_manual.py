@@ -42,11 +42,11 @@ def test_only_operator_and_allowed_values(env):
     """학생은 로봇을 조작할 수 없고, 정해진 축과 속도만 받는다."""
     client, _, prefix = env
     login(client, prefix + 'a')
-    for path in ('stop', 'manual', 'hold', 'release', 'unlock', 'gripper', 'method'):
+    for path in ('stop', 'manual', 'hold', 'release', 'unlock', 'clear', 'gripper', 'method'):
         assert client.post(URL + path, json={}).status_code == 401
     assert hold(client, 'm1').status_code == 409
     send(client, 'manual', on=True)
-    for bad in ({'axis': 'J7'}, {'direction': 5}, {'speed': 'FAST'}, {'speed': 100}):
+    for bad in ({'axis': 'J7'}, {'direction': 5}, {'speed': 'TURBO'}, {'speed': 100}):
         assert hold(client, 'm1', **bad).status_code == 422
     assert manual(client)[0]['moving'] == ''
 
@@ -59,7 +59,7 @@ def test_moves_only_while_held(env):
     motion = press(client, 'X', 0.6, direction=-1, speed='NORMAL')
     after, robot = manual(client)
     moved = before['X'] - after['position']['X']
-    assert 5 < moved < 30 and after['position']['Z'] == pytest.approx(before['Z'], abs=0.01)
+    assert 15 < moved < 90 and after['position']['Z'] == pytest.approx(before['Z'], abs=0.01)
     assert robot['state'] == 'READY' and after['moving'] == ''
     assert hold(client, motion, direction=-1, speed='NORMAL').json() == {
         'moving': False, 'reason': 'RELEASED'}
@@ -77,7 +77,7 @@ def test_stops_when_signal_is_lost(env):
     assert hold(client, 'm2', 'J2').status_code == 409
     time.sleep(0.8)
     stopped = manual(client)[0]
-    assert stopped['moving'] == '' and 0 < stopped['position']['J1'] <= 2 * 0.6
+    assert stopped['moving'] == '' and 0 < stopped['position']['J1'] <= 6 * 0.6
     assert hold(client, 'm1', 'J1').json() == {'moving': False, 'reason': 'LOST'}
     time.sleep(0.2)
     assert manual(client)[0]['position'] == stopped['position']
@@ -160,6 +160,7 @@ def test_stop_while_jogging_and_physical_button(env):
     client.app.state.service.manual.robot.safety_state = 'EMERGENCY_STOP'
     reply = send(client, 'unlock')
     assert reply.status_code == 409 and '현장' in reply.json()['detail']
+    assert '현장' in send(client, 'clear').json()['detail']
     send(client, 'stop')
     assert manual(client)[1]['safety_state'] == 'EMERGENCY_STOP'
 

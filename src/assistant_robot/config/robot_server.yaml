@@ -19,6 +19,7 @@
     real:
       workspace: ~/cobot2_ws        # scripts/와 src/가 있는 폴더. 교시값·보정·모델도 이 폴더에서 읽는다
       python: .venv/bin/python      # 로봇 프로그램을 실행할 Python. 상대 경로는 workspace 기준
+      ask: false                    # true면 모드 1도 움직이기 전마다 이 터미널에서 Enter를 기다린다. 모드 2는 언제나 기다린다
       camera: /camera/camera        # 카메라 이름. 팀 bringup의 camera:=true는 /camera
       driver: /dsr01/dsr_controller2/
       joint_topic: /dsr01/joint_states

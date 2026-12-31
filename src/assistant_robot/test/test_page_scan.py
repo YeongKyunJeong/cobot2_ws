@@ -15,9 +15,9 @@ LENS = np.array([[906., 0, 646], [0, 906, 363], [0, 0, 1]])
 CAMERA = ps.ev.camera_in_tcp('GripperDA_v1')
 
 
-def shot(xy=ps.BOOK_XY, yaw=0., tilt=(0., 0.), height=(20., 20.), size=ps.SPREAD_MM, at=ps.BOOK_XY):
-    """책을 내려다본 (베이스 기준 점, 책 영역)을 만든다. tilt는 왼쪽, 오른쪽 쪽의 좌우 기울기(도)다."""
-    tcp = ps.camera_pose([*at, ps.LOOK_Z], [1, 0, 0], [0, 0, 1], ps.LOOK_MM, CAMERA)
+def shot(xy=ps.BOOK_XY, yaw=0., tilt=(0., 0.), height=(20., 20.), size=ps.SPREAD_MM, at=ps.BOOK_XY, turn=0.):
+    """책을 내려다본 (베이스 기준 점, 책 영역)을 만든다. tilt는 왼쪽, 오른쪽 쪽의 좌우 기울기(도), turn은 카메라를 돌린 각도다."""
+    tcp = ps.camera_pose([*at, ps.LOOK_Z], [*ps.unit(turn)[0], 0], [0, 0, 1], ps.LOOK_MM, CAMERA)
     eye = ps.ev.matrix(tcp)@CAMERA
     v, u = np.indices((720, 1280))[:, ::4, ::4]
     rays = np.stack([(u-LENS[0, 2])/LENS[0, 0], (v-LENS[1, 2])/LENS[1, 1], np.ones(u.shape)], -1)@eye[:3, :3].T
@@ -59,7 +59,7 @@ def test_book_pages_and_tilt_are_measured():
     assert abs(left['center'][2]-32) < 2 and abs(right['center'][2]-10) < 2
 
 
-@pytest.mark.parametrize('change,text', [(dict(yaw=10.), '돌아가'), (dict(size=(220., 300.)), '크기'), (dict(size=(440., 220.)), '크기')])
+@pytest.mark.parametrize('change,text', [(dict(size=(220., 300.)), '크기'), (dict(size=(440., 220.)), '크기')])
 def test_wrong_book_is_refused(change, text):
     with pytest.raises(ValueError, match=text):
         ps.measure_book(*shot(**change))
@@ -209,10 +209,11 @@ def test_robot_failure_stops_at_once(monkeypatch, error):
 
 def test_last_place_is_used_only_near_the_table_spot(tmp_path, monkeypatch):
     monkeypatch.setattr(ps, 'LAST', tmp_path/'last.json')
-    assert np.allclose(ps.last_place(), ps.BOOK_XY)
-    for place, used in (([383., -362.], True), ([700., -362.], False), ('x', False)):
+    assert np.allclose(ps.last_place()[0], ps.BOOK_XY)
+    for place, used in (([383., -362.], True), ([383., -362., 40.], True), ([700., -362.], False), ('x', False)):
         ps.LAST.write_text(ps.json.dumps(place))
-        assert np.allclose(ps.last_place(), place if used else ps.BOOK_XY)
+        assert np.allclose(ps.last_place()[0], place[:2] if used else ps.BOOK_XY)
+        assert ps.last_place()[1] == (place[2] if len(place) == 3 else 0)
 
 
 def test_only_old_scan_folders_are_removed(tmp_path, monkeypatch):
@@ -246,6 +247,10 @@ def test_photos_are_saved_upright_before_the_end_signal(tmp_path, monkeypatch):
     assert np.array_equal(cv2.imread(path), photo[::-1, ::-1])
     assert shooter.shoot(('right', 1, ''), 1) == str(tmp_path/'right/20261230_180000/right_1_01.png')
     shooter.finish()
+    shooter.columns = {('left', 1, ''): dict(view=-1)}      # 카메라를 반대로 돌려 찍은 단은 그대로 저장한다.
+    path = shooter.shoot(('left', 1, ''), 1)
+    shooter.finish()
+    assert np.array_equal(cv2.imread(path), photo)
     shooter.saving = [shooter.saver.submit(ps.save_upright, tmp_path/'none'/'a.png', photo)]
     with pytest.raises(ValueError, match='저장하지 못함'):
         shooter.finish()
@@ -295,20 +300,111 @@ def test_middle_of_a_cut_book_is_guessed_from_its_visible_edges(off):
     xy = np.add(ps.BOOK_XY, off)
     points, mask = shot(xy=xy)
     assert ps.touches(mask)
-    assert np.linalg.norm(ps.guess_middle(points, mask)-xy) < 20
+    middle, turn = ps.guess_place(points, mask)
+    assert np.linalg.norm(middle-xy) < 20 and abs(turn) < 2
+
+
+@pytest.mark.parametrize('yaw', [-75., -45., -20., 12., 30., 45., 60., 90.])
+def test_turned_book_is_guessed_then_measured_with_the_camera_turned(yaw):
+    points, mask = shot(yaw=yaw)
+    assert ps.touches(mask)
+    middle, turn = ps.guess_place(points, mask)
+    assert np.linalg.norm(middle-ps.BOOK_XY) < 20 and abs((turn-yaw+90) % 180-90) < 3
+    points, mask = shot(yaw=yaw, at=middle, turn=turn)      # 카메라를 책만큼 돌려 다시 본다.
+    assert not ps.touches(mask)
+    book = ps.measure_book(points, mask)
+    assert abs((book['yaw']-yaw+90) % 180-90) < 1 and np.linalg.norm(book['xy']-ps.BOOK_XY) < 5
+
+
+def test_flipped_book_swaps_its_pages():
+    points, mask = shot(height=(32., 10.))
+    book, turned = ps.measure_book(points, mask), ps.measure_book(points, mask, True)
+    assert abs(turned['yaw']-180) < 1 and np.allclose(turned['across'], -book['across'], atol=.02)
+    assert np.allclose(turned['pages']['left']['center'], book['pages']['right']['center'], atol=2)
+
+
+def uneven_page():
+    """줄의 시작은 가지런하고 끝은 들쭉날쭉한, 실제 글과 같은 편 사진."""
+    flat, rng = np.full((300*ps.FLAT, 420*ps.FLAT, 3), 200, np.uint8), np.random.default_rng(1)
+    for pair in ps.COLUMNS.values():
+        for middle, wide in pair:
+            a = int((middle-wide/2+210)*ps.FLAT)
+            for row in range(90, 810, 30):
+                flat[row:row+8, a:a+int(rng.uniform(.3, 1)*wide*ps.FLAT):4] = 60
+    return flat
+
+
+def test_letters_tell_which_way_is_up():
+    flat = uneven_page()
+    for picture, wrong in ((flat, False), (flat[::-1, ::-1], True)):
+        found, sure = ps.upside_down(picture)
+        assert found is wrong and sure > ps.SURE
+    assert ps.upside_down(np.full_like(flat, 200))[1] < ps.SURE     # 빈 종이로는 정하지 않는다.
+
+
+@pytest.mark.parametrize('wrong', [False, True])
+def test_upright_pages_and_camera_side_follow_the_letters(monkeypatch, wrong):
+    points, mask = shot()
+    flat = uneven_page()
+    monkeypatch.setattr(ps, 'flatten', lambda color, p, m, book, *_: flat if (book['across'][0] < 0) == wrong else flat[::-1, ::-1])
+    eye = ps.ev.matrix(ps.camera_pose([*ps.BOOK_XY, 20], [1, 0, 0], [0, 0, 1], 480, CAMERA))@CAMERA
+    book, picture = ps.set_upright(ps.measure_book(points, mask), dict(color=None, points=points, mask=mask, lens=LENS, eye=eye))
+    assert picture is flat and book['view'] == (-1 if wrong else 1) and (book['across'][0] < 0) == wrong
+    ps.add_columns(book, ps.COLUMNS, points, mask)
+    first = ps.ev.matrix(ps.sweep(book, ('left', 1, ''), LENS, 720, CAMERA, 210.)[0])@CAMERA
+    assert np.allclose(first[:3, 0], [-1, 0, 0], atol=.02)    # 거꾸로 놓인 책도 팔이 닿는 쪽에서 본다.
+
+
+def test_wrist_goes_past_half_a_turn_instead_of_around(monkeypatch):
+    import assistant_robot.pen_real as real
+    monkeypatch.setattr(real, 'reach', lambda arm, home, pose: np.array([0, 0, 90, 0, 90, pose[0]], float))
+    arm = SimpleNamespace(call=lambda name, kind, pos, ref: SimpleNamespace(conv_posx=[pos[5]]+[0]*5))
+    assert ps.solve(arm, None, [-170.]+[0]*5)[1][5] == -170
+    assert ps.solve(arm, None, [-170.]+[0]*5, np.full(6, 175.))[1][5] == 190
+    assert ps.solve(arm, None, [-100.]+[0]*5, np.full(6, 175.))[1][5] == -100      # WRIST_MAX를 넘기지 않는다.
+
+
+def test_answer_that_falls_short_is_not_reachable(monkeypatch):
+    """2026-12-31 15:27: 닿지 않는 X 507을 물으니 로봇이 20 mm 못 미친 관절을 답해, 거기까지 가서 멈췄다."""
+    import assistant_robot.pen_real as real
+    monkeypatch.setattr(real, 'reach', lambda arm, home, pose: np.array([min(pose[0], 487.), 0, 90, 0, 90, 0], float))
+    monkeypatch.setattr(ps, 'camera_pose', lambda spot, *_: np.r_[np.asarray(spot, float), 0, 0, 0])
+    monkeypatch.setattr(ps, 'path_between', lambda *_: [[0, 0, 999.]])
+    arm = SimpleNamespace(call=lambda name, kind, pos, ref: SimpleNamespace(conv_posx=[pos[0], -417., ps.LOOK_Z, 0, 0, 0]))
+    with pytest.raises(ValueError, match='닿지 않는'):
+        ps.solve(arm, None, [507., -417., ps.LOOK_Z, 0, 0, 0])
+    home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
+    target = ps.look_target(arm, home, (np.zeros(6), np.zeros(6)), (507., -417.), CAMERA)
+    assert target[0][:2].tolist() == [487., -417.]           # 갈 수 있는 자리까지 당겨서 본다.
+
+
+def test_camera_is_flipped_for_a_column_beside_the_cup(monkeypatch):
+    book, _ = with_columns()
+    book['view'] = 1
+    spot = np.zeros(6), np.zeros(6)
+    monkeypatch.setattr(ps, 'solve', lambda *_: spot)
+    monkeypatch.setattr(ps, 'way_home', lambda *_: [('J', spot, '', None)])
+
+    def legs(arm, home, here, ends, key, *_):
+        if key == ('left', 1, '') and book['columns'][key]['view'] == 1:
+            raise ValueError('연필꽂이와 가까워짐')
+        return [('L', spot, '', key)], 30.
+    monkeypatch.setattr(ps, 'column_legs', legs)
+    ps.make_route(None, None, spot, book, ('left',), LENS, 720, CAMERA, 0., 96., None)
+    assert [book['columns']['left', n, '']['view'] for n in (1, 2)] == [-1, 1]
 
 
 def finding(monkeypatch, tmp_path, answers):
     """look이 answers를 차례로 내놓게 하고, 본 자리와 HOME으로 갔는지를 모은다."""
     spots, homes = [], []
 
-    def look(arm, home, eye, finder, camera, start, middle, seen):
-        spots.append(tuple(np.round(middle)))
+    def look(arm, home, eye, finder, camera, start, middle, turn, seen):
+        spots.append((*np.round(middle), turn))
         seen['here'] = f'자리 {len(spots)}'
         answer = answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        return (*answer, 90.)
     monkeypatch.setattr(ps, 'look', look)
     monkeypatch.setattr(ps, 'ask', lambda _: None)
     monkeypatch.setattr(ps.ev, 'go_home', lambda *a: homes.append(a[2]))
@@ -322,8 +418,8 @@ def test_missing_book_is_looked_for_elsewhere_then_centred(monkeypatch, tmp_path
     book = dict(xy=np.array([200., -430.]))
     spots, homes, find = finding(monkeypatch, tmp_path, [ps.NotSeen('없음'), (None, np.array([200., -430.])), (book, book['xy'])])
     assert find()[0] is book and not homes
-    assert spots == [ps.BOOK_XY, ps.MORE_SPOTS[0], (200., -430.)]
-    assert np.allclose(ps.last_place(), book['xy'])  # 다음에는 여기부터 본다.
+    assert spots == [(*ps.BOOK_XY, 0.), (*ps.MORE_SPOTS[0], 0.), (200., -430., 90.)]
+    assert np.allclose(ps.last_place()[0], book['xy']) and abs(ps.last_place()[1]) == 90  # 다음에는 여기부터 본다.
 
 
 @pytest.mark.parametrize('answers', [[ps.NotSeen('없음')]*2, [(None, np.array([200., -430.]))]*ps.LOOKS, [ps.WrongSize('다름')]])
@@ -357,7 +453,7 @@ def test_small_patch_is_the_book_only_at_the_edge(monkeypatch, box, wanted):
     home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
 
     def go():
-        return ps.look(arm, home, eye, lambda _: [SimpleNamespace(name='math_book', mask=mask)], CAMERA, (0, 0), (400., -385.), {})
+        return ps.look(arm, home, eye, lambda _: [SimpleNamespace(name='math_book', mask=mask)], CAMERA, (np.zeros(6), np.zeros(6)), (400., -385.), 0., {})
     if wanted == 'cut':
         assert go()[0] is None
     else:
@@ -367,7 +463,7 @@ def test_small_patch_is_the_book_only_at_the_edge(monkeypatch, box, wanted):
 
 def looking(monkeypatch, limit):
     """X가 limit보다 먼 곳은 갈 수 없는 팔을 흉내 낸다."""
-    def solve(arm, home, pose):
+    def solve(arm, home, pose, near=None):
         if pose[0] > limit:
             raise ValueError('팔이 닿지 않는 위치')
         return np.asarray(pose, float), np.zeros(6)
@@ -394,4 +490,4 @@ def test_same_view_is_not_repeated_for_a_cut_book(monkeypatch):
     home = dict(home_tcp_base_mm_deg=[0]*6, home_joints_deg=[0]*6)
     here = np.r_[432., -470., ps.LOOK_Z, 0, 0, 0], np.zeros(6)
     with pytest.raises(ValueError, match='다 담을 수 없음'):
-        ps.look(None, home, None, None, CAMERA, here, (472., -470.), dict(mask=1))
+        ps.look(None, home, None, None, CAMERA, here, (472., -470.), 0., dict(mask=1))

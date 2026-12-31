@@ -10,8 +10,10 @@ from fastapi import Depends, Header, HTTPException, Response, WebSocket
 from pydantic import AwareDatetime
 
 from . import accounts
-from .motion import Motion, live_cloud
+from .board_watch import BoardWatch
+from .motion import Motion
 from .motion_log import KINDS
+from .messages import ITEM_INTENTS
 from .operator_view import guide
 from .replies import checked, stream
 from .schemas import Hold, Method, Release, Switch
@@ -21,7 +23,7 @@ MotionData = Literal[tuple(KINDS)]
 
 def add_operator_routes(app, store, operator_key, forget_student):
     """관리자용 창구를 app에 추가한다. forget_student는 학생의 로그인을 모두 끊는 함수다."""
-    app.state.motion = Motion()
+    app.state.motion, app.state.board = Motion(), BoardWatch()
 
     def service():
         """서버가 켜질 때 만든 학습 서비스를 반환한다."""
@@ -67,6 +69,13 @@ def add_operator_routes(app, store, operator_key, forget_student):
             raise HTTPException(503, '카메라 영상이 오지 않습니다. 카메라 노드가 켜져 있는지 확인하세요.')
         return Response(frame, media_type='image/jpeg')
 
+    def moving_item(state):
+        """지금 물건을 옮기는 작업이면 [로봇 동작의 이름, 작업 번호]를, 아니면 None을 반환한다."""
+        if not state or state['phase'] not in ('OBSERVING', 'EXECUTING') or state['intent'] not in ITEM_INTENTS or not state['current_object_id']:
+            return None
+        name = {'math_book': 'book'}.get(state['current_object_id'], state['current_object_id'])
+        return [name + ('' if state['intent'] in ('PREPARE', 'FETCH') else '_return'), state['task_id']]
+
     def connected_robot(cloud=False):
         """연결된 로봇과 카메라의 지금 모습을 Motion.view가 쓰는 dict로 반환한다. 둘 다 없으면 None이다.
 
@@ -77,12 +86,12 @@ def add_operator_routes(app, store, operator_key, forget_student):
             robot = desk.manual.robot
             opened = 96.0 if robot.gripper_state == 'OPEN' else 0.0
             return {'source': 'MOCK', 'joints': robot.position[:6], 'title': '움직이는 중' if robot.moving else '멈춰 있음',
-                    'width': robot.width * 1000 if robot.simulated else opened}
+                    'width': robot.width * 1000 if robot.simulated else opened, 'task': moving_item(desk.state)}
         sensors = desk.manager.sensors
         joints, shot = sensors.pose(), sensors.shot() if cloud else None
         if joints is None and shot is None:
             return None
-        return {'source': 'ROS' if joints else 'CAMERA', 'joints': joints, 'width': None, 'shot': shot,
+        return {'source': 'ROS' if joints else 'CAMERA', 'joints': joints, 'width': None, 'shot': shot, 'task': moving_item(desk.state),
                 'title': '로봇이 보내는 자세' if joints else '로봇은 연결되지 않음',
                 'cloud': f"live/{shot['number']}" if shot else ''}
 
@@ -97,16 +106,16 @@ def add_operator_routes(app, store, operator_key, forget_student):
         found = await asyncio.to_thread(app.state.motion.view, run, at, data, None if run else connected_robot(cloud), cloud)
         if found is None:
             raise HTTPException(404, '기록을 찾을 수 없습니다')
-        return found
+        return {**found, 'board': await asyncio.to_thread(app.state.board.now) if cloud and not run else None}
 
     @app.get('/api/operator/motion/cloud', **operator_only)
     async def motion_cloud(run: str = '', at: float = 0):
-        """포인트클라우드를 점마다 (x, y, z, 빨강, 초록, 파랑) 9바이트로 반환한다. run이 비면 카메라의 지금 깊이다."""
+        """포인트클라우드를 점마다 (x, y, z, 빨강, 초록, 파랑) 9바이트로 반환한다. run이 비면 카메라가 지금까지 본 곳이다."""
         if run:
             points = await asyncio.to_thread(app.state.motion.cloud, run, at)
         else:
             shot = None if service().manager.can_choose_scenario else service().manager.sensors.shot()
-            points = shot and await asyncio.to_thread(live_cloud, shot)
+            points = shot and await asyncio.to_thread(app.state.motion.live_cloud, shot)
         if points is None:
             raise HTTPException(404, '깊이가 오지 않습니다')
         return Response(points, media_type='application/octet-stream')
@@ -118,6 +127,14 @@ def add_operator_routes(app, store, operator_key, forget_student):
         if photo is None:
             raise HTTPException(404, '찍은 사진이 없습니다')
         return Response(photo, media_type='image/png')
+
+    @app.get('/api/operator/motion/board/{name}/{number}', **operator_only)
+    def motion_board(name: str, number: int):
+        """로봇이 방금 찍은 판을 판정하는 단계의 그림을 반환한다."""
+        picture = app.state.board.picture(name, number)
+        if picture is None:
+            raise HTTPException(404, '이미 지난 판정입니다')
+        return Response(picture, media_type='image/jpeg')
 
     @app.get('/api/operator/motion/calc/{number}', **operator_only)
     def motion_calc(number: int):
@@ -177,6 +194,12 @@ def add_operator_routes(app, store, operator_key, forget_student):
     async def robot_unlock():
         """현장을 확인한 뒤 정지를 해제한다. 로봇은 움직이지 않는다."""
         await service().manual.unlock()
+        return {'ok': True}
+
+    @app.post('/api/operator/robot/clear', **operator_only)
+    async def robot_clear():
+        """현장을 확인한 뒤 제어기의 안전모드를 푼다. 이동 명령은 보내지 않는다."""
+        await service().manual.clear_safety()
         return {'ok': True}
 
     @app.post('/api/operator/robot/gripper', **operator_only)

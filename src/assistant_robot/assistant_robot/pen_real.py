@@ -211,7 +211,7 @@ def pickup_joints(arm, cfg, home):
     top = pickup_top(cfg)
     p2 = vector(cfg['p2'], 6)[:3]
     radius = float(cfg['p2_path_radius_mm'])
-    require(radius >= 60 and .5 <= cfg.get('pick_wait_s', 2.) <= 10, 'invalid pickup config')
+    require(radius >= 60 and .5 <= cfg.get('pick_wait_s', .5) <= 10, 'invalid pickup config')
     require(0 <= cfg['close_mm'] < cfg['open_mm']-3 <= 107 and
             3 <= cfg['force_n'] <= 40 and 3 <= cfg.get('open_force_n', 20) <= 40,
             'invalid gripper config')
@@ -525,7 +525,7 @@ def execute(arm, hand, cfg, home, steps, *, stage=None, joints=None):
         arm.check_joints(joints)
     for i, (label, target) in enumerate(steps):
         if label in ('grip', 'release'):
-            delay = cfg.get('pick_wait_s', 2.) if label == 'grip' else 3.
+            delay = cfg.get('pick_wait_s', .5)  # 멈춘 뒤 흔들림이 가라앉는 시간. 쥘 때와 놓을 때가 같다
             print(label, 'wait', delay, flush=True)
             time.sleep(delay)
         arm.ready(cfg['tcp'])

@@ -6,8 +6,8 @@
         .venv/bin/python scripts/eraser_route.py cycle   지우개를 집어 갖다주고 책상 전체 자세로 돌아온다
         .venv/bin/python scripts/eraser_route.py home    책상 전체 자세에서 HOME으로 돌아간다. 다른 명령은 HOME에서 시작한다
 
-HOME이나 책상 전체 자세(view_poses.yaml의 desk_all)에서 시작한다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
-처음에는 천천히 움직인다. --fast를 붙이면 eraser_vision.py와 같은 속도로 움직인다.
+HOME이나 책상 전체 자세(view_poses.yaml의 desk_all)에서 시작한다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
+eraser_vision.py와 같은 속도로 움직인다. --slow를 붙이면 천천히 움직인다.
 
 순서: 책상 전체 자세에서 한 장(대략의 위치와 주변) -> 피해 가는 길로 지우개 위 -> 가까이서 한 장(정확한 위치)
       -> 저장한 방식 그대로 집기 -> 피해 가는 길로 저장한 놓는 곳 -> 책상 전체 자세
@@ -39,7 +39,7 @@ AWAY_MM = 10.          # 옮기는 동안 주변과 두는 거리. 상자에도 
 BODY_MM = 60.          # 집게와 카메라가 로봇 자신의 팔과 두는 거리
 LEG_AWAY_MM = 8.       # 곧게 내려가고 올라올 때 새로 찾은 물건과 두는 거리
 TRIES = 4              # 돌아가는 길은 뽑기로 찾으므로 여러 번 찾아 가장 짧은 것을 쓴다.
-TURN_EMPTY, TURN_HELD = 200., 110.   # 한 번에 가는 길에서 관절 하나가 도는 한도(도)
+TURN_EMPTY, TURN_HELD = 200., 110.   # 한 번에 가는 길에서 관절 하나가 도는 한도(도). 손목(J6)은 보지 않는다
 CUP_PEN = dict(center=[319, -97, 75], size=[74, 95, 150])  # 꽂힌 펜까지 넣은 연필꽂이. 펜 끝은 약 141 mm다.
 SPECK = 300, 20        # 이 화소 수보다 작고 둘레와 이만큼(mm) 넘게 끊긴 깊이 조각은 물체로 보지 않는다.
 CELL_MM = 20           # 장애물을 모으는 칸
@@ -218,8 +218,8 @@ def make_route(boxes, width, held=None, away=AWAY_MM, seed=0):
 def travel(arm, boxes, start, end, width, held=None, most=None):
     """start에서 end((TCP, 관절 도))까지 피해 가는 길의 [(TCP, 관절)]을 반환한다. 첫 자리는 빼고 끝은 end 그대로다. most는 관절 하나가 돌아도 되는 한도(도)다."""
     from dsr_msgs2 import srv
-    def turned(path):
-        return abs(np.diff(path, axis=0)).sum(axis=0).max()
+    def turned(path, joints=6):
+        return abs(np.diff(path, axis=0)).sum(axis=0)[:joints].max()
     ways, reason = [], None
     for seed in range(TRIES):
         try:
@@ -234,7 +234,7 @@ def travel(arm, boxes, start, end, width, held=None, most=None):
     if not ways:
         raise reason
     path = min(ways, key=turned)
-    turn, limit = turned(path), most or (TURN_EMPTY if held is None else TURN_HELD)
+    turn, limit = turned(path, 5), most or (TURN_EMPTY if held is None else TURN_HELD)
     if turn > limit:
         raise ValueError(f'돌아가는 길에서 관절이 {turn:.0f}도나 돎(한도 {limit:.0f}도). 길을 막은 물건을 치워 주세요')
     middle = [(np.array(arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in q], ref=0).conv_posx, float), q) for q in path[1:-1]]
@@ -451,8 +451,9 @@ def retreat(arm, boxes, here, base):
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('look', 'hover', 'cycle', 'home'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
-    parser.add_argument('--fast', action='store_true', help='eraser_vision.py와 같은 속도로 움직인다')
+    pen_pick.common.add_auto(parser)
+    parser.add_argument('--slow', dest='fast', action='store_false', help='천천히 움직인다')
+    parser.add_argument('--fast', action='store_true', default=True, help='안 붙여도 같다')
     parser.add_argument('--camera', default=CAMERA, help='카메라 이름')
     args = parser.parse_args()
     if not ev.env_ready():
@@ -518,9 +519,6 @@ def session(stage, arm, hand, cfg, home, poses, saved, ref, eye, finder, camera,
     if stage == 'home' and at == 'home':
         print('이미 HOME입니다')
         return
-    if auto:
-        print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-        time.sleep(3)
     if at == 'home':
         print('아직 사진이 없어 고정된 물건만 피합니다. 책상 위로 손이나 높은 물건이 없는지 보세요')
         move(arm, start, travel(arm, fixed, start, base, ev.OPEN_MM), '책상 전체를 보는 자세로 갑니다')
@@ -558,6 +556,7 @@ def session(stage, arm, hand, cfg, home, poses, saved, ref, eye, finder, camera,
         points, steps = plan_all(arm, home, poses, grasp, now, ('view', here), base, fixed, seen)
         from desk_vision import check_fingers
         check_fingers(points3d, points['grasp'][0], now['floor']+FINGER_LOW_MM)
+        ev.check_fingers(points['grasp'][0], points3d, now)      # 닫히면서 내려오는 손가락이 화이트보드에 닿지 않는지
         tell(points, steps)
     except ValueError:
         retreat(arm, boxes, here, base)

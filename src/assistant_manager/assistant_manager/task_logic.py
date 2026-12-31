@@ -14,6 +14,7 @@ FINISHED = ('SUCCEEDED', 'PREVIEWED', 'CANCELED', 'FAILED')
 STEPS = {'interpret': ('INTERPRETING', 'INTERPRET'), 'observe': ('OBSERVING', 'READ_PAGE'),
          'solve': ('SOLVING', 'SOLVE'), 'write': ('EXECUTING', 'WRITE')}
 ITEM_STEPS = ('look', 'move')  # 물품 관측과 로봇 동작. (phase, stage)는 item_flow가 정한다
+RECOVER_OPEN, RECOVERED = 'RECOVER_OPEN', 'RECOVERED'  # 복구를 시작한 stage와 마친 stage. HMI와 같은 이름이다
 KEEP_FAILURE = (*ITEM_STEPS, 'write')  # 취소하는 중이어도 실패를 취소로 덮지 않을 단계
 
 
@@ -42,6 +43,7 @@ class TaskLogic:
         self.running = self.kind = None  # 진행 중인 하위 단계의 step_id와 종류
         self.subject, self.class_ids = '', []  # 해석 결과의 과목과 가져올 종류 ID
         self.on_answer = None  # 현재 질문의 답을 받을 함수
+        self.cause = 'OK', ''  # 보류한 원인 (코드, 설명). 복구가 실패했다가 끝나도 남긴다
         self.selected = None  # 확인 중인 (관측 ID, ProblemCandidate 원본)
         self.intents = {'PREPARE': self.start_items, 'FETCH': self.start_items, 'RETURN': self.start_items,
                         'CLEANUP': self.start_items, 'GRADE': self.start_grade,
@@ -107,6 +109,32 @@ class TaskLogic:
                 self.finish_cancel()
         return True, 'OK', ''
 
+    def recover(self, task_id):
+        """task/recover에서 호출한다. (접수 여부, 코드, 설명)을 반환한다.
+
+        보류한 작업이면 로봇에 그리퍼 열기와 홈 복귀를 한 번 요청한다. 결과는 상태로 알린다.
+        """
+        if not task_id or task_id != self.state.task_id or self.state.phase != 'BLOCKED':
+            return False, 'NOT_BLOCKED', '보류 중인 작업이 아닙니다.'
+        if self.running:
+            return False, 'RECOVERING', '이미 복구하고 있습니다.'
+        if not self.items:
+            return False, 'NOT_IMPLEMENTED', '이 실행 구성에는 로봇이 연결되지 않았습니다.'
+        if reason := self.items.robot.not_recoverable():
+            return False, 'NOT_READY', reason
+        self.run('recover', self.after_recover, {'operation': 'RECOVER'},
+                 ('BLOCKED', RECOVER_OPEN))
+        return True, 'OK', ''
+
+    def after_recover(self, outcome):
+        """복구가 끝나면 호출한다. 홈 도착까지 확인했으면 작업을 FAILED로 끝내고, 아니면 보류를 유지한다."""
+        if outcome.status == 'SUCCEEDED' and outcome.stopped:
+            code, detail = self.cause
+            self.change(phase='FAILED', stage=RECOVERED, code=code, detail=detail)
+        else:
+            self.change(stage='', code='RECOVERY_FAILED',
+                        detail=f'복구 중단: {outcome.detail or outcome.code}')
+
     # 하위 단계 --------------------------------------------------------------
 
     def run(self, kind, after, request=None, shown=None):
@@ -131,14 +159,17 @@ class TaskLogic:
         if step_id != self.running:
             return
         self.running = None
+        if self.kind == 'recover':
+            return self.after_recover(outcome)
         if self.kind == 'move':
             self.items.ended(outcome)
-        failed = self.kind in KEEP_FAILURE and outcome.status == 'ABORTED'
+        passed = self.kind == 'move' and self.items.passes(outcome)  # 실패로 끝내지 않고 이어 갈 결과
+        failed = self.kind in KEEP_FAILURE and outcome.status == 'ABORTED' and not passed
         if not outcome.stopped:
             self.block(outcome.code, outcome.detail or '정지 여부를 확인하지 못했습니다.')
         elif self.state.phase == 'CANCELING' and not failed:
             self.finish_cancel()
-        elif outcome.status != 'SUCCEEDED':
+        elif outcome.status != 'SUCCEEDED' and not passed:
             self.fail(outcome.code, outcome.detail)
         else:
             self.after(outcome)
@@ -300,6 +331,7 @@ class TaskLogic:
     def block(self, code, detail):
         """현장 확인이 필요할 때 호출한다. 다음 동작을 막고 BLOCKED로 둔다."""
         self.close_question()
+        self.cause = code, detail
         self.change(phase='BLOCKED', code=code, detail=detail)
 
     def block_if_unsafe(self):
@@ -315,6 +347,6 @@ class TaskLogic:
             setattr(self.state, name, value)
         if self.state.phase in (*FINISHED, 'BLOCKED'):
             self.selected = None
-            if self.items:
+            if self.items and self.kind != 'recover':  # 복구하는 동안에는 처음 남긴 미확인 품목을 지킨다
                 self.state.unresolved_ids = self.items.close()
         self.on_change(self.state)

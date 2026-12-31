@@ -17,18 +17,33 @@ class Sensors:
         """노드와 토픽 이름을 보관한다. 구독은 처음 요청할 때 시작한다."""
         self.node = node
         self.topics = {name: settings[name + '_topic'] for name in ('camera', 'depth', 'lens', 'joint')}
+        self.cameras = settings['camera_names']
         self.driver_service = settings['driver_service']
         self.links, self.asked, self.latest, self.count = {}, {}, {}, 0
+
+    def _topic(self, name):
+        """받을 토픽의 이름을 반환한다. 카메라의 값은 지금 켜져 있는 카메라의 것이다."""
+        if name == 'joint':
+            return self.topics[name]
+        return f'{self._camera_name() or self.cameras[0]}/{self.topics[name]}'
+
+    def _camera_name(self):
+        """영상을 보내고 있는 카메라의 이름을 반환한다. 없으면 None이다."""
+        return next((name for name in self.cameras
+                     if self.node.count_publishers(f"{name}/{self.topics['camera']}")), None)
 
     def _get(self, name):
         """최신 값을 반환한다. 최근에 받지 못했으면 None이다. 처음 부르면 구독을 시작한다."""
         self.asked[name] = time.monotonic()
+        topic = self._topic(name)
+        if name in self.links and self.links[name].topic_name != topic:    # 카메라를 다른 이름으로 다시 켰다.
+            self.node.destroy_subscription(self.links.pop(name))
         if name not in self.links:
             from rclpy.qos import qos_profile_sensor_data
             from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState
             kind, receive = {'camera': (CompressedImage, self._on_camera), 'depth': (Image, self._on_depth),
                              'lens': (CameraInfo, self._on_lens), 'joint': (JointState, self._on_joints)}[name]
-            self.links[name] = self.node.create_subscription(kind, self.topics[name], receive, qos_profile_sensor_data)
+            self.links[name] = self.node.create_subscription(kind, topic, receive, qos_profile_sensor_data)
         at, value = self.latest.get(name, (-FRESH, None))
         return value if time.monotonic() - at < FRESH else None
 
@@ -46,7 +61,7 @@ class Sensors:
         """
         if name == 'robot':
             return self.node.count_services(self.driver_service) > 0
-        return self.node.count_publishers(self.topics['camera']) > 0
+        return self._camera_name() is not None
 
     def camera(self):
         """최신 컬러 영상을 JPEG로 반환한다."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""마카를 집어 수식을 쓰고 거치대에 돌려놓은 뒤 HOME으로 간다. **실제 로봇이 움직인다.** 움직이기 전마다 Enter를 기다린다.
+"""마카를 집어 수식을 쓰고 거치대에 돌려놓은 뒤 HOME으로 간다. **실제 로봇이 움직인다.** 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
 
 사용법: python3 scripts/board_write.py plan -- '2x=8' 'x=4'    계산만. 이동 없음
         python3 scripts/board_write.py cycle -- '2x=8' 'x=4'   HOME에서 집기 -> 들기 -> 쓰기 -> 돌려놓기 -> HOME
@@ -101,7 +101,9 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'cycle'))
     parser.add_argument('lines', nargs='+', help='쓸 수식. 한 줄에 하나씩')
+    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
     args = parser.parse_args()
+    common.AUTO = args.auto
     if args.stage == 'cycle' and os.getenv('ROS_DOMAIN_ID') != '50':
         parser.error('먼저 source scripts/pen_env.bash')
     try:

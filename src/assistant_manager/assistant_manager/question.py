@@ -10,6 +10,12 @@ SPOKEN_FAILURES = {
                      'INVALID_GOAL'), NOT_READY),
     'NOT_FOUND': '물건을 찾지 못했어요.', 'INVALID_ITEMS': '그 물건은 아직 옮길 수 없어요.',
     'VERIFY_FAILED': '물건이 제대로 놓였는지 확인하지 못했어요.'}
+# 물품 작업이 성공으로 끝났지만 알려 줄 것이 있을 때의 상태 설명. 앞의 둘은 화면(HMI)도 같은 문장으로 알아본다
+ALREADY_FETCHED, ALREADY_TIDIED = '이미 가져왔습니다.', '이미 정리했습니다.'
+NOTHING_TO_TIDY = '정리할 물건을 찾지 못했습니다.'
+SKIPPED = '찾지 못해 넘어갔습니다.'
+SPOKEN_NOTICES = {ALREADY_FETCHED: '이미 가져왔어요. 또 필요하면 다시 가져다 달라고 말해 주세요.',
+                  ALREADY_TIDIED: '이미 제자리에 있어요.', NOTHING_TO_TIDY: '정리할 물건을 찾지 못했어요.'}
 GRADE_WAIT = '사진을 다 찍었어요. 채점하는 데 몇 분 걸려요. 잠시만 기다려 주세요.'
 GRADE_NOTICE = '채점 중입니다.'  # 채점이 길어질 때 일정한 간격으로 읽는다
 # 채점이 실패한 코드별로 말할 문장. 없는 코드는 GRADE_FAILED를 읽는다
@@ -20,6 +26,7 @@ GRADE_FAILURES = {
     'SCAN_FAILED': '페이지를 찍지 못했어요. 책이 바로 놓여 있는지 확인하고 다시 말해 주세요.',
     'PAGE_UNREADABLE': '페이지가 잘 안 보여요. 책을 바로 놓고 다시 말해 주세요.'}
 
+RECOVERED = '로봇을 다시 쓸 수 있어요. 필요한 것을 다시 말해 주세요.'
 NOT_WRITTEN = '풀이를 끝까지 쓰지 못했어요. 관리자에게 알려 주세요.'
 # 풀이가 실패한 코드별로 말할 문장. 없는 코드는 상태의 설명을 읽는다
 SOLVE_FAILURES = {
@@ -32,6 +39,12 @@ SOLVE_FAILURES = {
 def topic_particle(text):
     """앞말 뒤에 붙일 '은' 또는 '는'을 반환한다. 읽었을 때 받침이 없는 끝 글자만 '는'이다."""
     return '는' if text[-1:] in tuple('2459x') else '은'
+
+
+def skipped_notice(labels):
+    """전체 정리에서 찾지 못해 넘어간 물건을 알릴 문장을 반환한다. 예: 펜은 찾지 못해 넘어갔습니다."""
+    last = labels[-1][-1]
+    return f'{", ".join(labels)}{"은" if (ord(last) - 0xAC00) % 28 else "는"} {SKIPPED}'
 
 
 def read_formula(formula):
@@ -82,7 +95,7 @@ def solve_sentence(state):
 
 
 def failure_sentence(state):
-    """물품 작업이 실패하거나 보류됐을 때 음성으로 읽을 문장을 반환한다. 읽지 않을 상태면 빈 문자열이다.
+    """물품 작업이 실패하거나 보류됐을 때, 로봇이 옮기지 않고 끝냈을 때 음성으로 읽을 문장을 반환한다. 읽지 않을 상태면 빈 문자열이다.
 
     통신 이름처럼 말로 듣기 어려운 사유는 짧은 안내로 바꾼다. 자세한 내용은 TaskState에 남는다.
     """
@@ -90,6 +103,8 @@ def failure_sentence(state):
         return ''
     if state.phase == 'BLOCKED':
         return ROBOT_STOPPED
+    if state.phase == 'SUCCEEDED':
+        return SPOKEN_NOTICES.get(state.detail) or (state.detail if state.detail.endswith(SKIPPED) else '')
     if state.phase != 'FAILED':
         return ''
     return SPOKEN_FAILURES.get(state.code) or re.sub(r'\s*\([^()]*\)$', '', state.detail)
@@ -101,6 +116,8 @@ def announcement(state):
     채점은 기다려 달라는 안내, AI가 만든 결과 요약, 실패 사유를 읽는다. 힌트는 줄 힌트가 없을 때만 읽는다. 힌트 자체는
     HintFlow가 단계로 말한다. 풀이는 판서를 시작할 때의 안내와 실패를, 나머지 작업은 실패만 읽는다.
     """
+    if state.phase == 'FAILED' and state.stage == 'RECOVERED':
+        return RECOVERED
     if state.intent == 'HINT':
         return state.detail if (state.phase, state.code) == ('FAILED', 'NO_HINT') else ''
     if state.intent == 'SOLVE':

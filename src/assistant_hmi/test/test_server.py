@@ -356,7 +356,12 @@ def test_weakness_follows_the_web(env, problems):
     client.post(f'/api/problems/{lcm}/solution')
     give(client, lcm, '1')                                        # 도움 받은 답은 세지 않는다.
     assert levels()[1]['tried_count'] == 6
-    give(client, problem(problems, 'transpose'), '-4')            # 스스로 다시 풀면 줄어든다.
-    assert levels()[0]['transpose'] == ('PRACTICE', 3, 0)
+
+    def understanding():
+        """이항의 이해도를 반환한다."""
+        return next(c['score'] for c in levels()[1]['concepts'] if c['id'] == 'transpose')
+    before = understanding()
+    give(client, problem(problems, 'transpose'), '-4')            # 스스로 다시 풀면 이해도가 오른다.
+    assert understanding() > before and levels()[0]['transpose'][1:] == (3, 0)
     login(client, prefix + 'b')
     assert levels()[1]['tried_count'] == 0

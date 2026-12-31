@@ -91,8 +91,8 @@ class MockRobot:
         except Unreachable:
             self.limited = True
 
-    def stop(self):
-        """수동 이동을 바로 멈춘다."""
+    def stop(self, soft=False):
+        """수동 이동을 바로 멈춘다. soft는 실제 로봇에서만 뜻이 있다."""
         if self.mover:
             self.mover.cancel()
             self.mover = None

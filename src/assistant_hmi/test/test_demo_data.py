@@ -9,6 +9,7 @@ def test_every_problem_uses_known_concepts():
     units = {key: unit['id'] for unit in load_yaml('concepts.yaml')['units'] for key in unit['concepts']}
     used = set()
     for page in load_yaml('demo.yaml')['pages']:
+        assert len(page['difficulty']) == len(page['problems']) and set(page['difficulty']) <= {'LOW', 'MID', 'HIGH'}
         for _, _, answer, concepts, *more in page['problems']:
             used.update(concepts)
             assert isinstance(answer, str)
@@ -42,13 +43,14 @@ def test_adding_twice_and_removing_keeps_real_records(store, pre):
     try:
         for _ in range(2):
             add(store, student, login, pages, 'middle-1-1:')
-            rows = store.get_attempts(student)
+            rows = store.get_attempts(student, 'MOCK')
             assert len(rows) == 22 and {row['help'] for row in rows} == {'', 'HINT'}
         # 시연용이므로 실제 실행의 기록과 실력 화면에도 나온다.
         assert len(store.get_attempts(student, 'REAL')) == 22 and store.get_problem_results(student, 'REAL')
+        assert 'MID' in {row['difficulty'] for row in store.get_problem_results(student, 'REAL')}
         assert not any(row['task_id'].startswith('demo-') for row in store.list_tasks('REAL'))
         assert min(row['submitted_at'] for row in rows).astimezone(KOREA).strftime('%m%d') == '1028'
     finally:
         remove(store, login)
-    assert store.get_attempts(student) == []
+    assert store.get_attempts(student, 'MOCK') == []
     assert store._read('MATCH (t:Task {task_id: $id}) RETURN t.task_id AS id', id=pre + 't1')

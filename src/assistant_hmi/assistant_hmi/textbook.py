@@ -20,15 +20,17 @@ def find_problem(tx, owner, page, number, text, unique=True):
 
     쪽수와 번호로 찾고, 쪽수를 모르면 같은 세션의 번호와 내용으로 찾는다. 모의 실행과
     실기의 문제는 섞지 않는다. unique가 False면 한 페이지에 같은 번호가 여럿이라 내용도 비교한다.
+    식을 잘못 읽어 다시 채점할 수 있으므로 내용은 마지막에 읽은 것으로 바꾸고,
+    전에 읽은 것은 같은 문제를 찾는 데만 쓴다.
     """
     key = text_key(text)
     rows = tx.run('''
         MATCH (:Student {student_id: $student})-[:STARTED]->(s)
               -[:HAS_PROBLEM]->(p:Problem {mode: $mode, number: $number})
-        RETURN p.problem_id AS id, p.page AS page, p.text AS text,
+        RETURN p.problem_id AS id, p.page AS page, [p.text] + coalesce(p.old_texts, []) AS texts,
                collect(s.session_id) AS sessions
         ''', student=owner['student'], mode=owner['mode'], number=number).data()
-    same_text = [row for row in rows if key and text_key(row['text']) == key]
+    same_text = [row for row in rows if key and key in map(text_key, row['texts'])]
     on_page = [row for row in rows if page and row['page'] == page]
     if number and unique and len(on_page) == 1:
         found = on_page
@@ -41,7 +43,10 @@ def find_problem(tx, owner, page, number, text, unique=True):
         MATCH (s:StudySession {session_id: $session})
         MERGE (p:Problem {problem_id: $id})
         ON CREATE SET p.mode = $mode, p.number = $number, p.text = $text, p.page = ''
-        SET p.page = CASE WHEN $page = '' THEN p.page ELSE $page END
+        SET p.page = CASE WHEN $page = '' THEN p.page ELSE $page END,
+            p.old_texts = CASE WHEN $text IN ['', p.text] THEN coalesce(p.old_texts, [])
+                               ELSE coalesce(p.old_texts, []) + p.text END,
+            p.text = CASE WHEN $text = '' THEN p.text ELSE $text END
         MERGE (s)-[:HAS_PROBLEM]->(p)
         ''', session=owner['session'], id=problem_id, mode=owner['mode'], number=number,
            text=text, page=page).consume()
@@ -103,7 +108,7 @@ def save_grades(store, state, concept_prefix, retry_days):
                        'submitted_at': state['stamp'], 'mode': owner['mode'],
                        'observation_id': state['observation_id'],
                        'candidate_id': grade['candidate_id']}).consume()
-            if difficulty := grade.get('difficulty'):    # 팀 메시지에 난이도가 생기기 전에는 없다.
+            if difficulty := grade.get('difficulty'):    # 난이도를 모르는 문제는 비어 있다.
                 tx.run('MATCH (p:Problem {problem_id: $id}) SET p.difficulty = $difficulty',
                        id=problem_id, difficulty=difficulty if difficulty in ('LOW', 'MID', 'HIGH') else '').consume()
             _link_concepts(tx, problem_id, [concept_prefix + key for key in grade['concept_ids']])

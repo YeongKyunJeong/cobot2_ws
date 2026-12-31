@@ -62,7 +62,7 @@ def test_request_retry_and_new_request(store, pre):
     second = begin(store, pre, 't2', minutes=10)
     for task in (first, second):
         store.save_state(state(task, 'SOLVING', 1))
-    assert [row['task_id'] for row in store.get_history(pre + 'a')] == [second, first]
+    assert [row['task_id'] for row in store.get_history(pre + 'a', 'MOCK')] == [second, first]
     with pytest.raises(ValueError):
         store.save_request(first, pre + 'req-t1', pre + 's-a', '다른 요청', 'TEXT', 'MOCK', NOW)
 
@@ -101,7 +101,7 @@ def test_students_are_separated(store, pre):
     """다른 학생의 기록은 보이지 않고 세션도 넘겨받을 수 없다."""
     for name in ('a', 'b'):
         store.save_state(state(begin(store, pre, 't-' + name, name), 'SOLVING', 1))
-    assert [row['task_id'] for row in store.get_history(pre + 'a')] == [pre + 't-a']
+    assert [row['task_id'] for row in store.get_history(pre + 'a', 'MOCK')] == [pre + 't-a']
     with pytest.raises(ValueError):
         store.start_session(pre + 's-a', pre + 'b', 'math', NOW)
     with pytest.raises(ValueError):

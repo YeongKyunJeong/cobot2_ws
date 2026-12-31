@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHeade
 from .operator_widgets import (AI, AI_PARTS, CHECKS, GRIPPER, INTENTS, MODES, OBJECTS, PHASES,
                                PROBLEM_PHASES, ROBOT, STEP_MARKS, UNKNOWN, VERDICTS, ChatView, card, clear,
                                event_row, fill, label, local_time, show, side_by_side, table)
+from .path_block import NO_PATH
 
 
 def set_tone(frame, tone):
@@ -204,9 +205,15 @@ class StatusPage(QWidget):
             notes = [f"멈춘 원인: {task['source']} ({task['code']}) {task['detail']}"]
         elif recovery and recovery['running']:
             idle = '로봇을 복구하는 중'
+        if online and task and task['no_path'] and task['phase'] == 'FAILED':
+            idle = NO_PATH
         if online and task and task['code'] == 'NOT_IMPLEMENTED':
             idle, tone = '아직 없는 기능입니다', 'plain'
-            notes = ['작업 관리자에 아직 만들어지지 않았습니다. 고장이 아닙니다.']
+            notes = [f"{task['detail']} 고장이 아닙니다.".strip()]
+        waiting = view['equipment']['robot'].get('detail', '') if view else ''
+        if online and 'Enter' in waiting:    # 로봇 서버는 움직이기 전마다 로봇 PC에서 확인을 받는다.
+            idle, tone = '로봇 PC의 확인을 기다리는 중', 'warn'
+            notes.append(f'할 일: {waiting}')
         # 작업이 끝난 뒤에도 로봇이 잠겨 있으면 그것이 지금 할 일이다.
         if online and manual['gate'] == 'MANAGER_OFFLINE':
             idle, tone = '작업 관리자 연결 안 됨', 'bad'
@@ -252,6 +259,7 @@ class StatusPage(QWidget):
             '풀이 검산': CHECKS.get(task['check_state'], UNKNOWN) if task else ('-', 'plain'),
             '기록 저장': ('저장 실패', 'bad') if view and (view['db_down'] or view['rejected'])
             else ('정상', 'plain')}
+        self.values['M0609'].setToolTip(view['equipment']['robot'].get('detail', '') if view else '')
         self.parts.setVisible(bool(online and ai.get('parts')))
         for name, part in ai.get('parts', {}).items():
             # 켜지 않은 기능은 고장이 아닐 수 있어 색을 켜지 않는다.
@@ -273,11 +281,13 @@ def ai_tile(ai):
     """
     if not ai.get('parts'):
         return AI.get(ai.get('state'), UNKNOWN)
-    states = [(AI_PARTS[name], *AI.get(part['state'], (part['state'], 'info')))
+    # '채점 중'처럼 일하는 중인 말에는 무슨 기능인지 이미 들어 있어 이름을 붙이지 않는다.
+    working = {state: text for state, (text, tone) in AI.items() if tone == 'info'}
+    states = [(working.get(part['state']) or f"{AI_PARTS[name]} {AI.get(part['state'], (part['state'],))[0]}", AI.get(part['state'], ('', 'info'))[1])
               for name, part in ai['parts'].items() if part['state'] != 'OFFLINE']
     for tone in ('bad', 'warn', 'info'):
-        if found := [(name, text) for name, text, color in states if color == tone]:
-            return f'{found[0][0]} {found[0][1]}', tone
+        if found := [text for text, color in states if color == tone]:
+            return found[0], tone
     return '대기', 'good'
 
 

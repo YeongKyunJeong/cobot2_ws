@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""보드 지우개를 집어 ㄹ자로 지우고 제자리에 돌려놓는다. 움직이기 전마다 Enter를 기다리며, --auto면 기다리지 않는다.
+"""보드 지우개를 집어 ㄹ자로 지우고 제자리에 돌려놓는다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 
 사용법: python3 scripts/board_erase.py plan      계산만. 이동 없음
         python3 scripts/board_erase.py measure   순응제어로 닿는 높이 재기. 끝나면 지우개를 잡은 채 보드 위에서 기다린다
@@ -137,7 +137,7 @@ class Eraser:
         if not grip:
             # 목표 폭까지 그냥 닫히면 신호가 없다. 헐겁거나 빈손일 수 있어 사람이 확인해야만 이어 간다.
             if common.AUTO and not self.force_check:
-                raise RuntimeError('잡음 신호가 없음. --auto 없이 실행해 눈으로 확인하세요')
+                raise RuntimeError('잡음 신호가 없음. --ask를 붙여 실행해 눈으로 확인하세요')
             common.ask('잡음 신호가 없습니다. 지우개가 흔들리지 않게 꽉 잡혔을 때만 이어 가세요')
         self.held = grip, width
         common.ask(f'Z로 {LIFT_MM:.0f} mm 들어 올립니다')
@@ -210,7 +210,7 @@ class Eraser:
         if abs(width-CLOSE_MM) > 2:
             raise RuntimeError(f'집게 폭 {width} mm. 지우개를 잡은 폭이 아님. gripper.py open으로 먼저 여세요')
         if common.AUTO and not grip and not self.force_check:
-            raise RuntimeError('잡음 신호가 없음. --auto 없이 실행해 눈으로 확인하세요')
+            raise RuntimeError('잡음 신호가 없음. --ask를 붙여 실행해 눈으로 확인하세요')
         common.ask(f'집게 폭 {width} mm. 지우개를 잡고 있을 때만 이어 가세요. 집는 단계를 건너뛰고 지우개 자리 위로 갑니다')
         self.held = grip, width
         self.arm.ready(self.cfg['tcp'])
@@ -327,7 +327,7 @@ class Eraser:
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'measure', 'cycle', 'finish'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    common.add_auto(parser)
     args = parser.parse_args()
     common.AUTO = args.auto
     if (ROOT/'log').is_dir():
@@ -366,9 +366,6 @@ def main():
             job.hand = hand = RG2(node, cfg)
             print('RG2 (busy, grip, mm)', hand.read())
             require(arm.call('system/get_robot_mode', srv.GetRobotMode).robot_mode == 1, '자동 모드가 아님')
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             if args.stage == 'cycle':
                 job.cycle(heights)
             else:

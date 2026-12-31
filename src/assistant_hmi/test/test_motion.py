@@ -8,11 +8,13 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from assistant_hmi.cloud import POINT, Shot, merge
+from assistant_hmi.cloud import POINT, LiveCloud, Shot, merge, shoot
 from assistant_hmi.motion import CHART_POINTS, Motion, thin
+from assistant_hmi import path_study
 from assistant_hmi.motion_log import describe, distance, hands
 from assistant_hmi.operator_calc import CalcShow
 from assistant_hmi.plan_trace import KEEP, PlanTrace
+from assistant_hmi.route_log import RouteLog
 
 HOME, THERE = [0, 0, 90, 0, 90, 0], [20, 10, 90, 0, 80, 0]
 BEGIN = datetime(2026, 12, 30, 11, 0, 0)
@@ -266,3 +268,141 @@ def test_calculation_plays_once():
     assert show.playing() is None
     show.follow([])
     assert not show.items
+
+
+ROUTE_LOG = """12-31 10:00:00 실행: route_run pen --auto
+12-31 10:00:05 새 물건 상자 1개. 이것을 피해 갑니다
+12-31 10:00:05 새 물건(100, 100): 크기 20 x 20, 높이 90 mm
+12-31 10:01:00 실행: route_run eraser --auto --go-home
+"""
+SEEN = """12-31 10:01:06 새 물건 상자 2개. 이것을 피해 갑니다
+12-31 10:01:06 새 물건(480, -210): 크기 60 x 80, 높이 160 mm
+12-31 10:01:06 새 물건(-20, 300): 크기 40 x 40, 높이 80 mm
+"""
+
+
+def test_route_log_shows_only_this_run(tmp_path):
+    """마지막 실행에서 찾은 물건만 보이고, 프로그램이 끝나면 사라진다."""
+    path, running = tmp_path / 'route_run.log', [False]
+    log = RouteLog(path, lambda: running[0])
+    path.write_text(ROUTE_LOG, encoding='utf-8')
+    assert log.now() is None                                 # 돌고 있지 않으면 옛 기록이다.
+    running[0], log.checked = True, 0
+    first = log.now()
+    assert first['title'] == '지우개 갖다주기' and first['note'] == '책상을 살피는 중' and first['blocks'] == []
+    path.write_text(ROUTE_LOG + SEEN + '12-31 10:01:07 놓을 곳이 막힘. 옆의 빈 자리 X 512, Y -430 mm에 놓습니다\n', encoding='utf-8')
+    os.utime(path, (time.time() + 5,) * 2)
+    seen = log.now()
+    assert seen['blocks'] == [[480, -210, 80, 60, 80, 160], [-20, 300, 40, 40, 40, 80]] and seen['place'] == [512, -430]
+    path.write_text(ROUTE_LOG + SEEN + '12-31 10:01:08 중단: 피해 가는 길을 찾지 못함\n', encoding='utf-8')
+    os.utime(path, (time.time() + 9,) * 2)
+    assert log.now()['note'] == '피해 가는 길을 찾지 못함' and log.now()['tone'] == 'warn'
+    running[0], log.checked, log.alive = False, 0, log.alive - 100
+    assert log.now() is None
+
+
+def test_best_way_is_followed(tmp_path):
+    """한 이동에서 찾은 길을 비교해 가장 적게 도는 길을 고르고, 움직이면 지금 지나는 이동만 남긴다."""
+    trace = PlanTrace(tmp_path / 'trace')
+    around, short, last = [0, 60, 90, 0, 90, 0], [10, 20, 90, 0, 85, 0], [60, 10, 90, 0, 80, 0]
+
+    def way(*path):
+        ends = np.radians([path[0], path[-1]])
+        return note(tmp_path / 'trace', 'route', trees=[(ends[:1], [-1]), (ends[1:], [-1])], path=np.radians(path), found=True, checked=5)
+    trace.poll()
+    numbers = [way(HOME, around, THERE), way(HOME, short, THERE), way(THERE, last)]
+    trace.poll()
+    first, second, third = map(trace.get, numbers)
+    assert (first['turn'], second['turn'], third['turn']) == (1, 2, 1) and len(second['others']) == 1
+    assert second['path'] != first['path'] and second['others'] == [first['path']]
+    assert trace.route(HOME) == second['path']                # 떠나기 전에는 첫 이동, 도착하면 다음 이동을 보인다.
+    assert trace.route(short) == second['path'] and trace.route(THERE) == third['path']
+    assert trace.route([90, 0, 0, 0, 0, 0]) == []
+    trace.keep_going(short)
+    assert [item[0] for item in trace.items] == numbers[:2]
+    again = way(HOME, around, THERE)                         # 가기 직전에 같은 길을 처음부터 다시 찾는다.
+    trace.poll()
+    assert [item[0] for item in trace.items] == [again] and trace.get(again)['turn'] == 1
+
+
+def test_connected_robot_shows_what_it_avoids(tmp_path):
+    """실제 로봇이 이어져 있고 카메라 화면을 볼 때 피할 물건과 지금 지나는 길을 보낸다."""
+    path = tmp_path / 'route_run.log'
+    path.write_text(ROUTE_LOG + SEEN, encoding='utf-8')
+    motion = Motion(tmp_path / 'runs', PlanTrace(tmp_path / 'trace'), RouteLog(path, lambda: True))
+    robot = {'source': 'ROS', 'joints': HOME, 'width': None, 'title': '로봇이 보내는 자세', 'cloud': ''}
+    assert not motion.view('', None, 'angle', robot).get('blocks')
+    motion.view('', None, 'angle', robot, watching=True)
+    number = note_route(tmp_path / 'trace')
+    seen = motion.view('', None, 'angle', robot, watching=True)
+    assert seen['title'] == '지우개 갖다주기' and len(seen['blocks']) == 2 and seen['calc'] == [number] and len(seen['route']) > 2
+    assert not motion.view('', None, 'angle', {**robot, 'source': 'MOCK'}, watching=True).get('blocks')
+    json.dumps(seen)
+
+
+def test_ways_are_compared():
+    """막힌 것이 없으면 곧장 가는 길을, 새 물건이 막으면 막히지 않은 다른 길을 고른다."""
+    free = path_study.study('eraser')
+    assert [leg['title'] for leg in free] == ['지우개로 다가가기', '지우개 옮기기']
+    assert all(leg['best'] == 0 and len(leg['ways']) >= 4 for leg in free)
+    carry = path_study.study('eraser', [[480, -210, 90, 80, 80, 180]])[1]
+    assert carry['ways'][0]['why'] == '새 물건에 막힘' and not all(carry['ways'][0]['good'])
+    best = carry['ways'][carry['best']]
+    assert carry['best'] and not best['why'] and all(best['good'])
+    assert best['turned'] == min(way['turned'] for way in carry['ways'] if not way['why'])
+    assert all(path_study.study(task) for task in path_study.LEGS)
+
+
+def test_comparison_follows_the_task(tmp_path, monkeypatch):
+    """책상을 다 살핀 뒤 한 번만 비교하고, 로봇이 직접 길을 찾으면 그것을 대신 보인다."""
+    asked, path = [], tmp_path / 'route_run.log'
+    monkeypatch.setattr(path_study, 'ask', lambda task, **what: asked.append((task, what)) or [{'kind': 'study', 'ways': [], 'best': None}])
+    motion = Motion(tmp_path / 'runs', PlanTrace(tmp_path / 'trace'), RouteLog(path, lambda: True))
+    robot = {'source': 'ROS', 'joints': HOME, 'width': None, 'title': '', 'cloud': '', 'task': ['eraser', 'a']}
+
+    def look():
+        """화면이 한 번 물어본 것처럼 하고 보일 계산의 번호들을 반환한다."""
+        motion.view('', None, 'angle', robot, watching=True)
+        time.sleep(.1)
+        return motion.view('', None, 'angle', robot, watching=True)['calc']
+    path.write_text(ROUTE_LOG + SEEN, encoding='utf-8')
+    assert look() == [] and not asked                        # 아직 살피는 중이다.
+    path.write_text(ROUTE_LOG + SEEN + '12-31 10:01:07 대략 위치: X 420, Y -100 mm. 그 위로 바로 갑니다\n'
+                    '12-31 10:01:07 그림: datasets/eraser_route/last_look.png\n', encoding='utf-8')
+    os.utime(path, (time.time() + 5,) * 2)
+    number, = look()
+    assert look() == [number] and motion.calculation(number)['blind'] is False
+    assert asked == [('eraser', {'blocks': [[480, -210, 80, 60, 80, 160], [-20, 300, 40, 40, 40, 80]], 'spot': [420, -100]})]
+    real = note_route(tmp_path / 'trace')
+    assert look() == [real] and len(asked) == 1
+    path.unlink()                                            # 로봇 프로그램이 다른 PC에 있으면 작업 관리자의 소식으로 안다.
+    motion.route_log.running = lambda: False
+    motion.route_log.checked = motion.route_log.alive = 0
+    robot['task'] = ['pen', 'b']
+    look()
+    assert asked[-1] == ('pen', {})
+
+
+def test_live_cloud_replaces_only_what_is_seen_again():
+    """본 곳을 모두 쌓고, 다시 본 곳만 새 점으로 바꾼다. 움직이는 동안 본 것은 쌓지 않는다."""
+    lens, guess, cloud = (600., 600., 320., 240.), {'position': [0, 0, 0], 'turn': [0, 0, 0]}, LiveCloud()
+    left, right = [35, 0, 90, 0, 90, 0], [-35, 0, 90, 0, 90, 0]
+
+    def see(number, joints, color, depth=400):
+        """joints에서 고른 면을 본 것처럼 더하고, 화면에 나올 점들의 색을 반환한다."""
+        picture = np.full((480, 640, 3), color, np.uint8)
+        data = cloud.add(number, joints, lambda: shoot(0, np.full((1, 480, 640), depth, np.uint16), picture, lens, joints or HOME, guess, far=1000))
+        return np.frombuffer(data, POINT)['color'][:, 0]
+    see(1, left, 10)
+    first = see(2, left, 10)
+    assert set(first) == {10} and len(first) > 1000
+    assert set(see(3, right, 20)) == {10, 20} and set(cloud.colors[:, 0]) == {10}     # 막 옮겨 왔다. 보이지만 아직 쌓지 않는다.
+    see(4, right, 20)
+    kept = (cloud.colors[:, 0] == 20).sum()
+    assert kept > 1000 and 10 in cloud.colors[:, 0]
+    see(5, left, 30, 370)
+    again = see(6, left, 30, 370)                            # 면이 높아졌다. 다른 쪽에서 본 점은 그대로다.
+    assert (again == 10).sum() < 0.1 * (again == 30).sum() and (again == 20).sum() > 0.8 * kept
+    see(7, left, 40)
+    assert not (see(8, left, 40) == 30).sum() > 0.02 * len(first)      # 치우면 빈 곳의 옛 점도 사라진다.
+    assert set(see(9, None, 50)) == {50} and 20 in cloud.colors[:, 0]  # 로봇 자세를 모르면 섞지 않는다.

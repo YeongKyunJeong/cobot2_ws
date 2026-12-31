@@ -50,7 +50,11 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 ros2 service call /assistant/task/answer assistant_interfaces/srv/AnswerPrompt \
   "{task_id: '작업 ID', prompt_id: '질문 ID', choice_id: 'confirm'}"
 ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{task_id: '작업 ID'}"
+# BLOCKED인 작업의 복구. real이면 그리퍼가 열리고 로봇이 HOME으로 움직인다.
+ros2 service call /assistant/task/recover assistant_interfaces/srv/RecoverTask "{task_id: '작업 ID'}"
 ```
+
+`task/recover`는 `robot_mode`가 `sim`이나 `real`일 때만 열립니다. 끝나면 `FAILED`와 `stage=RECOVERED`가 되어 새 요청을 받고, 실패하면 `BLOCKED`에 `RECOVERY_FAILED`와 이유가 남습니다. 자동으로 다시 하지 않습니다.
 
 새 작업을 시작할 때는 `request_id`를 바꿉니다. `mock:=true`의 결과는 [manager.yaml](config/manager.yaml)의 `mock`에 있고 요청문이 정확히 같아야 합니다. 항목이 빠지거나 자료형이 다르면 노드가 시작하지 않고 잘못된 위치를 모두 알려 줍니다.
 
@@ -92,12 +96,12 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | `ai` | `true` | AI를 Docker 등에서 이미 실행 중이면 `false`로 둡니다. |
 | `robot_server` | `true` | 로봇 PC에서 서버를 따로 실행하면 `false`로 둡니다. |
 
-**음성 노드만 Docker로 분리할 때**는 [음성 Docker 실행 순서](../assistant_ai/README.md#도커에서-실행)를 따릅니다. 아래 작업 관리자 명령에 `ai:=false`를 추가하고 `voice:=true`를 유지합니다. 다른 터미널에서 `ros2 launch assistant_ai ai.launch.py voice:=false`로 해석 노드를 켜고, 음성은 `./scripts/cobot2-voice.sh run`으로 한 번만 실행합니다.
+**음성 노드만 Docker로 분리할 때**는 [음성 Docker 실행 순서](../assistant_ai/README.md#도커에서-실행)를 따릅니다. 아래 작업 관리자 명령에 `ai:=false`를 추가하고 `voice:=true`를 유지합니다. 다른 터미널에서 `ros2 launch assistant_ai ai.launch.py voice:=false`로 해석 노드를 켜고, 음성은 `./scripts/cobot2-voice.sh run`으로 한 번만 실행합니다. 웹을 켠 다른 PC의 마이크와 스피커를 쓰려면 뒤에 `사용자@웹PC주소`를 붙입니다.
 
-**실제 로봇으로 실행하기** — 움직이기 전마다 사람이 Enter를 눌러야 해서 로봇 서버는 launch에 넣지 않고 로봇 PC의 터미널에서 따로 켭니다. 로봇 실물로는 아직 확인하지 않았습니다. 확인·취소·정지 방법은 [로봇 README](../assistant_robot/README.md)를 먼저 읽으세요.
+**실제 로봇으로 실행하기** — **요청하면 Enter 없이 바로 움직입니다(모드 1).** 로봇 서버는 바로 멈출 수 있게 launch에 넣지 않고 로봇 PC의 터미널에서 따로 켭니다. 로봇 실물로는 아직 확인하지 않았습니다. 확인·취소·정지 방법은 [로봇 README](../assistant_robot/README.md)를 먼저 읽으세요.
 
 ```bash
-# 1. 로봇 PC. 드라이버와 카메라를 켠 뒤 실행하고 이 터미널에서 Enter로 확인한다
+# 1. 로봇 PC. 드라이버와 카메라를 켠 뒤 실행한다. 움직이기 전마다 Enter로 확인하려면 뒤에 -p real.ask:=true
 bash scripts/robot_server.bash vision
 # 2. 작업 관리자 PC. 도메인 50, SUBNET, rmw_cyclonedds_cpp를 로봇 PC와 같게 맞춘다
 ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mode:=vision robot_server:=false voice:=true
@@ -108,10 +112,34 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 **진행 규칙**
 
 - 품목마다 로봇에 `FETCH_ITEM` 또는 `RETURN_ITEM`을 한 번만 요청합니다. 찾기부터 놓기, 물러나기까지는 로봇이 맡습니다. 로봇의 진행 단계는 `TaskState.stage`에 나옵니다.
-- 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
+- 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. "펜 다시 가져다줘"처럼 [manager.yaml](config/manager.yaml)의 `again_words`가 들어 있으면 기록과 상관없이 가지러 갑니다.
+- **펜과 지우개는 가져온 기록이 없어도 로봇이 책상에서 찾아 정리합니다.** 사람이 손으로 꺼낸 물건도 정리됩니다. "정리해 주세요"는 책상이 비어 있어도 로봇이 찾으러 움직입니다. 다만 로봇이 돌려놓은 뒤 사람이 다시 꺼낸 물건은 "펜 정리해 주세요"처럼 이름을 말해야 다시 찾습니다.
+- 정리할 물건을 찾지 못하면 하나만 말했을 때는 `NOT_FOUND`로 끝내고, 전체 정리에서는 넘어간 뒤 "펜은 찾지 못해 넘어갔습니다."처럼 `detail`에 남깁니다. 이미 제자리에 있으면(로봇 서버의 `ALREADY_IN_PLACE`) 완료로 봅니다. 가려졌거나 집을 수 없는 곳에 있는 물건도 확인하지 못할 수 있으니 책상을 눈으로 확인하세요.
+- 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
 - **책 반납은 지원하지 않습니다.** 펜과 지우개만 정리하고 책은 `unresolved_ids`에 남겨 `NOT_IMPLEMENTED`로 끝냅니다. 따라서 책을 가져온 세션은 "정리해 주세요"로 닫히지 않습니다. 새 세션이 필요하면 현장을 확인하고 다시 시작합니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
 - 로봇 상태가 `server_lost_seconds` 동안 새로 오지 않거나 결과와 상태가 다르면 `BLOCKED`로 두고 다음 품목을 보내지 않습니다. 성공은 같은 `task_id`·`step_id`의 상태가 `READY`이고 `can_execute=true`일 때만 인정합니다.
 - 채점, 힌트, 풀이는 `voice:=true`일 때만 됩니다. 아니면 `NOT_IMPLEMENTED`입니다.
+
+## 한 번에 켜기
+
+| 명령 (`ros2 launch assistant_manager ...`) | 켜는 것 |
+| --- | --- |
+| `student_web.launch.py` | 기록 DB, 웹 서버(http://localhost:8000) |
+| `robot_system.launch.py` | 로봇 드라이버, 카메라, 로봇 서버, 작업 관리자, AI, 음성(Docker), 채점, 페이지 촬영, 관리자 앱 |
+
+| 인자 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `mode` | `real` | `real`은 도메인 50의 실제 로봇, `sim`은 도메인 52의 모의 로봇. 두 명령에 같은 값을 줍니다. |
+| `voice` | `true` | 음성 노드. `sim`에서는 켜지 않습니다. |
+| `web_pc` | 없음 | 마이크와 스피커를 쓸 다른 PC(`사용자@주소`). 비밀번호를 물을 수 없으니 [SSH 키를 먼저 등록](../assistant_ai/README.md#웹-pc의-마이크와-스피커-쓰기)합니다. |
+| `grade` | `true` | 채점 노드와 페이지 촬영. [채점 환경](../assistant_ai/README.md#채점-환경-설치)을 먼저 설치하며, 없는 PC에서는 `false`를 줍니다. `voice:=false`일 때도 `false`를 줍니다. `sim`에서는 켜지 않습니다. **촬영은 Enter 없이 로봇이 움직입니다.** |
+| `operator` | `robot_system`은 `true`, `student_web`은 `false` | 관리자 앱. **웹 서버와 같은 PC에서만 접속됩니다.** 웹만 다른 PC에서 켤 때는 `robot_system`에 `false`, `student_web`에 `true`를 줍니다. |
+
+- **준비:** 실제 로봇은 `~/cobot2_ws`가 이 작업공간을 가리켜야 하고, 웹은 `.env`와 `.venv`가 있어야 합니다. 빠진 것이 있으면 이유를 알리고 아무것도 켜지 않습니다.
+- **요청하면 Enter 없이 바로 움직입니다.** 제어 방식은 모드 1(`vision`)입니다. 움직이기 전마다 확인하려면 [robot_server.yaml](../assistant_robot/config/robot_server.yaml)의 `real.ask`를 `true`로 바꾸고, 새로 열린 "로봇 서버" 창에서 Enter를 누릅니다. 페이지 촬영은 이 설정과 관계없이 바로 움직입니다.
+- **끄기:** `robot_system` 터미널에서 `Ctrl+C`를 한 번 누르고 끝날 때까지 기다립니다. 로봇 서버가 로봇을 멈추고 끝난 뒤에 드라이버를 끕니다. **급할 때는 물리 비상정지를 누릅니다.**
+- 이미 켜진 프로그램이 있으면 시작하지 않습니다. `scripts/hmi.bash`와 함께 쓰지 않습니다.
+- 하나만 도중에 꺼져도 자동으로 다시 켜지 않습니다. 전체를 끄고 다시 실행합니다.
 
 ## 음성으로 채점하기
 
@@ -121,7 +149,7 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 | --- | --- | --- | --- |
 | 1 | `WAITING_USER` · `SELECT_PAGE` | 요청문에 "왼쪽"이나 "오른쪽"이 없을 때만 묻기. 음성 노드는 보내기 전에 먼저 묻습니다 | "왼쪽 페이지인가요, 오른쪽 페이지인가요?" |
 | 2 | `EXECUTING` · `SPEAKING` | 안내를 끝까지 말하기 | "촬영할게요. 책에서 손을 떼고 물러나 주세요." |
-| 3 | `EXECUTING` · `VIEWING` | [page_scan_wait.py](../../scripts/page_scan_wait.py)에 촬영 요청. **Enter 없이 3초 뒤 로봇이 움직입니다** | 없음 |
+| 3 | `EXECUTING` · `VIEWING` | [page_scan_wait.py](../../scripts/page_scan_wait.py)에 촬영 요청. **Enter 없이 바로 로봇이 움직입니다** | 없음 |
 | 4 | `GRADING` · `GRADE` | `ai/grade`에 사진 묶음의 채점 요청 | "사진을 다 찍었어요. 채점하는 데 몇 분 걸려요. 잠시만 기다려 주세요." 그 뒤 30초마다 "채점 중입니다." |
 | 5 | `SUCCEEDED` | `grades`에 문항별 결과, `page`에 인쇄된 쪽 번호(못 읽으면 빈 글), `detail`에 요약 문장 | "채점했어요. 아홉 문제 중 다섯 문제를 맞았어요. …" |
 
@@ -202,7 +230,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | --- | --- | --- | --- |
 | 1 | `WAITING_USER` · `CONFIRM_PROBLEM` | 이번 세션에 채점한 문제에서 찾아 확인. 다시 촬영하지 않습니다 | "3번, 2x+3=11, 맞나요?" |
 | 2 | `SOLVING` · `SOLVE` | `ai/solve`에 풀이와 검산 요청 | 없음 |
-| 3 | `EXECUTING` · `WRITE` | 로봇에 `WRITE` 요청. 로봇 PC에서 **Enter 네 번**을 확인받습니다 | 해설의 첫 줄(시작 안내) |
+| 3 | `EXECUTING` · `WRITE` | 로봇에 `WRITE` 요청. **Enter 없이 바로 움직입니다** | 해설의 첫 줄(시작 안내) |
 | 4 | `EXECUTING` · `WRITING` | 판서. 답을 쓰기 시작하면 해설 시작 | 해설의 나머지 |
 | 5 | `EXECUTING` · `RETREATING` | 마카를 돌려놓고 HOME으로 이동 | 해설이 남았으면 계속 |
 
@@ -253,7 +281,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | 코드 | 의미 |
 | --- | --- |
 | `INVALID_ITEMS` | 품목이 비었거나 등록되지 않음. 동작 전에 전체를 거절 |
-| `NO_RECORD` | 이 세션에서 옮긴 물품이 없음 |
+| `NO_RECORD` | 이 세션에서 옮긴 물품이 없음. 실제 로봇 연동에서는 책처럼 돌려놓기를 지원하지 않는 품목에만 나옴 |
 | `ROBOT_NOT_READY` | 기다려도 로봇이 새 동작을 받을 수 없음 |
 | `STALE_OBSERVATION` · `INVALID_DEPTH` · `TF_UNAVAILABLE` | 이번 요청의 새 관측이 아님 · 좌표가 유효하지 않음 · 카메라 프레임 누락 |
 | `ZONE_UNKNOWN` | 물체의 출발 칸을 특정할 수 없음 |
@@ -305,4 +333,4 @@ colcon test-result --test-result-base build/assistant_manager --verbose
 | 책 반납 지원 | `manager.yaml`의 `return_items`와 로봇 서버의 지원 품목 |
 | 그리퍼 상태와 현장 확인이 필요한 코드 | `robot_worker.py`의 `EMPTY_GRIPS`, `UNSAFE_CODES`, `judge_motion()` |
 
-미구현 범위는 풀이만을 위한 촬영, 판서 결과의 카메라 확인, `BLOCKED` 복구, 지우기, 학생 전환, 재시작 후 복구입니다.
+미구현 범위는 풀이만을 위한 촬영, 판서 결과의 카메라 확인, 지우기, 학생 전환, 재시작 후 복구입니다.

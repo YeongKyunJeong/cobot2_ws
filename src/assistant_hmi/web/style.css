@@ -95,7 +95,7 @@ header .chip { background: none; border-color: #52668f; } header .chip:hover:ena
 .devices button::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; border: 1.5px solid currentColor; vertical-align: 1px; }
 #robot-on p { margin-top: 10px; } #robot-on form { margin-top: 20px; }
 .devices button[data-state="ON"] { border-color: var(--fill); background: var(--fill); color: #fff; } .devices button[data-state="ON"]::before { background: #6fd3a0; border-color: #6fd3a0; } .devices button[data-state="STARTING"]::before { background: var(--gold-light); border-color: var(--gold-light); }
-main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
+main { max-width: 1220px; margin: 0 auto; padding: 30px 20px 56px; }
 
 /* 공부 */
 #study { display: grid; gap: 44px; }
@@ -107,6 +107,8 @@ main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
 .running h1 { font-size: clamp(2.1rem, 5.4vw, 3.6rem); }
 .trouble h1 { color: var(--pencil); }
 .sheet-title { font-weight: 700; margin: 16px 0 10px; }
+.swap { justify-self: start; align-self: start; width: auto; margin: 14px 0 4px; } .swap[hidden] { display: none; }
+.sheet-pages { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; } .sheet-pages[hidden] { display: none; } .sheet-pages [aria-pressed=true] { background: var(--fill); border-color: var(--fill); color: #fff; }
 #stage .sheet li { font-size: 1.08rem; }
 .flow { display: flex; flex-wrap: wrap; gap: 8px 0; margin: 14px 0; font-size: 1.15rem; font-weight: 700; color: var(--faint); }
 .flow li:not(:last-child)::after { content: ""; display: inline-block; width: 34px; height: 1px; margin: 0 14px; background: var(--edge); vertical-align: .3em; }
@@ -125,12 +127,23 @@ main { max-width: 1220px; margin: 0 auto; padding: 48px 20px 56px; }
 .stop-bar { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 18px; margin-top: 22px; }
 .stop { border: 1.5px solid var(--pencil); color: var(--pencil); font-size: 1.3rem; padding: 14px 44px; } .stop:hover:enabled { background: var(--pencil); border-color: var(--pencil); color: var(--on-pencil); }
 aside { display: grid; gap: 14px; align-content: start; }
-.grade-button { font-size: 1.45rem; padding: 26px; border-radius: 10px; }
-#guide summary { margin: 16px 0 10px; font-family: var(--serif); font-weight: 700; font-size: 1.15rem; cursor: pointer; } #stage #guide summary { list-style: none; pointer-events: none; } #stage #guide summary::-webkit-details-marker { display: none; }
-/* 음성으로 말하는 동안 화면 아래에 뜨는 뇌. 바탕은 가장자리로 갈수록 사라져 경계가 보이지 않는다. */
-.voice-orb { position: fixed; left: 50%; bottom: 0; z-index: 5; width: 560px; max-width: 100vw; padding: 34px 0 26px; display: grid; justify-items: center; pointer-events: none; opacity: 0; visibility: hidden; transform: translate(-50%, 26px) scale(.94); transition: opacity .35s, transform .45s cubic-bezier(.2, .8, .2, 1), visibility 0s .45s; background: radial-gradient(closest-side, var(--page) 38%, color-mix(in srgb, var(--page) 78%, transparent) 62%, transparent); }
-.voice-orb.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
-.voice-orb canvas { width: min(340px, 72vw); height: min(340px, 72vw); } .voice-orb p { margin: -14px 0 0; font-size: 1.35rem; font-weight: 700; } .voice-orb[data-state=ERROR] p { color: var(--pencil); }
+.grade-button { font-size: 1.35rem; padding: 18px; border-radius: 10px; }
+/* 말하는 방법. 한 화면에 다 들어오게 상황마다 한 묶음으로 줄이고, 지금 할 말은 왼쪽 금색 선으로 알린다. */
+.call { margin: 0; font-size: 1.2rem; line-height: 2.2; } .call b, .call em { font-style: normal; font-weight: 700; padding: 5px 13px; margin-right: 3px; border-radius: 99px; white-space: nowrap; } .call b { background: var(--gold); color: #10203f; } .call em { border: 1.5px dashed var(--edge); }
+#guide h2 { margin: 4px 0 8px; font-size: 1.1rem; }
+.says { margin: 0; border-top: 1px solid var(--line); }
+.say { display: grid; grid-template-columns: 6.6em 1fr; padding: 6px 0 6px 10px; border-bottom: 1px solid var(--line); line-height: 1.45; } .say dt { grid-row: span 2; color: var(--muted); font-size: .92em; } .say dd { grid-column: 2; margin: 0; font-weight: 700; }
+.say.now { background: var(--gold-soft); box-shadow: inset 4px 0 var(--gold); } .say.now dt { color: var(--gold-dark); font-weight: 700; } .say.now dt::after { content: " · 지금"; }
+/* 말을 듣는 동안 화면 전체를 비치는 남색으로 덮는다. 낮 화면에서도 어두운 바탕이라 뇌와 물결은 밤 색을 쓴다. */
+.voice-orb { position: fixed; inset: 0; z-index: 8; display: grid; align-content: center; justify-items: center; padding: 3vh 20px; color: #f2f6ff; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s;
+  background: radial-gradient(60% 52% at 50% 42%, #2b55b0b8, #14296080 60%, transparent), linear-gradient(165deg, #142a63e0, #0a1638ec 48%, #050b20f2); backdrop-filter: blur(9px) saturate(1.15); }
+.voice-orb.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+.voice-orb #brain { width: min(62vh, 88vw, 720px); height: min(62vh, 88vw, 720px); margin-bottom: -3vh; transform: scale(.86); transition: transform .8s cubic-bezier(.2, .8, .2, 1); } .voice-orb.on #brain { transform: none; }
+.voice-orb #wave { width: min(760px, 92vw); height: clamp(84px, 14vh, 140px); }
+.voice-orb p { margin: 0; font-size: clamp(1.5rem, 3.4vw, 2.3rem); font-weight: 700; text-align: center; text-shadow: 0 2px 18px #050b20; } .voice-orb[data-state=ERROR] p { color: #ffb3a8; }
+.voice-orb small { margin-top: 10px; font-size: .95rem; color: #a9b9de; }
+/* 열려 있던 창은 듣는 동안만 가린다. 창을 닫지는 않는다. */
+.voicing dialog[open] { visibility: hidden; } .voicing dialog::backdrop { background: none; }
 /* 대화. 내 말은 오른쪽, Doorain의 답은 왼쪽에 둔다. */
 #chat { min-width: 0; align-self: start; } #chat h2 { margin-bottom: 10px; font-size: 1.15rem; }
 #chat-lines { list-style: none; margin: 0; padding: 14px 4px 4px 0; border-top: 1px solid var(--line); display: grid; gap: 14px; max-height: 58vh; overflow-y: auto; }
@@ -139,9 +152,6 @@ aside { display: grid; gap: 14px; align-content: start; }
 .who-said { font-size: .82rem; color: var(--muted); } #chat-lines .me .who-said { position: absolute; clip-path: inset(50%); }
 #chat-lines .doorain .who-said { color: var(--gold-dark); font-weight: 700; }
 @media (prefers-reduced-motion: no-preference) { #chat-lines .new { animation: said .28s ease-out; } } @keyframes said { from { opacity: 0; transform: translateY(8px); } }
- #stage #guide { margin-top: 26px; font-size: 1.3rem; } #stage .phrases div { padding: 20px 0; }
-.phrases { border-top: 1px solid var(--line); } .phrases div { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.phrases dt { font-weight: 700; } .phrases dd { color: var(--muted); }
 
 /* 실력: 풀어 본 개념만 배우는 순서로 잇는다. */
 #review, #records, #practice { display: grid; gap: 14px; } #review > *, .skill-grid > * { min-width: 0; }
@@ -203,6 +213,7 @@ dialog { border: 0; border-radius: 12px; padding: 30px; width: min(92vw, 440px);
 .words .bar i, .bar i { position: absolute; top: 0; width: 2px; height: 100%; margin: 0 0 0 -1px; border-radius: 0; background: var(--paper); }
 .marks-row { position: relative; display: block; height: 1.5em; margin-top: 2px; color: var(--muted); font-size: .8rem; } .marks-row span { position: absolute; transform: translateX(-50%); } .marks-row span:first-child { transform: none; } .marks-row span:last-child { transform: translateX(-100%); }
 .verdict-box { display: grid; gap: 6px; } .up { color: var(--gold-dark); font-weight: 700; } .goal { color: var(--blue-dark); font-weight: 700; } .cheer { color: var(--gold-dark); }
+#blocked { width: min(92vw, 780px); padding: clamp(22px, 4vw, 38px); } #blocked h2 { font-size: clamp(1.5rem, 4vw, 2.2rem); } #blocked button { min-height: 60px; font-size: 1.2rem; } #blocked figure { margin: 16px 0; } #blocked img { display: block; width: 100%; max-height: 46vh; object-fit: contain; border-radius: 8px; background: var(--line); } #blocked figcaption { margin-top: 6px; } #blocked p { margin: 8px 0; } #blocked #blocked-text { font-size: clamp(1.2rem, 3vw, 1.6rem); line-height: 1.45; } #blocked .pair { grid-template-columns: 1fr 2fr; margin-top: 18px; }
 #big { width: min(92vw, 900px); text-align: center; } #big .math { font-size: clamp(2.6rem, 10vw, 5.5rem); margin: 20px 0 34px; }
 #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--fill); color: #fff; padding: 12px 22px; border-radius: var(--radius); width: max-content; max-width: 90vw; z-index: 5; }
 
@@ -231,3 +242,8 @@ dialog { border: 0; border-radius: 12px; padding: 30px; width: min(92vw, 440px);
   #views { gap: 6px; } #views .tag { padding: 6px 10px; } #views .link { padding: 0; } dialog { padding: 22px; } #criteria thead { display: none; } #criteria tr { display: block; padding: 12px 0; border-top: 1px solid var(--line); } #criteria tbody :is(th, td), #criteria td:last-child { display: block; width: auto; padding: 2px 0; border: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .fresh path { animation: none; } button { transition: none; } }
+/* 좁은 화면의 첫 화면: 제목, 말하는 방법, 버튼, 지난번에 푼 문제 순서로 둔다. */
+@media (max-width: 959px) {
+  #study:has(#call:not([hidden])) { gap: 16px; } #study:has(#call:not([hidden])) #stage { display: contents; }
+  #study:has(#call:not([hidden])) #ask { order: 1; } #study:has(#call:not([hidden])) #guide { order: -1; } #study:has(#call:not([hidden])) #grades { order: 2; }
+}

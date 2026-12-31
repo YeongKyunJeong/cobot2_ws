@@ -1,8 +1,12 @@
 """“다 풀었어요”부터 채점·힌트·재도전·풀이·취약점까지의 흐름을 실제 Neo4j로 시험한다."""
+import re
+import sys
 from datetime import timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import yaml
 
 from assistant_hmi.mock_manager import read_intent
 from assistant_hmi.server import load_yaml
@@ -75,7 +79,7 @@ def test_grading_hides_hints_until_asked(env):
         False, True, False, False, False]
     assert by_number(client)['2'][0]['hint'].startswith('-2를')
     view = run(client, '2번 힌트 주세요')
-    assert '이미' in view['message']
+    assert '다시 알려' in view['message']
     assert '힌트가 없어요' in run(client, '1번 힌트 주세요')['message']
 
 
@@ -206,7 +210,7 @@ def grades(store, pre, name, *rows, page='', session='a', at=NOW):
 def problem_of(store, pre):
     """작업 이름과 문항 순서로 문제 번호를 찾는 dict를 반환한다."""
     return {row['attempt_id'].removeprefix(pre): row['problem_id']
-            for row in store.get_attempts(pre + 'a')}
+            for row in store.get_attempts(pre + 'a', 'MOCK')}
 
 
 def test_same_problem_rules(store, pre):
@@ -261,9 +265,9 @@ def test_two_pages_in_one_grading(store, pre):
     begin(store, pre, 't2')
     save_grades(store, {**state, 'task_id': pre + 't2'}, 'test:', 3)
     pages = {row['attempt_id'].removeprefix(pre): row['page']
-             for row in store.get_attempts(pre + 'a')}
+             for row in store.get_attempts(pre + 'a', 'MOCK')}
     assert [pages[f't2#{index}'] for index in range(3)] == ['12', '13', '12']
-    order = [(row['page'], row['number']) for row in store.get_attempts(pre + 'a')
+    order = [(row['page'], row['number']) for row in store.get_attempts(pre + 'a', 'MOCK')
              if row['attempt_id'].startswith(pre + 't2')]
     assert order == [('12', '3'), ('12', '4'), ('13', '3')]
 
@@ -305,3 +309,52 @@ def test_real_run_hides_mock_records(env):
     client.app.state.service.manager.mode = 'REAL'
     assert all(client.get(url).json() == [] for url in urls)
     assert {row['mode'] for row in client.get('/api/operator/tasks', headers=OPERATOR).json()} <= {'REAL'}
+
+
+def test_login_again_starts_from_first_screen(env):
+    """로그아웃했다가 다시 로그인하면 끝난 작업과 대화가 보이지 않고, 채점 기록과 다음 요청은 이어진다."""
+    client, _, prefix = env
+    login(client, prefix + 'a')
+    task = run(client)['task_id']
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()['task_id'] == task      # 새로고침만 하면 하던 화면이 남는다.
+    client.post('/api/logout')
+    login(client, prefix + 'a')
+    with client.websocket_connect(SOCKET) as socket:
+        view = socket.receive_json()
+    assert view['task_id'] is None and not view['desk_busy'] and 'chat' not in view
+    assert client.get('/api/attempts').json()
+    view = run(client, '2번 힌트 주세요')
+    assert view['task_id'] != task and any(grade['hint'] for grade in view['grades'])
+    assert view['chat'][0]['text'] == '2번 힌트 주세요'         # 로그아웃하기 전의 대화는 없다.
+
+
+def test_login_again_keeps_running_task(env):
+    """작업이 진행 중일 때 다시 로그인하면 멈출 수 있게 그 작업을 보여 준다."""
+    client, _, prefix = env
+    login(client, prefix + 'a')
+    manager = client.app.state.service.manager
+    manager.config = {**manager.config, 'step_seconds': .4}   # 로그인하는 사이에 끝나지 않게 한다.
+    task = ask(client, DONE).json()['task_id']
+    client.post('/api/logout')
+    login(client, prefix + 'a')
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()['task_id'] == task
+    wait(client, 'SUCCEEDED')
+
+
+def test_guide_sentences_are_understood():
+    """학생 웹이 알려 주는 말을 AI의 규칙이 모두 뜻대로 알아듣는다."""
+    root = Path(__file__).parents[2] / 'assistant_ai'
+    sys.path.insert(0, str(root))
+    try:
+        from assistant_ai.intent import KEYWORDS, interpret
+    finally:
+        sys.path.remove(str(root))
+    config = yaml.safe_load((root / 'config/ai.yaml').read_text(encoding='utf-8'))['/**']['ros__parameters']
+    page = (Path(__file__).parents[1] / 'web/index.html').read_text(encoding='utf-8')
+    said = [re.sub('<[^>]+>', '', text) for text in re.findall(r'<dd>“(.+?)”</dd>', page)]
+    keywords = {name: config[f'{name.lower()}_keywords'] for name in KEYWORDS}
+    found = [interpret(text, keywords) for text in said]
+    assert [row[0] for row in found] == ['FETCH', 'FETCH', 'GRADE', 'HINT', 'SOLVE', 'CLEANUP', 'RETURN']
+    assert len(found[0][3]) == 3 and found[1][3] == found[6][3] == ['pen']

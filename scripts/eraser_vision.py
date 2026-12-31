@@ -8,7 +8,7 @@
         .venv/bin/python scripts/eraser_vision.py return_hover  사용자 앞의 지우개를 찾아 그 위 10 cm까지만 갔다가 HOME
         .venv/bin/python scripts/eraser_vision.py return   사용자 앞의 지우개를 찾아 집고 위치 1에 돌려놓은 뒤 HOME
 
-look을 뺀 나머지는 HOME에서 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
+look을 뺀 나머지는 HOME에서 시작하며 로봇이 움직인다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 물건 찾기와 위치 재기는 팀의 assistant_grasp(segment.py, locate.py)를 그대로 쓴다.
 카메라로 두 번 본다. 먼저 찾고, 지우개가 화면 가운데 오는 자리에서 다시 잰다. 기준도 같은 방법으로 재므로
 카메라 위치 값에 남은 오차가 기준과 새 측정에서 똑같이 생겨 서로 지워진다.
@@ -36,6 +36,9 @@ sys.path.insert(0, str(ROOT/'src/assistant_grasp'))
 REF = CONFIG/'eraser_ref.yaml'
 PHOTOS = ROOT/'datasets/eraser_vision'
 OPEN_MM, CLOSE_MM, FORCE_N = 96., 25., 40.   # 작업자가 정한 폭과 힘
+SIDES = dict(board='화이트보드', mat='매트')     # 집게를 여닫을 때 손가락이 닿으면 안 되는 것. 자리는 팀 scene.yaml
+FINGER_GAP_MM = 8.     # 여닫는 손가락과 옆 물건 사이에 있어야 하는 거리. 저장한 자리에서는 화이트보드와 15 mm다.
+RISE_MM = 12.          # 바닥보다 이만큼 솟은 점은 손가락에 걸리는 물건으로 본다. 화이트보드는 17 mm다. 많이 울어 있는 테이프도 걸릴 수 있다.
 NAMES = ('grasp', 'lift', 'carry', 'place')  # 위치 1, 2, 3, 4
 GRIP = f'{CLOSE_MM:g} mm를 목표로 {FORCE_N:.0f} N으로 닫습니다'
 
@@ -188,7 +191,7 @@ def measure(image, depths, lens, camera, finder, kind=ERASER):
     """사진 한 장과 깊이(mm) 여러 장에서 물건 하나를 잰다. 없거나 둘 이상이면 ValueError."""
     from assistant_grasp.locate import cloud, steady
     found = finder(image)
-    points = cloud(steady(np.asarray(depths)), lens, camera)
+    points = measure.points = cloud(steady(np.asarray(depths)), lens, camera)   # 손가락이 내려올 자리를 볼 때 다시 쓴다.
     every = np.any([one.mask for one in found], axis=0) if found else None
     good, why = [], []
     for one in sorted((one for one in found if one.name == kind['name']), key=lambda one: -one.score):
@@ -211,6 +214,47 @@ def measure(image, depths, lens, camera, finder, kind=ERASER):
           f'바닥 높이 {result["floor"]:.1f} mm, 크기 {np.round(result["size"]).astype(int).tolist()}, '
           f'깊이 {result["share"]:.0%}, 확신도 {result["score"]:.2f}')
     return result
+
+
+def finger_room(pose, points=None, now=None):
+    """pose(TCP)에서 집게를 여닫는 동안 손가락이 둘레와 가장 가까운 거리를 {이름: mm}으로 구한다. 음수면 부딪힌다.
+
+    손가락은 닫히면서 벌렸을 때보다 28 mm쯤 내려온다. 그래서 벌린 폭에서 닫은 폭까지 모두 본다.
+    화이트보드와 매트는 재 둔 자리로 본다. 흰 판은 빛이 반사돼 깊이가 안 잡힐 수 있기 때문이다.
+    points(가까이서 잰 베이스 기준 점)와 now(잰 물건)를 주면, 그 물건을 뺀 나머지 가운데 바닥보다 솟은 것도 본다.
+    """
+    from scipy.spatial import cKDTree
+    from assistant_grasp.choose import load_scene
+    from assistant_grasp.reach import Scene, hand_balls
+    boxes = load_scene()['boxes']
+    known, hand, tree = {v: Scene({v: boxes[v]}) for v in SIDES}, matrix(pose), None
+    hand[:3, 3] += 28*hand[:3, 2]                 # 길 찾기의 손 기준은 닫은 손끝이다.
+    if points is not None:
+        flat = points.reshape(-1, 3)
+        flat = flat[np.isfinite(flat).all(axis=1)]
+        flat = flat[(np.linalg.norm(flat[:, :2]-pose[:2], axis=1) < 120) & (flat[:, 2] > now['floor']+RISE_MM) & (flat[:, 2] < 150)]
+        t = np.radians(now['yaw'])
+        own = abs((flat[:, :2]-now['xy'])@np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])) < np.array(now['size'][:2])/2+8
+        flat = flat[~own.all(axis=1)]
+        tree = cKDTree(flat) if len(flat) > 30 else None
+    near = {}
+    for width in np.linspace(OPEN_MM, 23, 15):
+        balls, size, _ = hand_balls(width)
+        balls = balls@hand[:3, :3].T+hand[:3, 3]
+        found = {SIDES[k]: float(scene.gap(balls, size).min()) for k, scene in known.items()}
+        if tree is not None:                      # 튀는 점 몇 개에 속지 않게 열 번째로 가까운 점을 본다.
+            found['옆에 있는 물건'] = float((tree.query(balls, k=10)[0][:, -1]-size).min())
+        near = {k: min(v, near.get(k, np.inf)) for k, v in found.items()}
+    return near
+
+
+def check_fingers(pose, points=None, now=None):
+    """집게를 여닫을 때 손가락이 화이트보드나 옆 물건에 닿을 것 같으면 ValueError. 2026-12-31 실물에서 화이트보드가 부러져 넣었다."""
+    near = finger_room(np.asarray(pose, float), points, now)
+    name = min(near, key=near.get)
+    if near[name] < FINGER_GAP_MM:
+        raise ValueError(f'손가락이 지나갈 자리에 {name}가 있음(여유 {near[name]:.0f} mm, {FINGER_GAP_MM:.0f} mm 필요). '
+                         '지우개와 4 cm 넘게 떨어뜨려 주세요'.replace('물건가', '물건이'))
 
 
 def follow(taught, ref, now, turn=None):
@@ -624,7 +668,7 @@ def measured(arm, eye, finder, camera):
 def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('look', 'ref', 'hover', 'cycle', 'return_hover', 'return'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    common.common.add_auto(parser)
     parser.add_argument('--camera', default=CAMERA, help='카메라 이름. 팀 bringup의 camera:=true는 /camera')
     args = parser.parse_args()
     if not env_ready():
@@ -669,9 +713,6 @@ def main():
             hand = RG2(node, cfg)
             _, grip, width = hand.read()
             require(width > 90, f'집게가 {width} mm로 닫혀 있음. 잡은 것을 받치고 gripper.py open으로 먼저 여세요')
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             place = np.array(poses['eraser_place']['tcp_base_mm_deg'], float)
             ref_stage = args.stage == 'ref'
             if not ref_stage:                 # 보러 가기 전에 확인한다.
@@ -692,6 +733,9 @@ def main():
 
             def make(view):
                 at = back_grasp(taught, place, ref, now) if back else new_grasp(taught, ref, now)
+                with log_only():
+                    spot = moved_grasp.moved(poses, 'eraser_'+low, 'eraser_'+high, at)['eraser_'+low]['tcp_base_mm_deg']
+                check_fingers(spot, measure.points, now)
                 return at, *plan_cycle(arm, home, poses, at, steps, (low, high), view)
             at, points, steps = from_here(arm, home, here, make)
             if args.stage in ('cycle', 'return'):

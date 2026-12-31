@@ -4,7 +4,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from assistant_interfaces.srv import CancelTask
+from assistant_interfaces.srv import CancelTask, RecoverTask
+from assistant_robot.robot_runner import Result
 from assistant_robot.robot_server import RobotServer
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.parameter import Parameter
@@ -71,15 +72,15 @@ class Room:
         """모의 실행부의 설정을 바꾼다."""
         self.server.runner.settings.update(settings)
 
-    def send(self, intent, *items):
+    def send(self, intent, *items, text=''):
         """해석 결과를 정해 음성 요청을 내고 작업 ID를 반환한다."""
         self.count += 1
         self.ai.results['interpret'] = {'code': 'OK', 'intent': intent, 'class_ids': list(items)}
-        return submit(self.client, f'v{self.count}', f'요청 {self.count}', 'VOICE').task_id
+        return submit(self.client, f'v{self.count}', text or f'요청 {self.count}', 'VOICE').task_id
 
-    def ask(self, intent, *items, phase='SUCCEEDED', code=None):
+    def ask(self, intent, *items, phase='SUCCEEDED', code=None, text=''):
         """요청이 끝날 때까지 기다려 종료 상태를 확인하고 반환한다."""
-        state = self.client.reach(self.send(intent, *items), *ENDS)
+        state = self.client.reach(self.send(intent, *items, text=text), *ENDS)
         assert state.phase == phase, state
         assert code is None or state.code == code, state
         return state
@@ -152,11 +153,100 @@ def test_fetch_and_return(room, control):
     back = test.ask('RETURN', 'pen')
     assert back.session_id == first.session_id and list(back.completed_ids) == ['pen']
     assert goals[2].operation == 'RETURN_ITEM' and goals[2].object_id == goals[0].object_id
-    assert '이미 정리했습니다' in test.ask('RETURN', 'pen').detail
+    assert '이미 정리했습니다' in test.ask('RETURN', 'pen').detail  # 다시 보러 가지만 책상에 없다
     last = test.ask('CLEANUP')
     assert last.session_id == first.session_id and list(last.completed_ids) == ['eraser']
-    assert test.jobs == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_ERASER]
-    assert not test.places and test.ask('CLEANUP', phase='FAILED').code == 'NO_RECORD'
+    assert test.jobs == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_PEN, RETURN_ERASER]
+    assert not test.places
+
+
+def put(test, **places):
+    """사람이 손으로 물건을 옮긴 것처럼 모의 로봇이 보는 자리만 바꾼다. 작업 관리자의 기록은 그대로다."""
+    test.server.runner.places.update(places)
+
+
+@pytest.mark.parametrize('control', ['vision', 'grasp'])
+def test_return_without_record(room, control):
+    """사람이 꺼낸 물건도 하나씩, 또는 한꺼번에 찾아 돌려놓고 책은 전처럼 거절하는지 확인한다."""
+    test = room(control=control)
+    put(test, pen='desk_pen', eraser='desk_eraser')
+    assert list(test.ask('RETURN', 'pen').completed_ids) == ['pen']
+    assert test.places == {'pen': 'pencil_cup'}
+    state = test.ask('CLEANUP')
+    assert list(state.completed_ids) == ['eraser'] and not state.unresolved_ids and not test.places
+    assert test.jobs == [RETURN_PEN, RETURN_ERASER]
+    test.ask('RETURN', 'math_book', phase='FAILED', code='NO_RECORD')
+    assert len(test.jobs) == 2
+
+
+def test_return_again_by_hand(room):
+    """로봇이 돌려놓은 펜을 사람이 다시 꺼내면, 이름을 말한 정리는 다시 찾아 돌려놓는지 확인한다."""
+    test = room()
+    test.ask('FETCH', 'pen')
+    test.ask('RETURN', 'pen')
+    put(test, pen='desk_pen')
+    state = test.ask('RETURN', 'pen')
+    assert '이미' not in state.detail and test.jobs == [FETCH_PEN, RETURN_PEN, RETURN_PEN]
+
+
+def test_nothing_on_desk(room):
+    """책상에 없는 물건을 하나만 말하면 실패, 이미 제자리면 완료, 전체 정리면 넘어가고 알리는지 확인한다."""
+    test = room()
+    state = test.ask('RETURN', 'pen', phase='FAILED', code='NOT_FOUND')
+    assert list(state.unresolved_ids) == ['pen'] and not test.places
+    state = test.ask('RETURN', 'eraser')
+    assert (state.detail, list(state.completed_ids)) == ('이미 정리했습니다.', ['eraser'])
+    assert not test.places  # 로봇이 옮기지 않은 물건은 기록하지 않는다
+    state = test.ask('CLEANUP')
+    assert state.detail == '펜은 찾지 못해 넘어갔습니다.'
+    assert (list(state.completed_ids), list(state.unresolved_ids)) == (['eraser'], [])
+    test.sim(fault='not_found')
+    state = test.ask('CLEANUP')
+    assert state.detail == '정리할 물건을 찾지 못했습니다.'
+    assert not state.completed_ids and not state.unresolved_ids
+
+
+def test_cleanup_skips_only_missing(room):
+    """가져다준 펜을 사람이 꽂아 두었으면 넘어가 지우개를 정리하고, 다른 실패와 보류는 넘어가지 않는지 본다."""
+    test = room()
+    test.ask('FETCH', 'pen', 'eraser')
+    put(test, pen='pencil_cup')
+    state = test.ask('CLEANUP')
+    assert list(state.completed_ids) == ['eraser'] and '펜은 찾지 못해' in state.detail
+    for fault, phase, code in (('dropped', 'FAILED', 'PLAN_FAILED'), ('stop_unknown', 'BLOCKED', 'STOP_UNCONFIRMED')):
+        put(test, pen='desk_pen', eraser='desk_eraser')
+        test.sim(fault=fault)
+        count = len(test.jobs)
+        state = test.ask('CLEANUP', phase=phase, code=code)
+        assert len(test.jobs) == count + 1 and not state.completed_ids
+
+
+def test_cancel_before_skip(room):
+    """못 찾은 물건을 보는 중에 취소하면 다음 물건으로 넘어가지 않고 취소로 끝나는지 확인한다."""
+    test = room()
+    act = test.server.runner.act
+
+    def missing(job, on_stage, canceled):
+        """취소가 들어온 뒤에도 못 찾았다고 끝낸다."""
+        result = act(job, on_stage, lambda: False)
+        return result
+    test.server.runner.act = missing
+    test.sim(step_seconds=0.3)
+    state = test.cancel_at('OBSERVING', 'CLEANUP')
+    assert state.phase == 'CANCELED' and test.jobs == [RETURN_PEN], state
+
+
+def test_fetch_again(room):
+    """이미 가져온 펜을 다시 달라고 하면 기록과 상관없이 가지러 가고, 책상에 남아 있으면 완료로 두는지 본다."""
+    test = room()
+    test.ask('FETCH', 'pen', 'eraser')
+    put(test, pen='pencil_cup')
+    assert test.ask('FETCH', 'pen').detail == '이미 가져왔습니다.' and len(test.jobs) == 2
+    state = test.ask('FETCH', 'pen', text='펜 다시 가져다줘')
+    assert test.jobs[2:] == [FETCH_PEN] and '이미' not in state.detail
+    state = test.ask('FETCH', 'eraser', text='지우개 또 주세요')
+    assert test.jobs[3:] == [FETCH_ERASER] and state.detail == '이미 가져왔습니다.'
+    assert test.places == {'pen': 'desk_pen', 'eraser': 'desk_eraser'}
 
 
 def test_book_return_is_left(room):
@@ -167,7 +257,8 @@ def test_book_return_is_left(room):
     for intent, items in (('RETURN', ['math_book']), ('CLEANUP', [])):
         state = test.ask(intent, *items, phase='FAILED', code='NOT_IMPLEMENTED')
         assert '수학책 반납은 아직 지원하지 않습니다' in state.detail
-        assert list(state.unresolved_ids) == ['math_book'] and len(test.jobs) == 1
+        assert list(state.unresolved_ids) == ['math_book'] and FETCH_BOOK not in test.jobs[1:]
+    assert test.jobs[1:] == [RETURN_PEN, RETURN_ERASER]  # 전체 정리는 기록이 없는 필기구도 보러 간다
     test.ask('FETCH', 'pen', 'eraser')
     state = test.ask('RETURN', 'math_book', 'pen', phase='FAILED', code='NOT_IMPLEMENTED')
     assert (list(state.completed_ids), list(state.unresolved_ids)) == (['pen'], ['math_book'])
@@ -175,16 +266,16 @@ def test_book_return_is_left(room):
         state = test.ask('CLEANUP', phase='FAILED', code='NOT_IMPLEMENTED')
         assert (list(state.completed_ids), list(state.unresolved_ids)) == (done, ['math_book'])
         assert state.session_id == session
-    assert test.jobs[1:] == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_ERASER]
+    assert test.jobs[3:] == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_ERASER]
     assert test.places['math_book'] == 'desk_book'
 
 
 def test_no_motion_for_bad_requests(room):
-    """빈 품목, 모르는 품목, 기록 없는 정리, 연결되지 않은 의도는 로봇을 움직이지 않는지 확인한다."""
+    """빈 품목, 모르는 품목, 기록 없는 책 정리, 연결되지 않은 의도는 로봇을 움직이지 않는지 확인한다."""
     test = room()
     test.ask('FETCH', phase='FAILED', code='INVALID_ITEMS')
     test.ask('FETCH', 'pen', 'board_eraser', phase='FAILED', code='INVALID_ITEMS')
-    test.ask('RETURN', 'pen', phase='FAILED', code='NO_RECORD')
+    test.ask('RETURN', 'pen', 'math_book', phase='FAILED', code='NO_RECORD')
     test.ask('SOLVE', phase='FAILED', code='NOT_IMPLEMENTED')
     test.ask('UNKNOWN', phase='FAILED', code='NOT_FOUND')
     assert not test.jobs
@@ -222,7 +313,7 @@ def test_cancel(room, stage, place):
     assert state.phase == 'CANCELED' and list(state.unresolved_ids) == ['pen', 'eraser']
     assert test.jobs == [FETCH_PEN] and test.places.get('pen') == place
     if place == '':
-        assert list(test.ask('CLEANUP').completed_ids) == ['pen']
+        assert list(test.ask('CLEANUP').completed_ids) == ['pen', 'eraser']  # 지우개는 이미 제자리다
 
 
 def test_cancel_refused(room):
@@ -341,13 +432,17 @@ def test_off(room):
 
 
 def test_speaks_failure_once(room):
-    """물품 작업의 실패와 보류만 한 번씩 읽고, 성공과 취소는 읽지 않는지 확인한다."""
+    """물품 작업의 실패와 보류, 옮기지 않고 끝난 이유만 한 번씩 읽고, 옮긴 성공은 읽지 않는지 확인한다."""
     test = room(speak=True)
     test.ask('FETCH', 'math_book')
     test.ask('CLEANUP', phase='FAILED')
     settle(test.client)
     spoken = test.ai.goals['speak']
     assert [goal.text for goal in spoken] == ['수학책 반납은 아직 지원하지 않습니다.']
+    for intent, items, word in (('FETCH', ['math_book'], '이미 가져왔어요'), ('RETURN', ['eraser'], '이미 제자리')):
+        test.ask(intent, *items)
+        settle(test.client)
+        assert word in spoken.pop().text and len(spoken) == 1
     test.sim(fault='protective_stop')
     test.ask('FETCH', 'pen', phase='BLOCKED')
     settle(test.client)
@@ -430,3 +525,69 @@ def test_launch_refuses(context, monkeypatch, capfd, arguments, changes):
     output = ''.join(capfd.readouterr())
     assert 'process started' not in output and ('control_mode' in output or 'robot_mode' in output
                                                 or 'sim은' in output)
+
+
+def recover(test, task):
+    """관리자 화면처럼 복구를 요청하고 응답을 반환한다."""
+    return test.client.call(RecoverTask, task_id=task)
+
+
+def test_recover(room):
+    """보류한 작업만 한 번 복구하고, 원인과 세션을 남긴 채 끝낸 뒤 새 요청을 받는지 확인한다."""
+    test = room()
+    assert recover(test, '').code == 'NOT_BLOCKED'
+    test.sim(fault='grip_unknown')
+    blocked = test.ask('FETCH', 'pen', 'eraser', phase='BLOCKED', code='GRIP_UNCERTAIN')
+    cause, session = blocked.detail, blocked.session_id
+    assert recover(test, 'other').code == 'NOT_BLOCKED'
+    test.sim(step_seconds=0.3)
+    count = len(test.client.states)
+    assert recover(test, blocked.task_id).accepted
+    assert recover(test, blocked.task_id).code == 'RECOVERING'
+    assert not test.client.call(CancelTask, task_id=blocked.task_id).accepted
+    state = test.client.reach(blocked.task_id, 'FAILED')
+    assert (state.stage, state.code, state.detail) == ('RECOVERED', 'GRIP_UNCERTAIN', cause)
+    assert list(state.unresolved_ids) == ['pen', 'eraser'] and state.session_id == session
+    seen = [item for item in test.client.states[count:-1] if item.phase == 'BLOCKED']
+    assert list(dict.fromkeys(item.stage for item in seen if item.stage)) == [
+        'RECOVER_OPEN', 'RECOVER_HOME']
+    assert [job.operation for job in test.server.runner.jobs] == ['FETCH_ITEM', 'RECOVER']
+    assert recover(test, blocked.task_id).code == 'NOT_BLOCKED'
+    test.sim(fault='none', step_seconds=0.02)
+    assert test.ask('FETCH', 'pen').session_id == session
+
+
+def test_recover_fails(room, monkeypatch):
+    """복구하지 못하면 이유를 알리고 보류를 지키며, 스스로 다시 하지 않는지 확인한다."""
+    test = room()
+    test.sim(fault='grip_unknown')
+    blocked = test.ask('FETCH', 'pen', phase='BLOCKED')
+    runner = test.server.runner
+    act, calls = runner.act, []
+
+    def broken(job, *_):
+        """그리퍼를 열지 못한 것을 흉내 낸다."""
+        calls.append(job.operation)
+        return Result('GRIP_UNCERTAIN', '열리지 않음')
+    monkeypatch.setattr(runner, 'act', broken)
+    assert recover(test, blocked.task_id).accepted
+    test.client.until(lambda: test.client.states[-1].code == 'RECOVERY_FAILED')
+    settle(test.client)
+    state = test.client.states[-1]
+    assert (state.phase, state.stage) == ('BLOCKED', '') and '열리지 않음' in state.detail
+    assert calls == ['RECOVER'] and list(state.unresolved_ids) == ['pen']
+    monkeypatch.setattr(runner, 'act', act)
+    assert recover(test, blocked.task_id).accepted  # 관리자가 다시 누르면 처음 원인으로 끝난다
+    assert test.client.reach(blocked.task_id, 'FAILED').code == 'GRIP_UNCERTAIN'
+
+
+@pytest.mark.parametrize('fault', ['protective_stop', 'disconnect', 'stop_unknown'])
+def test_recover_refused(room, fault):
+    """안전 정지, 연결 끊김, 정지 미확인이면 로봇에 복구를 보내지 않는지 확인한다."""
+    test = room()
+    test.sim(fault=fault)
+    blocked = test.ask('FETCH', 'pen', phase='BLOCKED')
+    settle(test.client)
+    answer = recover(test, blocked.task_id)
+    assert (answer.accepted, answer.code) == (False, 'NOT_READY') and answer.detail
+    assert len(test.server.runner.jobs) == 1

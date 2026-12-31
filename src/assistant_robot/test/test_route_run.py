@@ -41,6 +41,7 @@ class World(fake.World):
         super().__init__(extra, start=HOME)
         self.task, self.extra, self.closed, self.log = task, dict(extra), 0, []
         self.grabbed, self.dropped = [], []
+        self.cup_pen = {}            # 연필꽂이의 펜이 기준과 다르게 기댔을 때 바꿀 값
         self.touch, self.selfgap, self.way, self.old = [], [], [], []
         name, center, size, turn = THING.get(task, ('pen', [319, -500, -40], [10, 10, 10], 0.))
         yaw = turn if yaw is None else yaw
@@ -195,7 +196,7 @@ def play(monkeypatch, tmp_path, world, *words):
 
     def looker(kind):
         if kind['grasp'] == 'pen_grasp':
-            def look(*_): return {k: refs['pen'][k] for k in ('xy', 'way', 'cup')}
+            def look(*_): return {**{k: refs['pen'][k] for k in ('xy', 'way', 'cup')}, **world.cup_pen}
             return look
         return real(kind)
     put(dv, 'looker', looker)
@@ -203,9 +204,10 @@ def play(monkeypatch, tmp_path, world, *words):
     put(bv, 'decide', lambda taught, *a: taught)
     put(ps, 'flatten', lambda *a: None)
     put(ps, 'find_columns', lambda *a: ps.COLUMNS)
+    put(ps, 'upside_down', lambda *a: (False, 1.))          # 가짜 사진에는 글씨가 없다.
     put(ps, 'Signal', lambda *a: N(base=dict(scan_id='t'), send=lambda *a, **k: world.log.append(a[0]), abort=lambda: None))
     put(ps, 'Shooter', lambda *a: N(count=lambda key: 3, shoot=lambda key, i: str(i), finish=lambda: None, folder='t'))
-    put(sys, 'argv', ['route_run.py', *(words if 'resume' in words else (world.task, *words)), '--auto'])
+    put(sys, 'argv', ['route_run.py', *(words if 'resume' in words else (world.task, *words))])
     rr.main()
 
 
@@ -232,6 +234,71 @@ def test_every_task_runs_from_the_desk_view(monkeypatch, tmp_path, capfd, task):
     assert not any(abs(q-HOME).max() < .5 for q in world.way)
     assert '피해 갑니다\n' not in capfd.readouterr().out.replace('이것을 피해 갑니다', '')
     check(world)
+
+
+def test_eraser_beside_the_whiteboard_is_not_picked(monkeypatch, tmp_path, capfd):
+    """2026-12-31 실물에서 지우개를 집다가 화이트보드를 부러뜨렸다. 손가락이 닫히며 내려오는 자리에 판이 있으면 내려가기 전에 멈춘다."""
+    world = World('eraser', at=(500, -80), yaw=179.)
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world)
+    assert at_base(world) and 'close' not in world.log and 'L' not in world.log      # 곧게 내려가지 않았다.
+    assert '손가락이 지나갈 자리에 화이트보드' in capfd.readouterr().out
+
+
+def test_finger_room_sees_the_board_and_things_that_moved():
+    pose, now = np.array(fake.POSES['eraser_grasp']['tcp_base_mm_deg'], float), dict(xy=fake.REF['xy'], yaw=fake.REF['yaw'], size=[76, 28, 20], floor=1.)
+    ev.check_fingers(pose)                                    # 저장한 자리는 된다.
+    assert 10 < ev.finger_room(pose)['화이트보드'] < 20
+    for up in (25, 40):
+        with pytest.raises(ValueError, match='화이트보드'):
+            ev.check_fingers(pose+[0, up, 0, 0, 0, 0])
+    # 판을 지우개 쪽으로 옮겨 놓으면 재 둔 자리로는 모른다. 사진의 점으로 안다.
+    x, y = np.meshgrid(np.arange(380, 520, 3.), np.arange(-220, 20, 3.))
+    for edge, blocked in ((-50., False), (-75., True)):
+        points = np.stack([x, y, np.where(y > edge, 21., 1.)], -1)
+        if blocked:
+            with pytest.raises(ValueError, match='옆에 있는 물건이'):
+                ev.check_fingers(pose, points, now)
+        else:
+            ev.check_fingers(pose, points, now)
+
+
+@pytest.mark.parametrize('page', ['left', 'right'])
+@pytest.mark.parametrize('at, yaw', [((395, -385), 40.), ((380, -385), 90.), ((395, -385), -45.), ((330, -400), 0.)])
+def test_book_is_scanned_where_the_desk_photo_shows_it(monkeypatch, tmp_path, capfd, at, yaw, page):
+    """지난번 자리가 아니라 전체 사진에서 본 자리로 바로 가고, 돌아간 책도 한 번 가까이서 보고 훑는다."""
+    (tmp_path/'last.json').write_text('[507.0, -417.0]')     # 옮기기 전의 자리
+    world = World('scan', at=at, yaw=yaw)
+    looks, find = [], ps.look_target
+    monkeypatch.setattr(ps, 'look_target', lambda *a: looks.append(a[3]) or find(*a))
+    play(monkeypatch, tmp_path, world, '--page', page)
+    assert np.linalg.norm(looks[0]-np.array(at)) < 35 and len(looks) == 1
+    assert at_base(world) and world.log.count('start') == world.log.count('end') > 1
+    check(world)
+
+
+def test_far_book_is_viewed_from_as_near_as_the_arm_gets(monkeypatch, tmp_path, capfd):
+    """2026-12-31 15:27 실물에서 멈춘 자리. 오른쪽 쪽은 팔이 안 닿으므로 내려가지 않고 돌아와 어디로 옮길지 알린다."""
+    world = World('scan', at=(507, -417))
+    play(monkeypatch, tmp_path, world, '--page', 'left')
+    assert at_base(world) and 'end' in world.log
+    world = World('scan', at=(507, -417))
+    with pytest.raises(SystemExit):
+        play(monkeypatch, tmp_path, world, '--page', 'right')
+    assert at_base(world) and 'start' not in world.log and '왼쪽으로 11 cm' in capfd.readouterr().out
+    check(world)
+
+
+def test_book_on_the_shelf_or_a_low_bump_is_not_an_open_book():
+    points = np.stack([*np.meshgrid(np.linspace(300, 700, 400), np.linspace(-500, -200, 300)), np.full((300, 400), 15.)], -1)
+    book = N(name='math_book', mask=np.ones((300, 400), bool))
+    middle, turn, size = rr.open_book([book], points)
+    assert np.allclose(middle, [500, -350], atol=3) and abs(turn) < 1 and np.allclose(size, [400, 300], atol=6)
+    assert rr.open_book([book], points+[0, 0, 200]) is None and rr.open_book([N(name='pen', mask=book.mask)], points) is None
+    found = middle, turn, size
+    assert rr.on_book(dict(center=[520, -300, 25], size=[40, 40, 50]), found)
+    assert not rr.on_book(dict(center=[520, -300, 100], size=[40, 40, 200]), found)      # 책 위에 선 물건은 피한다.
+    assert not rr.on_book(dict(center=[750, -300, 25], size=[40, 40, 50]), found)
 
 
 # 여러 자리에 놓은 높은 물건 (X, Y, 폭, 높이)
@@ -524,3 +591,74 @@ def test_operator_stop_does_not_go_home(monkeypatch, tmp_path):
     world.call = call
     _, error = bridged(monkeypatch, tmp_path, world)
     assert error is not None and rr.by_person(error) and len(moves) == 3
+
+
+# 집어 오기: (물건 자리, 회전, 장애물 가운데, 크기). 전에는 모두 멈추던 자리다.
+BACK_CASES = dict(
+    home_is_taken=((242, -256), 161., (476, -104), (88, 56, 159), True),          # 제자리 위에 물건이 있어 옆에 놓는다.
+    no_room_to_open=((214, -285), 201., (469, -237), (67, 97, 264), True),        # 제자리에서 집게를 벌릴 수 없어 옆에 놓는다.
+    fingers_open_into_it=((322, -351), 203., (417, -107), (89, 64, 131), True),   # 집게를 반대로 돌리면 벌릴 때 닿는 자리는 쓰지 않는다.
+    camera_side=((293, -280), 177., (432, -289), (67, 96, 201), False))           # 카메라 쪽이 걸려 집게를 반대로 돌려 집는다.
+
+
+@pytest.mark.parametrize('case', BACK_CASES)
+def test_bringing_the_eraser_back_avoids_things_like_giving_it(monkeypatch, tmp_path, capfd, case):
+    """지우개를 집어 올 때도 갖다줄 때처럼 피해 가고, 제자리가 막히면 나무 책상의 빈 옆자리에 놓는다."""
+    at, yaw, (x, y), size, beside = BACK_CASES[case]
+    world = World('eraser_return', {'물체': dict(center=[x, y, size[2]/2], size=list(size))}, at=at, yaw=yaw)
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    home = np.array(fake.POSES['eraser_grasp']['tcp_base_mm_deg'][:2])
+    down = world.dropped[-1]
+    assert world.log.count('close') == 1 and at_base(world) and world.width == 96
+    assert ('옆의 빈 자리' in capfd.readouterr().out) == beside
+    assert (np.linalg.norm(down[:2]-home) > 15) == beside
+    assert np.linalg.norm(down[:2]-home) < rr.OTHER_MM+5 and down[1] > -290        # 학생 책상에는 놓지 않는다.
+    assert rr.pen_pick.TURN_DEG == 100.
+
+
+def test_bringing_the_pen_back_goes_around_a_thing(monkeypatch, tmp_path, capfd):
+    """책상의 펜과 연필꽂이 사이 옆에 물건이 있으면 돌아가서 꽂는다."""
+    world = World('pen_return', {'물체': dict(center=[501, -198, 79.5], size=[92, 62, 159])}, at=(409, -353), yaw=99.)
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    assert at_base(world) and world.log.count('close') == 1 and '피해 갑니다' in capfd.readouterr().out.replace('이것을 피해 갑니다', '')
+
+
+@pytest.mark.parametrize('words, asks', [((), False), (('--auto',), False), (('--ask',), True)])
+def test_enter_is_only_asked_for_when_wanted(monkeypatch, tmp_path, words, asks):
+    """안 붙이면 Enter 없이 끝까지 가고, --ask는 안에서 부르는 원래 프로그램까지 이어진다."""
+    asked = []
+    monkeypatch.setattr('builtins.input', lambda text: asked.append(text) or '')
+    world = World('eraser')
+    world.q = BASE.copy()
+    play(monkeypatch, tmp_path, world, *words)
+    assert at_base(world) and world.log.count('close') == 1
+    assert any('닫습니다' in text for text in asked) == asks and bool(asked) == asks
+
+
+def test_pen_leaning_the_other_way_is_taken_by_turning_the_wrist(monkeypatch, tmp_path):
+    """12-31 14:29 실물에서 손목(J6)이 100도를 넘는다고 거절한 자리. 손목은 한도 없이 돌아서 끝까지 간다."""
+    world = World('pen')
+    world.q, world.cup_pen = BASE.copy(), dict(xy=[347.6, -114.3], way=-51.)
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    assert at_base(world) and world.log.count('close') == 1
+
+
+def test_route_found_before_grasping_is_used_again(monkeypatch, tmp_path):
+    """집기 전에 찾은 돌아가는 길은 갈 때 다시 찾지 않는다."""
+    from assistant_grasp.route import Route
+    world, found, plan = World('pen_return', {'물체': dict(center=[501, -198, 79.5], size=[92, 62, 159])}, at=(409, -353), yaw=99.), [], Route.plan
+    world.q = BASE.copy()
+
+    def count(self, *args):
+        path = plan(self, *args)
+        found.append((world.log.count('close'), len(path)))
+        return path
+    monkeypatch.setattr(Route, 'plan', count)
+    play(monkeypatch, tmp_path, world)
+    check(world)
+    assert [one for one in found if one[1] > 2] and not [one for one in found if one[0] and one[1] > 2]

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 실제 로봇용 액션 서버를 이 터미널에서 실행한다. **요청이 오면 실제 로봇이 움직인다.**
-# 움직이기 전마다 이 터미널에서 Enter를 눌러야 하므로 ros2 launch나 백그라운드로 실행하지 않는다.
+# 모드 1은 Enter를 기다리지 않고 바로 움직인다. 움직이기 전마다 확인하려면 뒤에 -p real.ask:=true를 붙인다. 모드 2는 언제나 Enter를 기다린다.
+# Ctrl+C로 바로 멈출 수 있게 ros2 launch나 백그라운드로 실행하지 않는다.
 #
 # 사용법: bash scripts/robot_server.bash vision     모드 1(이현석 코드)
 #         bash scripts/robot_server.bash grasp      모드 2(정욱 씨 코드)

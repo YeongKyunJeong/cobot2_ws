@@ -24,7 +24,7 @@ URL, BASE = '/api/operator/robot/', '/dsr01/dsr_controller2/'
 
 
 class FakeDriver:
-    """요청한 속도로 목표까지 움직이고 move_stop에 멈추는 가짜 두산 드라이버다."""
+    """요청한 속도로 목표까지 움직이고 move_stop에 멈추는(부드러운 정지는 brake초 뒤) 가짜 두산 드라이버다."""
 
     def __init__(self):
         """홈에서 100mm쯤 떨어진 대기 상태로 시작한다."""
@@ -34,6 +34,8 @@ class FakeDriver:
         self.joints = np.radians([5.0, 10, 95, 0, 75, 5])
         self.state, self.mode, self.tcp, self.tool = 1, 1, 'GripperDA_v1', 'rg2'
         self.goal, self.speed, self.seen, self.stops, self.deaf = None, 0, [], 0, False
+        self.brake, self.until = 0.3, None      # 부드러운 정지가 끝날 시각
+        self.trapped = False    # 안전모드가 풀리지 않는지
         self.stuck, self.line = False, None     # line은 (시작 자세, 끝 자세, 걸리는 초, 시작 시각)이다.
         self.node, group = open_node('fake_doosan', read_config([])), ReentrantCallbackGroup()
         for name, (folder, kind) in SERVICES.items():
@@ -53,6 +55,13 @@ class FakeDriver:
 
     def tick(self):
         """목표 쪽으로 조금 움직이고 관절 값을 보낸다."""
+        slow = 1        # 부드럽게 멈추는 동안 남은 속도의 비율
+        if self.until:
+            slow = max(0, (self.until - time.monotonic()) / self.brake)
+            if self.line:       # 이미 간 만큼은 그대로 두고 앞으로 갈 빠르기만 줄인다.
+                self.line = *self.line[:3], self.line[3] + 0.02 * (1 - slow)
+            if not slow:
+                self.goal = self.line = self.until = None
         if self.line and not self.stuck:
             begin, end, seconds, at = self.line
             part = min(1, (time.monotonic() - at) / seconds)
@@ -66,7 +75,7 @@ class FakeDriver:
         elif self.goal is not None and not self.stuck:
             way = self.goal - self.joints
             far = np.abs(way).max()
-            self.joints = self.joints + way * min(1, self.speed * 0.02 / max(far, 1e-9))
+            self.joints = self.joints + way * min(1, self.speed * slow * 0.02 / max(far, 1e-9))
             if far < 1e-6:
                 self.goal = None
         names = ['joint_1', 'joint_2', 'joint_4', 'joint_5', 'joint_3', 'joint_6']
@@ -85,13 +94,19 @@ class FakeDriver:
             reply.info = self.tcp
         elif name == 'get_current_tool':
             reply.info = self.tool
+        elif name == 'set_robot_control' and not self.trapped:     # 정해진 상태에서 맞는 명령만 통한다.
+            self.state = {(5, 2): 1, (3, 3): 1, (9, 4): 8, (10, 5): 8, (8, 7): 1}.get((self.state, ask.robot_control), self.state)
         elif name == 'set_robot_mode':
             self.mode = ask.robot_mode
         elif name == 'get_current_posx':
             from std_msgs.msg import Float64MultiArray
             reply.task_pos_info = [Float64MultiArray(data=[*self.tip, 2.0])]
         elif name == 'move_stop' and not self.deaf:
-            self.goal, self.line, self.stops = None, None, self.stops + 1
+            self.stops += 1
+            if ask.stop_mode == 2 and self.goal is not None:
+                self.until = time.monotonic() + self.brake
+            else:
+                self.goal = self.line = self.until = None
         elif name == 'move_joint':
             assert self.mode == 1 and ask.sync_type == 1
             self.speed, self.goal = np.radians(ask.vel), np.radians(np.array(ask.pos))
@@ -221,7 +236,7 @@ def test_connection_reason_and_lock(desk):
         driver.close()
 
 
-@pytest.mark.parametrize('axis, index, least, most', [('X', 0, 15, 45), ('J1', None, 2, 8), ('RZ', None, 2, 8)])
+@pytest.mark.parametrize('axis, index, least, most', [('X', 0, 45, 135), ('J1', None, 6, 24), ('RZ', None, 6, 24)])
 def test_moves_only_while_held(driver, desk, axis, index, least, most):
     """누르는 동안 정한 방향으로만 움직이고, 떼면 곧 멈춘다."""
     client, _ = desk
@@ -250,10 +265,47 @@ def test_long_hold_and_lost_signal(driver, desk):
     start = driver.tip[2]
     assert press(client, 'Z', STEP_SECONDS + 2.5, speed='SLOW', release=False)['moving']
     lines = [ask for name, _, ask in driver.seen if name == 'move_line']
-    assert len(lines) >= 2 and driver.tip[2] - start > 10 * STEP_SECONDS
-    assert lines[0].pos[2] - start <= 10 * STEP_SECONDS + 0.01 and lines[0].vel[0] == 10
+    assert len(lines) >= 2 and driver.tip[2] - start > 30 * STEP_SECONDS
+    assert lines[0].pos[2] - start <= 30 * STEP_SECONDS + 0.01 and lines[0].vel[0] == 30
     until(lambda: driver.goal is None, 1.5)
     assert still(driver) and view(client)['moving'] == ''
+
+
+def test_release_is_soft_and_the_rest_is_quick(driver, desk):
+    """손을 떼면 부드러운 정지를 한 번만 보낸다. 신호가 끊기거나, 긴급 정지거나, 제때 서지 않으면 급히 세운다."""
+    client, _ = desk
+    turn_on(client)
+    robot = client.app.state.service.manual.robot
+
+    def modes(act, brake, release):
+        """X로 움직이다 act를 하고 멈출 때까지 보낸 정지 방법들을 반환한다."""
+        driver.brake, before = brake, len(driver.seen)
+        assert press(client, 'X', 0.5, release=release)['moving']
+        act()
+        until(lambda: driver.goal is None and not robot.halting, 3)
+        assert still(driver) and not robot.inhibited
+        return [ask.stop_mode for name, _, ask in driver.seen[before:] if name == 'move_stop']
+    assert modes(lambda: None, 0.5, True) == [2]
+    assert set(modes(lambda: None, 0.5, False)) == {1}
+    late = modes(lambda: None, 9, True)
+    assert late[0] == 2 and set(late[1:]) == {1}
+    driver.brake = 9
+    press(client, 'X', 0.5)
+    asked = time.monotonic()
+    assert send(client, 'stop').status_code == 200 and time.monotonic() - asked < 0.7
+    assert driver.goal is None and view(client)['locked']
+
+
+def test_fast_moves_at_the_set_speed(driver, desk):
+    """빠르게를 고르면 설정한 속도로 보내고, 손을 떼면 곧 선다."""
+    client, _ = desk
+    turn_on(client)
+    before = len(driver.seen)
+    assert press(client, 'X', 0.8, direction=-1, speed='FAST')['moving']
+    until(lambda: driver.goal is None, 3)
+    assert still(driver)
+    sent = [ask for name, _, ask in driver.seen[before:] if name == 'move_line']
+    assert sent and all(ask.vel[0] == pytest.approx(120) for ask in sent)
 
 
 def test_backend_death_is_bounded(driver, desk):
@@ -265,7 +317,7 @@ def test_backend_death_is_bounded(driver, desk):
     robot.halt = lambda: None                       # 정지를 보낼 백엔드가 사라진 것과 같다.
     press(client, 'X', 0.4, speed='SLOW', release=False)
     until(lambda: driver.goal is None, STEP_SECONDS + 2)
-    assert still(driver) and driver.tip[0] - start <= 10 * STEP_SECONDS + 0.5
+    assert still(driver) and driver.tip[0] - start <= 30 * STEP_SECONDS + 0.5
     del robot.halt
 
 
@@ -315,6 +367,37 @@ def test_emergency_stop_and_unlock(driver, desk):
     send(client, 'manual', on=False)
     count = driver.stops
     assert '비상정지' in send(client, 'stop').json()['detail'] and driver.stops == count
+
+
+def test_clear_safety(driver, desk, monkeypatch):
+    """수동 모드가 꺼져 있어도 안전모드를 풀고, 풀 수 없으면 까닭을 알린다. 이동 명령은 보내지 않는다."""
+    monkeypatch.setattr('assistant_hmi.real_robot.CLEAR_SECONDS', 1.5)
+    client, folder = desk
+    until(lambda: view(client)['available'])
+
+    def clear():
+        """해제를 누르고 거절된 까닭을 반환한다. 풀렸으면 빈 문자열이다."""
+        return send(client, 'clear').json().get('detail', '')
+    assert '이미 정상' in clear()
+    for state in (3, 5, 8, 9, 10):
+        driver.state = state
+        assert '안전모드 해제' in send(client, 'manual', on=True).json()['detail'] and not view(client)['on']
+        assert clear() == '' and driver.state == 1
+    driver.state = 6
+    assert '비상정지' in clear() and driver.state == 6
+    driver.state, driver.trapped = 8, True
+    before = len(driver.seen)
+    assert '풀리지 않았습니다' in clear() and '복구 모드' in clear()
+    assert [name for name, *_ in driver.seen[before:]].count('set_robot_control') == 2     # 누를 때마다 한 번만 보낸다.
+    driver.trapped = False
+    with (folder / 'robot.lock').open('a') as other:        # 다른 로봇 프로그램이 쓰는 중이다.
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert '다른 로봇 프로그램' in clear() and driver.state == 8
+    assert clear() == ''
+    turn_on(client)                                          # 잠금을 놓았으므로 켤 수 있다.
+    driver.state = 5
+    assert clear() == '' and view(client)['on'] and driver.mode == 1
+    assert not {'move_line', 'move_joint'} & {name for name, *_ in driver.seen}
 
 
 def test_teaching(driver, desk):

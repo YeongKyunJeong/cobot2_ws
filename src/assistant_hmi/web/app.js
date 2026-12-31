@@ -12,12 +12,15 @@ const ITEM_STATUS = { DONE: '완료', ACTIVE: '진행 중', WAITING: '대기', S
 // 요청 종류마다 학생에게 보여 줄 단계와, 각 단계에 해당하는 phase.
 const FLOWS = {
   GRADE: [['물러나기', 'EXECUTING'], ['촬영', 'OBSERVING'], ['채점', 'GRADING'], ['로봇 물러나기', 'RETREATING']],
-  SOLVE: [['문제 확인', 'OBSERVING', 'WAITING_USER'], ['풀이 만들기', 'SOLVING'], ['아크릴판에 쓰기', 'EXECUTING'], ['확인', 'VERIFYING']] };
+  SOLVE: [['문제 확인', 'OBSERVING', 'WAITING_USER'], ['풀이 만들기', 'SOLVING'], ['아크릴판에 쓰기', 'EXECUTING'], ['마무리', 'VERIFYING', 'RETREATING']] };
 
 let socket = null;
 let unsent = null;     // 응답을 받지 못한 요청. 다시 보낼 때 같은 번호를 쓴다.
 let sending = false;
 let grown = { task: '', names: [] };   // 방금 끝난 작업으로 단계가 오른 개념
+let chosenPage = { session: null, name: '' };  // 공부를 마친 뒤 고른 쪽
+let sheetTask = '';    // 풀이 대신 채점 결과를 펴 둔 풀이 작업. 새 풀이를 부탁하면 다시 풀이가 보인다.
+let blockedTask = '';  // 물건을 치워 달라는 창을 이미 띄운 작업
 let drawnChat = '';    // 마지막으로 그린 대화. 새 줄이 있을 때만 다시 그린다.
 let drawnSheet = '';   // 채점 표시를 그리는 움직임을 새 결과에서 한 번만 보이려고 기억한다.
 
@@ -113,15 +116,17 @@ function headline(view) {
   if (!view.task_id) {
     if (view.notice) return ['잠시 기다려 주세요', ''];
     if (view.desk_busy) return [view.message, '끝나면 바로 시작할 수 있어요.'];
-    return [`${state.student.name}님, 한 페이지를 풀어 볼까요?`, '다 풀면 “선생님, 다 풀었어요”라고 말해 주세요.'];
+    return [`${state.student.name}님, 한 페이지를 풀어 볼까요?`, ''];
   }
   if (view.prompt) return ['', ''];
   if (view.phase === 'BLOCKED') return [view.message, '작업이 멈췄어요. 로봇은 저절로 다시 움직이지 않아요.'];
   if (view.phase === 'CANCELING') return [view.message, '물건을 안전하게 내려놓는 동안 로봇이 움직일 수 있어요.'];
-  if (view.intent === 'GRADE' && view.phase === 'SUCCEEDED') {
+  if (view.intent === 'GRADE' && view.phase === 'SUCCEEDED' && view.grades.length) {
     const right = view.grades.filter(grade => grade.grade_state === 'CORRECT').length;
+    const unread = view.grades.filter(grade => grade.grade_state === 'UNCERTAIN').length;
     return [`${view.grades.length}문제 중 ${right}문제를 맞혔어요`, right === view.grades.length
-      ? '모두 맞혔어요. 다음 페이지로 가 볼까요?' : '다시 풀어 보고, 막히면 힌트를 부탁하세요.'];
+      ? '모두 맞혔어요. 다음 페이지로 가 볼까요?' : unread
+        ? `글씨를 읽지 못한 문제가 ${unread}개 있어요. 답을 또렷하게 쓰고 다시 채점해 주세요.` : '다시 풀어 보고, 막히면 힌트를 부탁하세요.'];
   }
   if (view.phase === 'SUCCEEDED' && (view.intent === 'PREPARE' || (view.intent === 'FETCH' && view.has_book))) return [view.message, '책을 펴고 한 페이지를 풀어 보세요.'];
   return [view.message, ''];
@@ -133,10 +138,21 @@ function pagesOf(rows, other) {
   return pages.length ? `${pages.join(', ')}쪽` : other;
 }
 
+/** 풀이를 보다가 돌아갈 채점 결과를 고른다. 풀이한 문제의 쪽을 마지막으로 채점한 것이며, 없으면 가장 최근에 채점한 쪽이다. */
+function gradedBefore(view) {
+  const graded = state.attempts.filter(item => !item.question);
+  const last = graded.find(item => view.page && item.page === view.page) ?? graded[0];
+  return last ? graded.filter(item => item.submitted_at === last.submitted_at) : [];
+}
+
 /** 답안지에 보여 줄 제목과 문항을 고른다. 채점한 결과가 없으면 지난번에 푼 페이지를 쓴다. */
 function sheetContent(view) {
   if (['GRADE', 'HINT'].includes(view.intent) && view.finished && view.grades.length) {
     return [pagesOf(view.grades, '채점 결과'), view.grades.map(grade => ({ ...grade, number: grade.problem_number, text: grade.problem_text }))];
+  }
+  if (view.intent === 'SOLVE' && sheetTask === view.task_id && !view.prompt) {
+    const rows = gradedBefore(view);
+    return [`${pagesOf(rows, '')} 채점 결과`.trim(), rows];
   }
   const last = state.attempts.find(item => !item.question);
   if (view.intent === 'CLEANUP' && view.finished) {
@@ -150,6 +166,45 @@ function sheetContent(view) {
   return [`지난번에 푼 ${pagesOf(rows, '문제')}`, rows];
 }
 
+/** 공부를 마친 뒤 여러 쪽을 풀었으면 고른 쪽의 문항만 남기고, 제목에 그 쪽에서 맞힌 수를 붙인다. 처음에는 첫 쪽을 보인다. */
+function onePage(view, title, rows) {
+  const name = row => (row.page ? `${row.page}쪽` : '그 밖의 문제'), pages = [...new Set(rows.map(name))];
+  if (chosenPage.session !== view.session_id || !['전체', ...pages].includes(chosenPage.name)) chosenPage = { session: view.session_id, name: pages[0] };
+  renderPages(pages.length > 1 ? ['전체', ...pages] : []);
+  if (pages.length < 2) return [title, rows];
+  const shown = chosenPage.name === '전체' ? rows : rows.filter(row => name(row) === chosenPage.name);
+  const right = shown.filter(row => row.grade_state === 'CORRECT').length;
+  return [`${title} · ${chosenPage.name} ${shown.length}문제 중 ${right}문제 맞힘`, shown];
+}
+
+/** 쪽을 고르는 버튼을 그린다. 고를 것이 없으면 숨긴다. */
+function renderPages(names) {
+  const box = $('sheet-pages');
+  box.hidden = !names.length;
+  if ([...box.children].map(button => button.textContent).join() !== names.join()) {
+    box.replaceChildren(...names.map(name => {
+      const button = make('button', name, 'tag');
+      button.onclick = () => { chosenPage.name = name; render(); };
+      return button;
+    }));
+  }
+  [...box.children].forEach(button => button.setAttribute('aria-pressed', String(button.textContent === chosenPage.name)));
+}
+
+/** 지금 하기 알맞은 말의 묶음을 고른다. 추천일 뿐이며 다른 말도 언제든 할 수 있다. */
+function nextStep(view) {
+  if (!view.task_id || view.phase !== 'SUCCEEDED') return 'START';
+  if (view.intent === 'GRADE') return view.grades.some(grade => grade.grade_state !== 'CORRECT') ? 'STUCK' : 'END';
+  return { CLEANUP: 'START', RETURN: 'START' }[view.intent] ?? 'DONE';
+}
+
+/** 말하는 방법에서 지금 할 말을 눈에 띄게 하고, 틀린 문제가 있으면 그 번호로 예를 든다. */
+function renderGuide(view) {
+  const step = nextStep(view), wrong = (view.grades ?? []).find(grade => grade.grade_state !== 'CORRECT');
+  document.querySelectorAll('.say').forEach(box => box.classList.toggle('now', box.dataset.step === step));
+  document.querySelectorAll('.which').forEach(spot => { spot.textContent = wrong?.problem_number || '3'; });
+}
+
 /** 현재 작업의 질문, 채점 결과, 해설, 물건 상태를 공부 화면에 표시한다. */
 function renderStage(view) {
   const running = !!view.task_id && !view.finished, solving = view.intent === 'SOLVE';
@@ -158,12 +213,13 @@ function renderStage(view) {
   $('request').textContent = view.request_text ? `“${view.request_text}”` : '';
   $('message').textContent = title;
   $('message-note').textContent = note;
+  $('call').hidden = !!view.task_id || !!view.notice || view.desk_busy;
   $('grown').hidden = running || !grown.names.length || grown.task !== view.task_id;
   $('grown').textContent = grown.names.join(',  ');
 
   const flow = running ? FLOWS[view.intent] ?? [] : [];
   // 풀이가 나오기 전의 로봇 동작은 판서가 아니라 촬영 자세로 가는 것이다.
-  const phase = solving && view.phase === 'EXECUTING' && !view.check_state ? 'OBSERVING' : view.retreating ? 'RETREATING' : view.phase;
+  const phase = view.filming || solving && view.phase === 'EXECUTING' && !view.check_state ? 'OBSERVING' : view.retreating ? 'RETREATING' : view.phase;
   const now = flow.findIndex(step => step.includes(phase));
   $('flow').hidden = !flow.length || now < 0;
   $('flow').replaceChildren(...flow.map(([name], index) => {
@@ -192,15 +248,13 @@ function renderStage(view) {
     return row;
   }));
 
-  const [sheetTitle, found] = sheetContent(view);
+  const sheet = sheetContent(view);
+  if (view.intent !== 'CLEANUP') renderPages([]);
+  const [sheetTitle, found] = view.intent === 'CLEANUP' ? onePage(view, ...sheet) : sheet;
   // 두 쪽을 함께 풀었으면 같은 번호가 헷갈리지 않게 문항마다 쪽수를 붙인다.
   const mixed = new Set(found.map(row => row.page)).size > 1;
   const rows = found.map(row => ({ ...row, pageNote: mixed && row.page ? `${row.page}쪽` : '' }));
   $('grades').hidden = !rows.length;
-  // 아직 보여 줄 결과가 없는 학생에게는 말하는 방법을 넓은 자리에 크게 보여 준다.
-  const empty = !rows.length && !view.task_id && !view.desk_busy;
-  if (empty !== $('stage').contains($('guide'))) (empty ? $('stage').append($('guide')) : $('ask-form').after($('guide')));
-  if (empty) $('guide').open = true;
   $('grades-title').textContent = sheetTitle;
   const content = JSON.stringify(rows);
   if (drawnSheet !== content) {
@@ -209,7 +263,12 @@ function renderStage(view) {
     drawnSheet = content;
   }
 
-  $('solution').hidden = !solving || !view.problem_text || !!view.prompt || view.phase === 'CANCELED';
+  // 풀이와 채점 결과를 오간다. 화면만 바꾸며 로봇이 하던 일은 그대로 이어진다.
+  const showing = solving && rows.length > 0;
+  $('swap').hidden = !solving || !!view.prompt || !gradedBefore(view).length;
+  $('swap').textContent = !showing ? '← 채점 결과로 돌아가기' : view.problem_number ? `${view.problem_number}번 풀이 보기 →` : '풀이로 돌아가기 →';
+  $('swap').onclick = () => { sheetTask = showing ? '' : view.task_id; render(); };
+  $('solution').hidden = !solving || showing || !view.problem_text || !!view.prompt || view.phase === 'CANCELED';
   if (!$('solution').hidden) renderSolution(view);
 
   $('stop').hidden = !view.can_cancel;
@@ -219,6 +278,32 @@ function renderStage(view) {
   const done = view.intent === 'CLEANUP' && view.finished && rows.length > 0;
   document.querySelector('.grade-button').classList.toggle('primary', !done);
   $('summary').hidden = view.intent !== 'CLEANUP' || !view.finished || !rows.length;
+}
+
+const RED_BOX = ' 사진에서 빨간 선으로 두른 물건을 옮겨 주세요.';
+/** 막힌 곳마다 창의 제목, 까닭, 사진이 있을 때 덧붙일 말. */
+const BLOCKS = {
+  PATH: () => ({ title: '물건을 치워 주세요', why: '로봇이 지나갈 길이 막혀서 멈췄어요.', what: RED_BOX }),
+  PLACE: () => ({ title: '물건을 놓을 자리를 비워 주세요', why: '놓을 자리에 다른 물건이 있어서 로봇이 멈췄어요.', what: '' }),
+  BESIDE: item => ({ title: `${item} 옆을 비워 주세요`, why: `${item} 바로 옆에 다른 물건이 있어서 로봇이 집지 못했어요.`, what: RED_BOX }),
+  CUP: () => ({ title: '펜을 조금 옮겨 주세요', why: '펜이 연필꽂이에 너무 붙어 있어서 로봇이 집지 못했어요. 연필꽂이에서 조금 떼어 놓아 주세요.', what: '' }),
+};
+
+/** 로봇의 길이나 집을 물건의 옆이 막히면 물건을 치워 달라는 창을 작업마다 한 번 띄운다. 새 작업이 시작되면 닫는다. */
+function renderBlocked(view) {
+  const box = $('blocked'), { blocked, task_id } = view;
+  if (!blocked) { if (box.open) box.close(); return; }
+  const { title, why, what } = BLOCKS[blocked.kind](blocked.item);
+  $('blocked-title').textContent = title;
+  $('blocked-figure').hidden = !blocked.photo;
+  $('blocked-text').textContent = why + (blocked.photo ? what : '');
+  $('blocked-caption').textContent = view.mode === 'MOCK' ? '모의 실행이라 그린 그림이에요' : '로봇이 방금 본 책상이에요';
+  const photo = `/api/tasks/${task_id}/blocked.jpg`;
+  if (blocked.photo && $('blocked-photo').getAttribute('src') !== photo) $('blocked-photo').src = photo;
+  if (blockedTask === task_id) return;
+  blockedTask = task_id;
+  box.returnValue = '';
+  if (!box.open) box.showModal();
 }
 
 /** 읽은 문제와 검산을 통과한 단계별 해설을 표시한다. */
@@ -243,7 +328,6 @@ function renderChat(lines) {
   const box = $('chat-lines'), content = JSON.stringify(lines);
   $('chat').hidden = !lines.length;
   if (drawnChat === content) return;
-  if (!drawnChat || drawnChat === '[]') $('guide').open = !lines.length;
   const follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 8, seen = box.lastChild?.dataset.id ?? 0;
   drawnChat = content;
   box.replaceChildren(...lines.map(({ id, who, text }) => {
@@ -274,7 +358,7 @@ function render() {
   $('ask').hidden = !view || busy;
   showVoice(online ? view?.voice : null);
   showDevices(online ? view?.devices : null);
-  if (view) { renderStage(view); renderChat(view.chat ?? []); }
+  if (view) { renderStage(view); renderGuide(view); renderChat(view.chat ?? []); renderBlocked(view); }
   if (page === 'records') renderRecords();
 }
 
@@ -295,6 +379,7 @@ $('voice').onsubmit = event => {
 };
 $('cancel').onclick = () => attempt(() => api(`tasks/${state.view.task_id}/cancel`, {}));
 $('scenario').onchange = event => attempt(() => api('mock/scenario', { name: event.target.value }));
+$('blocked').onclose = () => { if ($('blocked').returnValue === 'again' && state.view.blocked) ask(state.view.request_text); };
 $('zoom').onclick = () => { $('big').querySelector('p').textContent = state.view.problem_text; $('big').showModal(); };
 $('account').onclick = () => $('account-box').showModal();
 // 새로고침해 화면과 입력란에 남은 이전 학생의 내용을 모두 없앤다.
@@ -305,4 +390,6 @@ $('logout').onclick = () => attempt(async () => {
 });
 
 // 새로고침했을 때 이미 로그인했으면 바로 복원한다.
-api('me').then(enter, () => openGate(enter));
+// 로그인하면 새로고침해 처음 화면부터 시작한다.
+history.scrollRestoration = 'manual';
+api('me').then(enter, () => openGate(() => location.reload()));

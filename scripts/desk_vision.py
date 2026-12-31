@@ -11,7 +11,7 @@
         .venv/bin/python scripts/desk_vision.py pen_return hover   책상의 펜을 찾아 그 위 10 cm까지만 갔다가 HOME. 집지 않는다
         .venv/bin/python scripts/desk_vision.py pen_return cycle   책상의 펜을 찾아 집기 -> 기울여 연필꽂이에 놓기 -> HOME
 
-HOME에서 집게를 연 채 시작하며 로봇이 움직인다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
+HOME에서 집게를 연 채 시작하며 로봇이 움직인다. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 보는 방법과 재는 방법은 eraser_vision.py, 지우는 동작은 board_erase.py, 펜을 꺼내고 꽂는 동작은 pen_pick.py를 그대로 쓴다.
 높이는 저장한 값으로 고정한다. 보드 지우개를 잡은 채 멈추면 board_erase.py finish로 돌려놓는다.
 """
@@ -36,7 +36,7 @@ ask = pen_pick.common.ask
 CUP = dict(xy=(319., -88.), top=95., wide=74.)  # 연필꽂이 가운데, 높이, 지름(mm). 팀 scene.yaml에서 잰 값이다.
 CUP_MOVED_MM = 25.  # 연필꽂이가 이보다 옮겨져 있으면 집지 않는다. 펜을 꽂는 자리는 고정이기 때문이다.
 PEN_MM = (133., 11.)  # 펜의 길이와 굵기
-HELD_MM = 4.2       # 펜을 잡고 닫은 폭이 이보다 작으면 빈손이다. 잡았을 때 4.8~7.4, 빠졌을 때 3.7, 빈손일 때 2.7 mm였다.
+HELD_MM = pen_pick.HELD_MM  # 4.2. 펜을 잡고 닫은 폭이 이보다 작으면 빈손이다. 잡았을 때 4.8~7.4, 빠졌을 때 3.7, 빈손일 때 2.7 mm였다.
 PEN_LOW_MM = 8.     # 연필꽂이 안에서 펜 아래 끝의 높이
 # 펜을 저장한 자리에 처음과 같은 방향으로 놓으려고 놓는 곳 위에서 손목을 두 번에 나눠 돌리는 순서. 나머지는 pen_pick.STEPS와 같다.
 TURN_STEPS = (
@@ -177,7 +177,7 @@ class NearWrist:
 def cup_plan(arm, home, poses, ref, now, view=None):
     """기준에서 펜 윗부분이 옮겨지고 기댄 방향이 돌아간 만큼 저장한 잡는 자세를 옮겨 한 사이클을 검사한다.
 
-    집게는 180도 돌아도 같으므로 덜 도는 쪽을 먼저 해 본다. 손목이 너무 돌면 최대 45도 덜 돌려 잡는다.
+    집게는 180도 돌아도 같으므로 덜 도는 쪽을 먼저 해 본다. 막히면 최대 45도 덜 돌려 잡는다.
     펜보다 덜 돌려 잡은 만큼 놓는 곳에서 손목을 돌려, 펜이 저장한 자리에 처음과 같은 방향으로 놓이게 한다.
     (위치와 관절, 실행할 순서)를 반환한다.
     """
@@ -194,16 +194,24 @@ def cup_plan(arm, home, poses, ref, now, view=None):
         pose[3] = (pose[3]+angle+180) % 360-180
         changed = dict(poses, pen_grasp=saved(pose), pen_lift=saved(raised(pose, high[2]-low[2])))
         rest = (angle-real+180) % 360-180        # 놓는 곳에서 더 돌릴 각도
-        names, steps = pen_pick.NAMES, pen_pick.STEPS
+        ways = [(pen_pick.NAMES, pen_pick.STEPS)]
         try:
             if abs(rest) > 1:
-                names, steps = (*names, 'carry_half'), TURN_STEPS
                 changed.update(pen_carry=turned(poses['pen_carry'], rest), pen_place=turned(poses['pen_place'], rest))
-                # 손목이 도는 양의 절반이 되는 방향에서 한 번 쉰다. 집게가 아래를 보므로 손목(6축)은 수직축과 반대로 돈다.
+                # 한 번에 못 돌면 손목이 도는 양의 절반에서 한 번 쉰다. 집게가 아래를 보므로 손목(6축)은 수직축과 반대로 돈다.
                 first, last = (reach(arm, home, np.array(changed[k]['tcp_base_mm_deg'], float))[5] for k in ('pen_lift', 'pen_carry'))
                 changed['pen_carry_half'] = turned(changed['pen_carry'], (last-first)/2)
-            with ev.log_only():
-                points, steps = ev.plan_from(arm, home, changed, names, steps, view=view)
+                ways.append(((*pen_pick.NAMES, 'carry_half'), TURN_STEPS))
+            points = None
+            for names, steps in ways:
+                try:
+                    with ev.log_only():
+                        points, steps = ev.plan_from(arm, home, changed, names, steps, view=view)
+                    break
+                except ValueError as error:
+                    reasons.append(str(error))
+            if points is None:
+                continue
         except ValueError as error:
             reasons.append(str(error))
             continue
@@ -501,7 +509,7 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('thing', choices=tuple(KINDS))
     parser.add_argument('stage', choices=('ref', 'hover', 'cycle'))
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    pen_pick.common.add_auto(parser)
     parser.add_argument('--camera', default=CAMERA)
     args = parser.parse_args()
     kind, board = KINDS[args.thing], args.thing == 'board'
@@ -556,9 +564,6 @@ def main():
             hand = RG2(node, cfg)
             _, _, width = hand.read()
             require(width > 90, f'집게가 {width} mm로 닫혀 있음. 잡은 것을 받치고 gripper.py open으로 먼저 여세요')
-            if args.auto:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             eye = ev.Eye(node, args.camera, 0 if cup else ev.FRAMES)
             look = looker(kind)
             making = args.stage == 'ref'

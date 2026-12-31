@@ -64,7 +64,7 @@ class RosTaskManager:
             from assistant_interfaces.srv import RecoverTask
             self.services['recover'] = self.node.create_client(RecoverTask, settings['recover_service'])
         except ImportError:
-            pass    # 작업 관리자 담당이 만들 예정이다. 화면에는 복구 서비스 미연결로 표시한다.
+            pass    # 팀 인터페이스가 옛 빌드다. 화면에는 복구 서비스 미연결로 표시한다.
         for kind, topic, receive in (
                 (TaskState, 'state_topic', self._on_task),
                 (RobotState, 'robot_topic', lambda state: self._on_equipment('robot', state)),
@@ -273,8 +273,8 @@ class RosTaskManager:
                 self.service.notify()
             return
         before, self.state = self.state, state
-        if state['phase'] != 'BLOCKED' or state['stage'] not in (OPENING, HOMING):
-            self.recovering = False    # 작업이 끝났거나 복구가 중단됐다.
+        # 작업이 끝났거나 복구가 중단됐으면 풀린다. 다른 곳에서 요청한 복구도 진행 중으로 본다.
+        self.recovering = state['phase'] == 'BLOCKED' and state['stage'] in (OPENING, HOMING)
         if is_open(before) and state['task_id'] != before['task_id']:
             # 작업 관리자는 작업을 저장하지 않으므로 다시 켜지면 하던 작업의 결과를 알 수 없다.
             self.service.on_state({

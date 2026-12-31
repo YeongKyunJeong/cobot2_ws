@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""저장한 자세에서 책을 잡아 옮겨 놓는 시험. 움직이기 전마다 Enter를 기다리며, --auto면 기다리지 않는다.
+"""저장한 자세에서 책을 잡아 옮겨 놓는 시험. Enter를 기다리지 않고 이어서 움직이고, --ask면 움직이기 전마다 기다린다.
 
 사용법: python3 scripts/book_pick.py plan    계산만. 이동 없음
         python3 scripts/book_pick.py open    팔은 그대로 두고 그리퍼만 96 mm로 연다
@@ -13,7 +13,6 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
-import time
 
 import numpy as np
 import yaml
@@ -115,14 +114,21 @@ def plan(arm, cfg, home, poses, start=None):
     return points
 
 
-AUTO = False  # --auto를 주면 True. 확인 입력만 건너뛰고 위치, 관절, 파지 검사는 그대로 한다.
+AUTO = False  # main이 True로 바꾼다. --ask면 False다. 확인 입력만 건너뛰고 위치, 관절, 파지 검사는 그대로 한다.
 
 
 def report(kind, **values):
     """진행 상황을 알리는 자리. 평소에는 아무 일도 하지 않고, 로봇 서버가 켠 action_bridge.py가 자기 함수로 바꾼다.
 
-    grasping 집으러 감, closing 닫기 시작, held 잡음 확인, placing 놓으러 내려감, released 열어서 놓음, leaving 빈손으로 빠짐
+    grasping 집으러 감, closing 닫기 시작, held 잡음 확인, placing 놓으러 내려감, released 열어서 놓음, leaving 빈손으로 빠짐,
+    in_place 물건이 이미 목적지에 있어 옮기지 않음
     """
+
+
+def add_auto(parser):
+    """--ask를 주면 움직이기 전마다 Enter를 기다린다. 안 주면 이어서 움직인다(2026-12-31). --auto는 전에 쓰던 명령도 되게 남겨 두었다."""
+    parser.add_argument('--ask', dest='auto', action='store_false', help='움직이기 전마다 Enter를 기다린다')
+    parser.add_argument('--auto', action='store_true', default=True, help='안 붙여도 같다')
 
 
 def ask(text):
@@ -278,7 +284,7 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('stage', choices=('plan', 'open', 'pick', 'cycle', 'resume', 'back', 'home'))
     parser.add_argument('--pose', default='book_grasp_rough')
-    parser.add_argument('--auto', action='store_true', help='Enter를 기다리지 않고 이어서 움직인다')
+    add_auto(parser)
     args = parser.parse_args()
     global AUTO
     AUTO = args.auto
@@ -314,9 +320,6 @@ def main():
                 print('열림', hand.read())
                 return
             require(arm.call('system/get_robot_mode', srv.GetRobotMode).robot_mode == 1, '자동 모드가 아님')
-            if AUTO:
-                print('3초 뒤 자동으로 움직입니다. 멈추려면 Ctrl+C, 위험하면 비상정지', flush=True)
-                time.sleep(3)
             dict(pick=pick, cycle=cycle, resume=resume, back=back, home=return_home)[args.stage](arm, hand, cfg, points)
         except (KeyboardInterrupt, EOFError):
             raise SystemExit('\n작업자가 멈춤')

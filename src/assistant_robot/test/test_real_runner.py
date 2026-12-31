@@ -31,11 +31,11 @@ ZONES = {'math_book': ('bookshelf', 'desk_book'), 'pen': ('pencil_cup', 'desk_pe
          'eraser': ('eraser_tray', 'desk_eraser')}
 STAGES = ['OBSERVING', 'GRASPING', 'MOVING', 'PLACING', 'VERIFYING', 'RETREATING']
 COMMANDS = {
-    ('vision', 'FETCH_ITEM', 'math_book'): 'route_run.py book --go-home',
-    ('vision', 'FETCH_ITEM', 'pen'): 'route_run.py pen --go-home',
-    ('vision', 'RETURN_ITEM', 'pen'): 'route_run.py pen_return --go-home',
-    ('vision', 'FETCH_ITEM', 'eraser'): 'route_run.py eraser --go-home',
-    ('vision', 'RETURN_ITEM', 'eraser'): 'route_run.py eraser_return --go-home',
+    ('vision', 'FETCH_ITEM', 'math_book'): 'route_run.py book --go-home --auto',
+    ('vision', 'FETCH_ITEM', 'pen'): 'route_run.py pen --go-home --auto',
+    ('vision', 'RETURN_ITEM', 'pen'): 'route_run.py pen_return --go-home --auto',
+    ('vision', 'FETCH_ITEM', 'eraser'): 'route_run.py eraser --go-home --auto',
+    ('vision', 'RETURN_ITEM', 'eraser'): 'route_run.py eraser_return --go-home --auto',
     ('grasp', 'FETCH_ITEM', 'math_book'): 'mode2.py book fetch',
     ('grasp', 'FETCH_ITEM', 'pen'): 'mode2.py pen fetch',
     ('grasp', 'RETURN_ITEM', 'pen'): 'mode2.py pen return',
@@ -45,6 +45,8 @@ COMMANDS = {
 
 def make_job(operation, item):
     """시험용 Job을 만든다."""
+    if operation == 'RECOVER':
+        return Job(operation, '', '', '', '', 'task-1', 'step-1')
     zones = ZONES[item] if operation == 'FETCH_ITEM' else ZONES[item][::-1]
     return Job(operation, item, f'{item}-1', *zones, 'task-1', 'step-1')
 
@@ -76,12 +78,12 @@ class Devices:
 class Stage:
     """임시 작업공간과 가상 터미널에서 RealRunner를 돌리는 시험 객체."""
 
-    def __init__(self, root, mode):
+    def __init__(self, root, mode, ask):
         """대체 프로그램을 설치하고 실행부를 만든다."""
         self.root, self.stages, self.log = root, [], []
         self.master, self.slave = os.openpty()
         settings = {**load_settings(HERE.parent)['real'], 'workspace': str(root),
-                    'python': sys.executable}
+                    'python': sys.executable, 'ask': ask}
         logger = SimpleNamespace(info=self.log.append, warning=self.log.append)
         self.devices = Devices(root)
         self.runner = RealRunner(mode, settings, SimpleNamespace(get_logger=lambda: logger),
@@ -141,10 +143,10 @@ def stage(tmp_path, monkeypatch):
     fake_programs.install(REPO, tmp_path)
     opened = []
 
-    def run(mode='vision', scene=''):
-        """실행부 하나를 연다. scene은 대체 장비가 재현할 상황이다."""
+    def run(mode='vision', scene='', ask=False):
+        """실행부 하나를 연다. scene은 대체 장비가 재현할 상황이고, ask는 모드 1도 Enter를 기다리게 한다."""
         monkeypatch.setenv('SCENE', scene)
-        opened.append(Stage(tmp_path, mode))
+        opened.append(Stage(tmp_path, mode, ask))
         return opened[-1]
     yield run
     for item in opened:
@@ -187,20 +189,34 @@ def test_each_task_runs_once(stage, mode, operation, item):
 
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])
 def test_never_runs(stage, mode):
-    """책 반납, 다른 방식으로 가져온 물건, 가져온 기록이 없는 물건은 프로그램을 실행하지 않는지 본다."""
+    """책 반납과 다른 방식으로 가져온 물건은 프로그램을 실행하지 않는지 본다."""
     test = stage(mode)
     assert test.runner.unsupported(make_job('RETURN_ITEM', 'math_book'))
     other = {'vision': 'grasp', 'grasp': 'vision'}[mode]
-    for brought in (real_runner.MODES[other], None):
-        if brought:
-            test.runner.programs.remember('pen_fetch', brought)
-        else:
-            (test.root / 'log/robot_mode.json').unlink()
-        result = test.run('RETURN_ITEM', 'pen')
-        assert (result.code, result.stopped) == ('RETURN_MODE_MISMATCH', True)
-        assert 'pen' in result.detail and mode in result.detail
-        assert (other if brought else '기록이 없습니다') in result.detail
+    test.runner.programs.remember('pen_fetch', real_runner.MODES[other])
+    result = test.run('RETURN_ITEM', 'pen')
+    assert (result.code, result.stopped) == ('RETURN_MODE_MISMATCH', True)
+    assert all(word in result.detail for word in ('pen', mode, other))
     assert not test.calls and not test.stages
+
+
+@pytest.mark.parametrize('mode', ['vision', 'grasp'])
+def test_return_without_record(stage, mode):
+    """가져온 기록이 없는 물건도 지금 방식으로 찾아 돌려놓는지 확인한다."""
+    test = stage(mode)
+    assert not test.runner.programs.last_modes()
+    assert test.run('RETURN_ITEM', 'pen').code == 'OK', test.log
+    assert test.programs == [f"{COMMANDS[mode, 'RETURN_ITEM', 'pen']} --camera /camera/camera"]
+
+
+@pytest.mark.parametrize('operation', ['RETURN_ITEM', 'FETCH_ITEM'])
+def test_already_in_place(stage, operation):
+    """지우개가 이미 목적지에 있으면 집지 않고, 실패와 다른 코드로 알리는지 확인한다."""
+    test = stage('vision', 'in_place')
+    result = test.run(operation, 'eraser')
+    assert (result.code, result.stopped) == ('ALREADY_IN_PLACE', True), (result, test.log)
+    assert '이미' in result.detail and 'close' not in test.calls
+    assert test.runner.status().problem() is None and not test.runner.programs.last_modes()
 
 
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])
@@ -228,7 +244,7 @@ def skip_retry(text):
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])
 def test_cancel_while_asking(stage, mode):
     """Enter를 기다리는 동안 취소하면 움직이지 않고 끝나고, 무엇을 기다리는지 상태에 나오는지 본다."""
-    test = stage(mode)
+    test = stage(mode, ask=True)
     shown = []
 
     def canceled():
@@ -259,15 +275,26 @@ def test_cancel_while_moving(stage, mode, when):
 @pytest.mark.parametrize('mode', ['vision', 'grasp'])
 def test_input_ends(stage, mode):
     """확인 입력이 끝나면(EOF) 취소와 구분해 알리고 움직이지 않는지 확인한다."""
-    test = stage(mode)
+    test = stage(mode, ask=True)
     result = test.run('FETCH_ITEM', 'pen', key=b'\x04')
     assert (result.code, result.stopped) == ('OPERATOR_STOPPED', True)
     assert '확인 입력이 끝나' in result.detail and 'close' not in test.calls
 
 
+def test_moves_without_enter(stage):
+    """모드 1은 아무것도 누르지 않아도 끝까지 가고, 설정을 켜면 전처럼 Enter를 기다리는지 본다."""
+    assert load_settings(HERE.parent)['real']['ask'] is False
+    test = stage()
+    result = test.run('FETCH_ITEM', 'pen', key=b'')
+    assert result.code == 'OK' and not [line for line in test.log if 'Enter' in line], test.log
+    test = stage(ask=True)
+    assert test.run('FETCH_ITEM', 'pen').code == 'OK' and [line for line in test.log if 'Enter' in line]
+    assert test.programs[-1].startswith('route_run.py pen --go-home --ask')
+
+
 def test_early_enter_is_ignored(stage):
     """실행 전에 눌러 둔 Enter로 로봇이 움직이지 않는지 확인한다."""
-    test = stage()
+    test = stage(ask=True)
     os.write(test.master, b'\n\n\n')
     end = time.monotonic() + 1.5
     result = test.run('FETCH_ITEM', 'pen', key=b'',
@@ -442,3 +469,31 @@ def test_script_checks_mode():
     """실행 스크립트가 제어 방식을 빠뜨리면 기본값으로 시작하지 않는지 확인한다."""
     done = subprocess.run(['bash', str(REPO / 'scripts/robot_server.bash')], capture_output=True)
     assert done.returncode == 2
+
+
+@pytest.mark.parametrize('mode', ['vision', 'grasp'])
+def test_recover(stage, mode):
+    """물건을 든 채 멈춘 뒤에도 Enter 없이 집게를 열고 홈으로 가며, 가져온 방식 기록은 그대로인지 확인한다."""
+    test = stage(mode)
+    (test.root / 'hand.json').write_text('[25.0, true]')
+    test.runner.held_id = 'pen-1'
+    before = test.runner.status()
+    assert before.problem()[0] == 'GRIP_UNCERTAIN' and before.problem(True) is None
+    result = test.run('RECOVER', '', key=b'')
+    assert (result.code, result.stopped) == ('OK', True), (result, test.log)
+    assert test.programs == ['recover_home.py run'] and test.stages == ['RECOVER_OPEN', 'RECOVER_HOME']
+    assert test.calls[1:] == ['open', 'move', 'home']
+    after = test.runner.status()
+    assert after.problem() is None and (after.gripper_state, after.held_object_id) == ('OPEN', '')
+    assert test.runner.programs.last_modes() == {}
+
+
+def test_recover_does_not_move_unless_opened(stage):
+    """집게가 열린 것을 확인하지 못하면 홈으로 가지 않고, 들고 있던 물건을 잊지 않는지 확인한다."""
+    test = stage(scene='stuck')
+    (test.root / 'hand.json').write_text('[25.0, true]')
+    test.runner.held_id = 'pen-1'
+    result = test.run('RECOVER', '', key=b'')
+    assert result.code == 'GRIP_UNCERTAIN' and 'not confirmed' in result.detail
+    assert 'move' not in test.calls and test.stages == ['RECOVER_OPEN']
+    assert test.runner.status().held_object_id == 'pen-1'

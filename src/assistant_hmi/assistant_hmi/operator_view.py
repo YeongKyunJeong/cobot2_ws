@@ -2,7 +2,8 @@
 
 입력은 LearningService의 상태, 출력은 JSON으로 보낼 dict다. 학생 정보와 해설은 관리자 앱에서 쓰지 않으므로 넣지 않는다.
 """
-from .messages import ITEM_INTENTS, ROBOT_CODES, SERVER_CODES, error_source, item_statuses
+from .messages import ITEM_INTENTS, ROBOT_CODES, SERVER_CODES, error_source, is_in_place, item_statuses
+from .path_block import can_clear, is_blocked
 from .records import FINAL_PHASES
 from .recovery import is_recovered, recovery_view
 
@@ -15,7 +16,8 @@ STEPS = {
               {'EXECUTING': 1, 'OBSERVING': 2, 'GRADING': 3, 'RETREATING': 4}),
     'HINT': (('요청 접수', '힌트 안내'), {'GRADING': 1}),
     'SOLVE': (('요청 접수', '교재 판독 · 확인', '풀이 검산', '판서', '반납 · 확인'),
-              {'OBSERVING': 1, 'WAITING_USER': 1, 'SOLVING': 2, 'EXECUTING': 3, 'VERIFYING': 4})}
+              {'OBSERVING': 1, 'WAITING_USER': 1, 'SOLVING': 2, 'EXECUTING': 3, 'VERIFYING': 4,
+               'RETREATING': 4})}
 WAITING = {'WAITING_USER': '학생이 질문에 답하기를 기다리고 있습니다',
            'CANCELING': '로봇이 멈췄다는 확인을 기다리고 있습니다',
            'BLOCKED': '현장 확인을 기다리고 있습니다'}
@@ -24,7 +26,7 @@ GUIDES = {
                    '안전 정지를 푼 뒤 아래에서 복구를 실행하세요.',
     'OPERATOR_STOP': '관리자가 긴급 정지했습니다. 주변을 확인하고 정지를 푼 뒤 아래에서 복구를 실행하세요.',
     'RECOVERY_FAILED': '복구가 끝나지 않아 보류를 유지합니다. 로봇 주변과 그리퍼를 확인한 뒤 다시 실행하세요.',
-    'PAGE_UNREADABLE': '두 번 촬영했지만 읽지 못했습니다. 책 위치와 조명, 카메라 초점을 확인하세요.',
+    'PAGE_UNREADABLE': '촬영했지만 문제를 읽지 못했습니다. 책 위치와 조명, 카메라 초점을 확인하세요.',
     'CHECK_FAILED': '풀이 검산에 실패해 판서하지 않았습니다. 판독한 식이 교재와 같은지 확인하세요.',
     'UNKNOWN_INTENT': '요청의 뜻을 알 수 없었습니다. 학생에게 다시 요청하도록 안내하세요.',
     'INTERNAL_ERROR': '프로그램 오류입니다. 백엔드 로그를 확인하세요.',
@@ -40,6 +42,14 @@ GUIDES = {
     'BOOK_STATE_UNKNOWN': '책이 닫혔는지 확인하지 못했습니다. 책을 닫고 다시 요청하세요.',
     'STALE_OBSERVATION': '관측이 요청과 맞지 않아 쓰지 않았습니다. 다시 요청하세요.',
     'ZONE_UNKNOWN': '놓을 곳이 비었는지 확인하지 못했습니다. 카메라 시야를 가리는 것이 있는지 확인하세요.',
+    'OPERATOR_STOPPED': '로봇 PC에서 작업자가 멈췄거나 Enter 확인이 끊겼습니다. 주변을 확인한 뒤 다시 요청하세요.',
+    'MOTION_INHIBITED': '로봇의 움직임이 막혀 있습니다. 로봇 서버 터미널에 나온 이유를 확인하세요.',
+    'RETURN_MODE_MISMATCH': '가져올 때와 다른 제어 방식이라 놓은 자리를 알 수 없습니다. 같은 방식으로 다시 켜거나 직접 정리하세요.',
+    'SCAN_FAILED': '페이지 촬영을 마치지 못했습니다. 촬영 프로그램(page_scan_wait.py)의 화면을 확인하세요.',
+    'UNSUPPORTED_GLYPH': '로봇이 쓸 수 없는 글자가 풀이에 있어 판서하지 않았습니다. 로봇 고장이 아닙니다.',
+    'BOARD_BOUNDS_EXCEEDED': '풀이가 보드보다 길어 판서하지 않았습니다. 로봇 고장이 아닙니다.',
+    'SPEAK_FAILED': '안내를 말하지 못해 로봇을 움직이지 않았습니다. 음성 노드와 스피커를 확인하세요.',
+    'AUDIO_ERROR': '소리를 내지 못했습니다. 음성 노드와 스피커를 확인하세요.',
     'CAMERA_UNAVAILABLE': '카메라 영상이 오지 않습니다. 카메라 노드와 USB 연결을 확인하세요.',
     'TF_UNAVAILABLE': '카메라의 위치 정보를 받지 못했습니다. 카메라와 로봇 드라이버를 확인하세요.',
     'INVALID_DEPTH': '물건까지의 거리를 재지 못했습니다. 카메라와 물건의 위치를 확인하세요.'}
@@ -55,6 +65,11 @@ def guide(state):
     code = state['code']
     if is_recovered(state):
         return ''
+    if state['phase'] == 'FAILED' and is_blocked(state):
+        return ('막은 물건을 치운 뒤 다시 요청하세요. 학생 화면에도 안내했습니다.' if can_clear(state) else
+                '원래 있는 물건에 막혔습니다. 책꽂이, 연필꽂이, 매트가 정해진 자리에 있는지 확인하세요.')
+    if is_in_place(state):
+        return '이미 제자리에 있어 옮기지 않았습니다. 조치할 것은 없습니다.'
     if code in SERVER_CODES:
         return SERVER_GUIDES[error_source(state)]
     if code == 'NOT_FOUND' and state['intent'] in ITEM_INTENTS:
@@ -105,6 +120,6 @@ def operator_view(service):
             'stage': state['stage'], 'source': SOURCES.get(error_source(state), ''),
             'waiting': '현장의 안전 확인과 로봇 차단 해제를 기다리고 있습니다' if phase == 'WAITING_USER'
             and state['stage'] == 'WAIT_ROBOT_READY' else WAITING.get(phase, ''),
-            'guide': guide(state),
+            'guide': guide(state), 'no_path': is_blocked(state),
             'recovery': recovery_view(state, manager), 'can_cancel': manager.can_cancel}
     return view

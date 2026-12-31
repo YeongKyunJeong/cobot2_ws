@@ -82,12 +82,14 @@
           <p id="request" class="muted"></p>
           <h1 id="message" aria-live="polite"></h1>
           <p id="message-note" class="muted"></p>
+          <p id="call" class="call" hidden><b>선생님</b>하고 부른 뒤 <em>하고 싶은 말</em>을 해 주세요.</p>
           <p id="grown" class="grown" role="status" hidden></p>
           <ol id="flow" class="flow" hidden></ol>
           <div id="prompt" class="prompt" hidden><p id="question"></p><div id="choices"></div></div>
           <ul id="items" class="items" hidden></ul>
           <!-- 정답은 백엔드가 보내지 않는다. -->
-          <div id="grades" hidden><p id="grades-title" class="sheet-title"></p><ul id="sheet" class="sheet"></ul></div>
+          <button id="swap" class="tag swap" hidden></button>
+          <div id="grades" hidden><p id="grades-title" class="sheet-title"></p><div id="sheet-pages" class="sheet-pages" role="group" aria-label="쪽 고르기" hidden></div><ul id="sheet" class="sheet"></ul></div>
           <div id="solution" class="solution" hidden>
             <div class="sheet problem-box"><p id="number" class="muted"></p><p id="problem" class="math"></p><button id="zoom" class="link">크게 보기</button></div>
             <div class="board"><ol id="steps"></ol><p id="answer" class="answer"></p></div>
@@ -100,13 +102,13 @@
         <aside id="ask" hidden>
           <button data-ask="다 풀었어요" class="primary grade-button">채점하기</button>
           <form id="ask-form" class="input"><input id="text" autocomplete="off" aria-label="요청 문장" placeholder="말 대신 적기"><button>보내기</button></form>
-          <details id="guide" open><summary>이렇게 말해 보세요</summary>
-          <dl class="phrases">
-            <div><dt>“펜과 지우개 주세요”</dt><dd>필요한 물건만 가져와요</dd></div>
-            <div><dt>“선생님, 다 풀었어요”</dt><dd>페이지를 찍어 채점해요</dd></div>
-            <div><dt>“3번 힌트 주세요”</dt><dd>다음 한 걸음만 알려 줘요</dd></div>
-            <div><dt>“3번 풀어 주세요”</dt><dd>로봇이 아크릴판에 풀어 줘요</dd></div>
-          </dl></details>
+          <section id="guide"><h2>“선생님” 하고 이렇게 말해 보세요</h2>
+          <dl class="says">
+            <div class="say" data-step="START"><dt>시작할 때</dt><dd>“공부 준비해 주세요”</dd><dd>“펜 주세요”</dd></div>
+            <div class="say" data-step="DONE"><dt>다 풀었을 때</dt><dd>“다 풀었어요”</dd></div>
+            <div class="say" data-step="STUCK"><dt>막혔을 때</dt><dd>“<span class="which">3</span>번 힌트 주세요”</dd><dd>“<span class="which">3</span>번 풀어 주세요”</dd></div>
+            <div class="say" data-step="END"><dt>끝낼 때</dt><dd>“정리해 주세요”</dd><dd>“펜 정리해 주세요”</dd></div>
+          </dl></section>
           <div class="pair"><button data-ask="수학책 주세요">책 꺼내기</button><button data-ask="정리해 주세요">정리하고 끝내기</button></div>
         </aside>
 
@@ -152,10 +154,10 @@
     </main>
 
     <!-- 음성으로 말하는 동안에만 보인다. 누를 수 없고 아래의 내용을 막지 않는다. -->
-    <div id="voice-orb" class="voice-orb"><canvas id="brain" aria-hidden="true"></canvas><p id="voice-words" role="status"></p></div>
+    <div id="voice-orb" class="voice-orb"><canvas id="brain" aria-hidden="true"></canvas><p id="voice-words" role="status"></p><canvas id="wave" aria-hidden="true"></canvas><small>화면을 누르면 닫혀요</small></div>
 
     <footer id="tools" hidden><details><summary>시험 도구</summary><div class="tools">
-      <label id="scenario-row">상황 <select id="scenario"><option value="NORMAL">정상</option><option value="ASK">번호 재질문</option><option value="PAGE_UNREADABLE">촬영 실패</option><option value="CHECK_FAILED">검산 실패</option><option value="ROBOT_STOP">로봇 정지</option><option value="RECOVER_FAIL">로봇 정지 · 복구 실패</option></select></label>
+      <label id="scenario-row">상황 <select id="scenario"><option value="NORMAL">정상</option><option value="ASK">번호 재질문</option><option value="PAGE_UNREADABLE">촬영 실패</option><option value="CHECK_FAILED">검산 실패</option><option value="ROBOT_STOP">로봇 정지</option><option value="RECOVER_FAIL">로봇 정지 · 복구 실패</option><option value="PATH_BLOCKED">길이 막힘 (물건 준비)</option><option value="GRASP_BLOCKED">집을 물건 옆이 막힘 (물건 준비)</option></select></label>
       <form id="voice" class="input"><input id="voice-text" autocomplete="off" aria-label="음성으로 말한 문장" placeholder="음성으로 말한 것처럼 보내기"><button>보내기</button></form>
       <button data-page="practice">시험용 문제</button></div></details></footer>
   </div>
@@ -190,6 +192,13 @@
     <p>연결만 하고 움직이지는 않아요. 로봇 가까이에 손이나 물건이 없는지 확인해 주세요.</p>
     <p class="muted">로봇 리모컨에 제어권을 달라는 창이 뜨면 승인해 주세요. 1분쯤 걸릴 수 있어요.</p>
     <form method="dialog" class="pair"><button value="">취소</button><button value="on" class="primary">연결하기</button></form>
+  </dialog>
+  <dialog id="blocked" aria-labelledby="blocked-title">
+    <h2 id="blocked-title"></h2>
+    <figure id="blocked-figure" hidden><img id="blocked-photo" alt="로봇의 길을 막은 물건"><figcaption id="blocked-caption" class="muted small"></figcaption></figure>
+    <p id="blocked-text"></p>
+    <p class="muted">로봇이 멈춘 것을 보고 치워 주세요.</p>
+    <form method="dialog" class="pair"><button value="">닫기</button><button value="again" class="primary">치웠어요, 다시 부탁하기</button></form>
   </dialog>
   <dialog id="big"><p class="math"></p><form method="dialog"><button>닫기</button></form></dialog>
   <p id="toast" role="alert" hidden></p>

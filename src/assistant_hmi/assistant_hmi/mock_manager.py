@@ -14,7 +14,7 @@ from .records import FINAL_PHASES
 from .recovery import HOMING, OPENING, RECOVERED, conditions
 
 SCENARIOS = ('NORMAL', 'ASK', 'PAGE_UNREADABLE', 'CHECK_FAILED', 'ROBOT_STOP',
-             'RECOVER_FAIL')
+             'RECOVER_FAIL', 'PATH_BLOCKED', 'GRASP_BLOCKED')
 
 # TaskState의 항목. stamp는 발행할 때 넣는다.
 STATE_FIELDS = {
@@ -26,6 +26,7 @@ STATE_FIELDS = {
 # 요청의 뜻을 구분하는 단어. 위에서부터 먼저 맞는 것을 쓴다.
 KEYWORDS = (('GRADE', ('다 풀었', '채점')), ('HINT', ('힌트',)), ('CLEANUP', ('정리', '끝났')),
             ('PREPARE', ('준비',)), ('SOLVE', ('풀이', '풀어', '번')))
+RETURNABLE = ('pen', 'eraser')    # 가져온 기록이 없어도 찾아서 정리할 수 있는 물건
 ITEM_WORDS = {'math_book': '책', 'pen': '펜', 'eraser': '지우개'}    # 요청에서 물건을 찾는 단어
 
 
@@ -269,20 +270,30 @@ class MockTaskManager:
             self._publish('FAILED', code='INTERNAL_ERROR', detail='가짜 작업 관리자 오류')
 
     async def _move_items(self, intent, named, scenario):
-        """요청한 물건을 하나씩 옮기는 상태를 발행한다. 정리는 이 세션에서 가져온 물건만 한다.
+        """요청한 물건을 하나씩 옮기는 상태를 발행한다. 정리는 책상에 있는 물건만 한다.
 
         named는 요청에서 말한 물건이며 FETCH와 RETURN에서만 쓴다.
         """
         stop, bring = scenario == 'ROBOT_STOP', intent in ('PREPARE', 'FETCH')
         self.state['intent'] = intent
         items = {'PREPARE': self.config['items'], 'CLEANUP': self.brought}.get(intent, named)
-        if not bring and (not items or any(item not in self.brought for item in items)):
+        if not bring and (not items or any(item not in (*self.brought, *RETURNABLE) for item in items)):
             return self._publish('FAILED', code='NO_RECORD', detail='이 세션에서 가져온 물건이 아님')
         self.wanted = list(items)
         for item in self.wanted:
             move = {'item': item, 'to': 'DESK' if bring else 'STORAGE'}
             await self._step('OBSERVING', {'name': 'LOOK', **move}, stage='LOCATE',
                              current_object_id=item)
+            if not bring and item not in self.brought:    # 책상에 없다. 실제 로봇도 지우개만 제자리인 것을 알아본다.
+                code, detail = (('PLAN_FAILED', '지우개가 이미 제자리에 있음') if item == 'eraser' else
+                                ('NOT_FOUND', '물건을 찾거나 재지 못했습니다.'))
+                return self._publish('FAILED', code=code, stage='OBSERVING', current_object_id=item, detail=detail)
+            if scenario == 'PATH_BLOCKED':
+                return self._publish('FAILED', code='PLAN_FAILED', stage='OBSERVING', current_object_id=item,
+                                     detail='가야 할 자리가 새 물건(520, -100)에 막힘. 치워 주세요')
+            if scenario == 'GRASP_BLOCKED':
+                return self._publish('FAILED', code='PLAN_FAILED', stage='OBSERVING', current_object_id=item,
+                                     detail='손가락이 내려올 자리에 높이 62 mm인 물건이 있음. 물건을 옆이 빈 곳으로 옮겨 주세요')
             if not (bring and item in self.brought):    # 이미 책상에 있으면 확인만 한다.
                 await self._step('EXECUTING', {'name': 'MOVE', **move, 'half': stop},
                                  stage='TRANSFER', current_object_id=item)
@@ -299,7 +310,7 @@ class MockTaskManager:
 
     async def _photograph(self, intent, scenario):
         """촬영 자세로 이동해 페이지를 읽는 상태를 발행한다. 계속할 수 있으면 True다."""
-        await self._step('EXECUTING', {'name': 'VIEW'}, intent=intent, stage='VIEWING')
+        await self._step('EXECUTING', {'name': 'VIEW'}, intent=intent, stage='VIEW')
         if scenario == 'ROBOT_STOP' and intent == 'GRADE':
             self._stop_robot()
             return False

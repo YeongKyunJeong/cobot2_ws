@@ -32,6 +32,7 @@ def test_interpret(text, expected):
     ('수학책 주세요', ['math_book']), ('펜 주세요.', ['pen']), ('지우개 좀 줄래요?', ['eraser']),
     ('펜과 지우개 주세요', ['pen', 'eraser']), ('지우개랑 펜 가져다줘', ['eraser', 'pen']),
     ('수학책, 펜, 지우개 주세요', ['math_book', 'pen', 'eraser']), ('펜 펜 주세요', ['pen']),
+    ('펜 다시 가져다줘', ['pen']), ('지우개 또 주세요', ['eraser']),
     ('공부 준비해주세요.', ['math_book', 'pen', 'eraser']), ('공부 준비해 줘', ['math_book', 'pen', 'eraser'])])
 def test_fetch(text, items):
     """달라고 한 물건을 말한 순서대로 찾는지 확인한다."""
@@ -71,6 +72,13 @@ def test_llm_sentence(intent, items, number):
     question, command = to_sentences(intent, items, number)
     result = interpret(command, KEYWORDS)
     assert question.endswith('까요?') and (result[0], result[3], result[2]) == (intent, items, number)
+
+
+def test_llm_again():
+    """다시 달라는 말은 가져오기 문장에 남기고, 정리 문장에는 넣지 않는지 확인한다."""
+    question, command = to_sentences('FETCH', ['pen'], '', True)
+    assert '다시' in question and '다시' in command and interpret(command, KEYWORDS)[0::3] == ('FETCH', ['pen'])
+    assert '다시' not in to_sentences('RETURN', ['pen'], '', True)[1]
 
 
 def test_llm_nothing():

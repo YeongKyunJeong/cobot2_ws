@@ -57,7 +57,7 @@ class Hold(BaseModel):
     motion_id: Text
     axis: Literal[AXES]
     direction: Literal[-1, 1] = 1
-    speed: Literal['SLOW', 'NORMAL']
+    speed: Literal['SLOW', 'NORMAL', 'FAST']
 
 
 class Release(BaseModel):

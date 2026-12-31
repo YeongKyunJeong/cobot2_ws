@@ -5,10 +5,10 @@
     python scripts/action_bridge.py 보낼fd 받을fd 작업ID 단계ID 프로그램.py 인자...
 보내는 것: 한 줄에 JSON 하나. {task_id, step_id, kind, ...}. kind는 아래와 같다.
     stage(name)  waiting(text, Enter를 기다리는 중. 빈 글이면 끝남)  closing  held(checked)
-    released(placed, width)  missing  end(code, why, stop, locked)
+    released(placed, width)  missing  in_place(이미 목적지에 있음)  end(code, why, stop, locked)
 받는 것: cancel 한 줄. 받는 통로가 닫히면 서버가 끝난 것이므로 바로 멈춘다.
 화면의 글을 읽어 단계를 추측하지 않는다. 로봇 프로그램의 함수가 실제로 그 일을 할 때만 보낸다.
-Enter 확인은 원래 프로그램 그대로 이 터미널에서 받는다. 대신 누르지 않는다.
+로봇 서버가 --auto를 붙이면 Enter를 기다리지 않는다(robot_server.yaml의 real.ask). 안 붙이면 원래 프로그램 그대로 이 터미널에서 받는다.
 """
 import argparse
 import importlib
@@ -21,7 +21,7 @@ import termios
 import threading
 
 STAGES = dict(observing='OBSERVING', grasping='GRASPING', held='MOVING', placing='PLACING', leaving='RETREATING',
-              writing='WRITING', answering='WRITING_ANSWER')
+              writing='WRITING', answering='WRITING_ANSWER', opening='RECOVER_OPEN', homing='RECOVER_HOME')
 
 
 class Bridge:
@@ -59,7 +59,7 @@ class Bridge:
                 placed = not values.pop('origin', False) and self.held
                 self.hand = 'placed' if placed else 'empty'
                 self.held, values = False, dict(values, placed=placed)
-        if kind in ('closing', 'held', 'released', 'missing'):
+        if kind in ('closing', 'held', 'released', 'missing', 'in_place'):
             self.send(kind, **values)
         stage = STAGES.get(kind) or ('VERIFYING' if kind == 'released' and values['placed'] else self.stage)
         if stage != self.stage:
@@ -102,7 +102,9 @@ class Bridge:
     def asking(self, ask):
         """Enter를 기다리는 함수를 감싼다. 앞서 눌러 둔 Enter는 버리고, 기다리는 동안 무엇을 묻는지 알린다."""
         def wrapped(text, *args, **more):
-            """원래 함수로 묻는다. 입력이 끝나면(EOF) 이유를 기억한다."""
+            """원래 함수로 묻는다. 입력이 끝나면(EOF) 이유를 기억한다. 자동이면 기다리지 않으므로 알릴 것이 없다."""
+            if getattr(sys.modules.get('book_pick'), 'AUTO', False):
+                return ask(text, *args, **more)
             termios.tcflush(sys.stdin, termios.TCIFLUSH)
             self.send('waiting', text=str(text).strip())
             try:
@@ -182,10 +184,16 @@ def connect_vision(bridge, module):
 
 
 def connect_board(bridge, module):
-    """판서 프로그램(board_write)에 다리를 놓는다. 쓰는 중에 취소하면 남은 획을 버리고 마카를 돌려놓게 한다."""
+    """판서 프로그램(board_cycle, board_write)에 다리를 놓는다. 쓰는 중에 취소하면 남은 획을 버리고 마카를 돌려놓게 한다."""
     common = module.common
     common.report, common.ask = bridge.report, bridge.asking(common.ask)
     module.canceled = lambda: bridge.asked
+
+
+def connect_recover(bridge, module):
+    """복구 프로그램(recover_home)에 다리를 놓는다. 현장은 관리자가 복구를 요청하기 전에 확인했으므로 Enter를 기다리지 않는다."""
+    module.common.report = bridge.report
+    module.common.ask = lambda text: print(f'{text}\n관리자 화면에서 확인하고 요청했습니다. 바로 움직입니다', flush=True)
 
 
 def connect_grasp(bridge, _):
@@ -291,7 +299,7 @@ def main():
     try:
         sys.argv = [program, *rest]
         module = importlib.import_module(Path(program).stem)
-        connect = {'mode2': connect_grasp, 'board_write': connect_board}
+        connect = {'mode2': connect_grasp, 'board_write': connect_board, 'board_cycle': connect_board, 'recover_home': connect_recover}
         connect.get(module.__name__, connect_vision)(bridge, module)
         module.main()
         code = 0

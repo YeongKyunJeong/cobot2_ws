@@ -43,16 +43,12 @@ class ItemFlow:
         self.viewing, self.notice = None, ''
         try:
             if intent == 'CLEANUP':
-                if not self.records:
-                    raise Failure('NO_RECORD', '이 세션에서 가져온 물품 기록이 없어 옮기지 않습니다.')
+                self.check_records()
                 self.wanted = self.to_tidy()
                 self.script = self.tidy()
             elif intent == 'RETURN':
                 self.wanted = read_items(intent, subject, class_ids, self.config)
-                brought = {record.item for record in self.records.values()}
-                if missing := [self.items[name]['label'] for name in self.wanted
-                               if name not in brought]:
-                    raise Failure('NO_RECORD', f'이 세션에서 가져온 기록이 없습니다: {", ".join(missing)}')
+                self.check_records(self.wanted)
                 self.script = self.tidy()
             else:
                 self.wanted = read_items(intent, subject, class_ids, self.config)
@@ -60,6 +56,18 @@ class ItemFlow:
         except Failure as error:
             return self.logic.fail(error.code, error.detail)
         self.resume()
+
+    def check_records(self, names=None):
+        """정리를 시작할 때 호출한다. names(없으면 전체 정리)에 가져온 기록이 없는 품목이 있으면 Failure를 낸다."""
+        if names is None and not self.records:
+            raise Failure('NO_RECORD', '이 세션에서 가져온 물품 기록이 없어 옮기지 않습니다.')
+        brought = {record.item for record in self.records.values()}
+        if missing := [self.items[name]['label'] for name in names or () if name not in brought]:
+            raise Failure('NO_RECORD', f'이 세션에서 가져온 기록이 없습니다: {", ".join(missing)}')
+
+    def passes(self, outcome):
+        """성공하지 못한 로봇 동작이어도 순서를 이어 갈지 반환한다. 관측으로 확인하는 순서에서는 이어 가지 않는다."""
+        return False
 
     def to_tidy(self):
         """전체 정리에서 다룰 품목 이름을 반환한다."""
@@ -223,10 +231,10 @@ class ItemFlow:
         return scene
 
     def move(self, phase, stage, operation, **goal):
-        """로봇 동작 하나를 요청하고 정지가 확인된 결과를 기다린다."""
+        """로봇 동작 하나를 요청하고 정지가 확인된 결과(Outcome)를 기다려 반환한다."""
         self.viewing = None
-        yield lambda: self.logic.run('move', self.resume, {'operation': operation, **goal},
-                                     (phase, stage))
+        return (yield lambda: self.logic.run(
+            'move', self.resume, {'operation': operation, **goal}, (phase, stage)))
 
     def view(self, zone, phase='OBSERVING'):
         """촬영 자세로 이동한다. 이미 그 구역을 보며 멈춰 있으면 생략한다."""

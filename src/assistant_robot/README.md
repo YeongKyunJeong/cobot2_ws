@@ -83,7 +83,7 @@ ros2 topic pub --once /assistant/test/write std_msgs/msg/String "{data: 'x^2 +3x
 
 # 물건 옮기기 액션 서버
 
-`robot_server`는 작업 관리자의 `FETCH_ITEM`, `RETURN_ITEM` 요청을 받아 품목 하나를 옮기고, `WRITE` 요청을 받아 보드에 수식을 쓴다. `RobotState`도 발행한다. 음성까지 포함한 전체 실행은 [작업 관리자 README](../assistant_manager/README.md)를 본다.
+`robot_server`는 작업 관리자의 `FETCH_ITEM`, `RETURN_ITEM` 요청을 받아 품목 하나를 옮기고, `WRITE` 요청을 받아 보드에 수식을 쓰고, `RECOVER` 요청을 받아 그리퍼를 열고 HOME으로 간다. `RobotState`도 발행한다. 음성까지 포함한 전체 실행은 [작업 관리자 README](../assistant_manager/README.md)를 본다.
 
 ## 모의 로봇으로 실행
 
@@ -107,25 +107,42 @@ ros2 topic echo /assistant/robot/state    # 다른 터미널. can_execute가 tru
 
 이 스크립트는 자기 위치로 작업공간을 찾으므로 어느 폴더에서 실행해도 된다. 준비되지 않았으면 `RobotState.detail`에 빠진 것이 나온다. 로봇 프로그램을 실행할 Python(`.venv/bin/python`), 카메라 이름, RG2 주소는 [robot_server.yaml](config/robot_server.yaml)의 `real`에서 바꾸거나 `-p real.camera:=/camera`처럼 뒤에 붙인다.
 
-- **확인** — 원래 프로그램과 같이 움직이기 전마다 이 터미널에서 Enter를 누른다. 요청 전에 눌러 둔 Enter는 버린다. 무엇을 기다리는지는 `RobotState.detail`에도 나온다. `ros2 launch`로 띄우면 Enter를 받을 수 없어 준비되지 않은 상태로 남는다.
+- **자동** — 모드 1은 요청이 오면 Enter 없이 바로 움직인다(판서 포함). 요청하기 전에 가는 길에서 사람과 물건을 비운다. 움직이기 전마다 확인하려면 `-p real.ask:=true`를 붙인다. 모드 2는 언제나 확인한다.
+- **확인** — 확인할 때는 움직이기 전마다 이 터미널에서 Enter를 누른다. 요청 전에 눌러 둔 Enter는 버린다. 무엇을 기다리는지는 `RobotState.detail`에도 나온다. `ros2 launch`로 띄우면 Enter를 받을 수 없어 준비되지 않은 상태로 남는다.
 - **거절** — 확인을 거절하려면 Ctrl+D를 누른다. `OPERATOR_STOPPED`로 끝난다. 모드 2의 질문에는 화면에 나온 s, q도 쓸 수 있다.
-- **취소** — `/assistant/task/cancel`이 로봇 프로그램까지 전달된다. 물건을 들기 전이면 그 자리에서 멈춘다. **든 뒤에는 멈추지 않고 정해진 자리에 놓고 HOME까지 간 다음** `CANCELED`로 끝난다. 이때도 Enter 확인은 계속 필요하다.
+- **취소** — `/assistant/task/cancel`이 로봇 프로그램까지 전달된다. 물건을 들기 전이면 그 자리에서 멈춘다. **든 뒤에는 멈추지 않고 정해진 자리에 놓고 HOME까지 간 다음** `CANCELED`로 끝난다. 확인하는 방식이면 이때도 Enter가 계속 필요하다.
 - **급할 때는 물리 비상정지를 누른다.** 작업 취소와 Ctrl+C는 비상정지가 아니다. Ctrl+C, 서버 종료, 터미널 닫기는 물건을 들었어도 그 자리에 멈추게 한다.
-- **멈춘 뒤** — 들기 전에 취소하면 HOME이 아닌 곳에 서 있을 수 있다. 그러면 다음 요청이 `ROBOT_NOT_READY`로 끝나므로 HOME으로 보낸 뒤 다시 요청한다. 정지나 보유 상태를 확인하지 못했으면 현장을 정리하고 서버와 작업 관리자를 다시 시작한다. 다시 켜도 이전 동작을 이어서 하지 않는다.
-- **제어 방식** — 시작할 때 한 번 정하고 실패해도 바꾸지 않는다. 정리는 가져온 방식으로만 한다. 다르거나 `log/robot_mode.json`에 기록이 없으면 `RETURN_MODE_MISMATCH`로 끝난다.
+- **멈춘 뒤** — 들기 전에 취소하면 HOME이 아닌 곳에 서 있을 수 있다. 그러면 다음 요청이 `ROBOT_NOT_READY`로 끝나므로 HOME으로 보낸 뒤 다시 요청한다. 작업이 `BLOCKED`면 관리자 앱의 복구 버튼을 쓴다. 정지를 확인하지 못해 재시작이 차단됐으면 현장을 확인하고 이 서버를 다시 시작한 뒤 복구한다. 다시 켜도 이전 동작을 이어서 하지 않는다.
+- **제어 방식** — 시작할 때 한 번 정하고 실패해도 바꾸지 않는다. 정리는 가져온 방식으로만 한다. 다르면 `RETURN_MODE_MISMATCH`로 끝난다. `log/robot_mode.json`에 기록이 없으면 사람이 꺼낸 물건으로 보고 지금 방식으로 찾아본다.
+- **이미 목적지에 있는 지우개** — 집지 않고 `ALREADY_IN_PLACE`로 끝난다. 모드 1의 지우개만 알아본다. 펜이 연필꽂이에 있으면 `NOT_FOUND`다.
 - 서버를 켠 동안 `scripts/`의 로봇 프로그램이나 `real_test.sh`를 따로 실행하지 않는다.
+
+## 멈춘 뒤 복구하기 (`RECOVER`)
+
+작업 관리자가 관리자 앱의 복구 요청을 받으면 보낸다. 제어 방식과 상관없이 [recover_home.py](../../scripts/recover_home.py)가 그리퍼 열기 → 열림 확인 → HOME 순서로 한 번 움직인다.
+
+- **Enter를 묻지 않는다.** 누르자마자 들고 있던 물건이 그 자리에서 떨어지고 팔이 움직이므로, 버튼을 누르기 전에 물건을 받치거나 치우고 주변에서 물러난다.
+- HOME보다 낮으면 먼저 곧게 올라간 뒤 관절로 간다. 저장한 자세들에서는 고정물에 닿지 않는 것을 계산으로 확인했다. **책상에 새로 놓인 물건은 피하지 못한다.**
+- 열린 것을 확인하지 못하면 움직이지 않는다. 비상·보호 정지, 연결 끊김, 수동 모드에서는 시작하지 않는다.
+
+```bash
+source scripts/pen_env.bash
+python3 scripts/recover_home.py plan   # 이동 없이 지금 자세에서 갈 수 있는지만 확인
+```
+
+**아직 실물로 확인하지 않았다.**
 
 ## 보드에 판서하기 (`WRITE`)
 
 목표에는 `task_id`, `step_id`, `board_lines`만 넣는다. 마카 자리와 보드 위치는 [pen_real.yaml](config/pen_real.yaml)의 실측값을 쓴다. **모드 1(`vision`)에서만 된다.** 모드 2는 `NOT_IMPLEMENTED`로 거절하고 모드 1로 바꿔 시도하지 않는다.
 
-[board_write.py](../../scripts/board_write.py)가 `pen_write.bash`와 같은 순서를 한 프로세스에서 한다. HOME에서 시작해 집기, 들기, 쓰기, 돌려놓기 전에 한 번씩 **Enter를 모두 네 번** 누른다.
+[board_write.py](../../scripts/board_write.py)가 `pen_write.bash`와 같은 순서를 한 프로세스에서 한다. HOME에서 시작해 집기, 들기, 쓰기, 돌려놓기를 **Enter 없이** 이어서 한다. `real.ask`가 true면 단계마다 한 번씩 모두 네 번 누른다.
 
 ```bash
 python3 scripts/board_write.py plan -- '2x=11-3' '2x=8' 'x=4'   # 이동 없이 글자, 보드 범위와 획 수만 확인
 ```
 
-- **첫 Enter를 누르기 전에 보드가 비었는지 눈으로 확인한다.** 카메라로 확인하지 않고 자동으로 지우지도 않으므로, 남은 글씨가 있으면 그 위에 겹쳐 쓴다.
+- **쓰기 전에 카메라로 보드를 확인한다.** 서버는 `board_write.py`를 감싼 [board_cycle.py](../../scripts/board_cycle.py)를 실행한다. 지금 자리에서 보드 위로 가서 찍고, 글씨가 없으면 바로 쓴다. 남아 있으면 보드 지우개를 찾아 지운 뒤 다시 찍어 확인하고 쓴다. 두 번 지워도 남으면 쓰지 않고 끝낸다. 그래서 판서에도 카메라가 켜져 있어야 한다. 확인만 해 보려면 `python3 scripts/board_cycle.py look`을 쓴다. **실물로는 아직 확인하지 않았다.**
 - 빈 줄, 쓸 수 없는 글자, 보드를 벗어나는 수식은 움직이기 전에 `EMPTY_BOARD_LINES`, `UNSUPPORTED_GLYPH`, `BOARD_BOUNDS_EXCEEDED`로 거절한다.
 - 피드백은 `GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING`이다. `WRITING_ANSWER`는 마지막 줄의 첫 획을 긋기 직전이며, 작업 관리자가 이때 해설을 읽게 한다. 시간으로 어림한 값이 아니다.
 - 쓰는 중에 취소하면 긋던 획까지만 쓰고, 마카를 돌려놓고 HOME까지 간 다음 `CANCELED`로 끝난다.
@@ -144,7 +161,7 @@ python3 scripts/board_write.py plan -- '2x=11-3' '2x=8' 'x=4'   # 이동 없이 
 | [board_check.py](assistant_robot/board_check.py) | 판서할 수식을 쓸 수 있는지 검사 |
 | [action_bridge.py](../../scripts/action_bridge.py) | 자식 안에서 진행 상황을 파이프로 보내고 취소를 Ctrl+C로 바꾼다 |
 
-실행할 프로그램은 [robot_mode.py](../../scripts/robot_mode.py)의 `TASKS`와 `command()`가 정한다. 판서만 `board_write.py`를 쓴다. `robot_mode.py`의 `write`는 Enter 확인과 취소를 받지 않기 때문이다. 진행 상황은 [book_pick.py](../../scripts/book_pick.py)와 [pen_pick.py](../../scripts/pen_pick.py)의 `report()` 호출, 모드 2의 `Session`·`Worker` 함수에서 나온다. 화면의 글은 읽지 않는다. **이 함수들의 이름이나 순서를 바꾸면 `test_real_runner.py`를 함께 돌려 본다.**
+실행할 프로그램은 [robot_mode.py](../../scripts/robot_mode.py)의 `TASKS`와 `command()`가 정한다. 판서만 `board_cycle.py`를 쓴다. `robot_mode.py`의 `write`는 취소를 받지 않고 진행을 알리지 않기 때문이다. 진행 상황은 [book_pick.py](../../scripts/book_pick.py)와 [pen_pick.py](../../scripts/pen_pick.py)의 `report()` 호출, 모드 2의 `Session`·`Worker` 함수에서 나온다. 화면의 글은 읽지 않는다. **이 함수들의 이름이나 순서를 바꾸면 `test_real_runner.py`를 함께 돌려 본다.**
 
 - `OK`의 근거는 목표 자세 도달, 집게 열림, 이탈과 HOME 도착, 끝난 뒤 새로 읽은 정지·안전·집게 상태다. 종료 코드만으로 성공하지 않는다.
 - 모드 1의 지우개는 잡아도 RG2 신호가 없다. 들었는지 확인하지 못했다고 `detail`에 적고 보유 ID는 비워 둔다. 그래서 **헛집어도 끝까지 가면 `OK`가 나올 수 있다.** 놓인 지우개를 눈으로 확인한다.

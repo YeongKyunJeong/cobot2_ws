@@ -13,18 +13,20 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from .cloud import HOME, merge, pack, shoot
+from .cloud import HOME, LIVE_FAR, LiveCloud, merge, pack, shoot
 from .motion_log import KINDS, STARTS, Session, describe, iso
+from . import path_study
 from .plan_trace import PlanTrace
+from .route_log import RouteLog
 
 FOLDER = Path(__file__).parents[2] / 'assistant_grasp' / 'records'    # 모드 2의 실기 기록
 GUESS = FOLDER.parent / 'config' / 'capture.yaml'                     # 손목에서 본 카메라의 위치가 적힌 곳
 LIVE_SECONDS = 3.0        # 기록이 이 시간 안에 늘어났으면 지금 돌고 있는 것으로 본다.
 WINDOW = 60.0             # 움직임 화면의 그래프에 보이는 시간(초)
 KEPT = 10.0               # 이보다 오래된 토크는 지금 값으로 보이지 않는다. 움직이는 동안에는 보통 2초에 한 번 온다.
-LIVE_FAR = 1000           # 카메라의 지금 모습은 이 거리(mm)까지 그린다.
 HELD = 600.0              # 기록이 없는 로봇의 관절 각도를 기억하는 시간(초)
 CHART_POINTS = 400        # 그래프 하나에 그리는 구간 수. 넘으면 구간마다 가장 작은 값과 큰 값만 남긴다.
+STUDIED = 40.0            # 길을 비교한 결과를 보일 시간(초). 두 이동을 다 보여 주고도 남는다.
 ROWS = 500                # 표에 보이는 줄 수
 
 
@@ -67,16 +69,13 @@ def read_shot(when, path):
         return None
 
 
-def live_cloud(shot):
-    """카메라의 지금 깊이 한 장을 앱에 보낼 점들로 바꾼다. 로봇 자세를 모르면 HOME에 있는 것으로 보고 그린다."""
+def live_shot(shot, guess):
+    """카메라의 지금 깊이 한 장을 Shot으로 바꾼다. 로봇 자세를 모르면 HOME에 있는 것으로 보고 그린다."""
     import cv2
-    guess, depth = read_guess(), shot['depth']
-    if guess is None:
-        return None
+    depth = shot['depth']
     image = cv2.imdecode(np.frombuffer(shot['image'], np.uint8), cv2.IMREAD_COLOR) if shot['image'] else None
     image = np.full((*depth.shape, 3), 150, np.uint8) if image is None or image.shape[:2] != depth.shape else image[..., ::-1]
-    seen = shoot(0, depth[None], image, shot['lens'], shot['joints'] or HOME, guess, far=LIVE_FAR)
-    return pack(*merge([seen]))
+    return shoot(0, depth[None], image, shot['lens'], shot['joints'] or HOME, guess, far=LIVE_FAR)
 
 
 class Connected:
@@ -102,11 +101,13 @@ class Connected:
 class Motion:
     """기록 폴더와 연결된 로봇에서 화면에 보일 내용을 꺼낸다. 여러 흐름에서 불러도 된다."""
 
-    def __init__(self, folder=FOLDER, trace=None):
+    def __init__(self, folder=FOLDER, trace=None, route_log=None):
         """기록 폴더를 정한다. 폴더가 없어도 지금 로봇의 자세는 보인다."""
         self.folder, self.sessions, self.lock = folder, {}, threading.Lock()
         self.samples = deque(maxlen=int(HELD * 10))        # 연결된 로봇의 (시각, 관절 각도)
-        self.trace = trace or PlanTrace()
+        self.trace, self.route_log = trace or PlanTrace(), route_log or RouteLog()
+        self.seen = LiveCloud()                            # 카메라가 지금까지 본 곳
+        self.job, self.studies = None, []                  # 길을 비교한 동작 [이름, 때], 그 결과 [(번호, 때, 내용)]
         self.shots, self.shot_lock = {}, threading.Lock()  # 한 번 바꾼 사진은 다시 바꾸지 않는다.
 
     def _open(self, name):
@@ -153,7 +154,10 @@ class Motion:
             session = self._open(name) if name else None
             calc = self._calculating(session) if live and watching else []     # 카메라 화면을 볼 때만 남기게 한다.
             if session is None:
-                return {**self._connected(robot, data), 'calc': calc} if live else None
+                if not live:
+                    return None
+                seen = self._connected(robot, data)
+                return {**seen, **(self._avoiding(robot) if watching and seen['joints'] else {'calc': calc})}
             at = session.end if live or at is None else min(max(at, 0), session.end)
             values, ages = {}, {}
             for kind in ('joint_torque', 'force', 'angle'):
@@ -163,6 +167,39 @@ class Motion:
             return {'source': 'RECORD', 'id': session.id, 'live': live, 'begin': iso(session.begin),
                     'length': session.end, **session.moment(at), 'values': values, 'calc': calc, **self._seen(session, at), 'ages': ages,
                     'chart': chart(session.begin, *session.series(data, at - WINDOW, at))}
+
+    def _avoiding(self, robot):
+        """모드 1이 피해 가는 물건, 지금 지나는 길, 하고 있는 계산을 반환한다."""
+        joints, before = np.array(robot['joints']), [joints for at, joints in self.samples if .3 < time.time() - at < 2]
+        if before and np.abs(joints - before[-1]).max() > .3:
+            self.trace.keep_going(joints)
+        doing = (self.route_log.now() if robot['source'] != 'MOCK' else None) or {}
+        self._study(doing if doing or robot['source'] == 'MOCK' or not self.route_log.path.exists() else None, robot)
+        looked = {key: value for key, value in doing.items() if key not in ('job', 'looked', 'spot')}
+        return {**looked, 'route': self.trace.route(joints), 'calc': [number for number, _, _ in (*self.studies, *self.trace.items)]}
+
+    def _study(self, doing, robot):
+        """새 동작이 시작되면 갈 수 있는 길들을 따로 계산해 비교한다. 로봇이 막혀서 직접 길을 찾으면 그것을 대신 보인다.
+
+        doing은 이 PC의 로봇 기록, robot의 task는 작업 관리자가 알려 온 [동작 이름, 작업 번호]다. 기록이 있으면 책상을 다 살핀 뒤에
+        발견한 물건까지 넣어 계산한다. doing이 None이면 기록을 기다린다.
+        """
+        if any(item['kind'] == 'route' and item['trees'] for _, _, item in self.trace.items) or (
+                self.studies and time.time() - self.studies[-1][1] > STUDIED):
+            self.studies = []
+        job = doing['job'] if doing and doing['looked'] else robot.get('task') if doing == {} else None
+        if job is None or job == self.job or job[0] not in path_study.LEGS:
+            return
+        self.job, self.studies = job, []
+        what = {'blocks': doing['blocks'], 'spot': doing['spot']} if doing else {}
+        threading.Thread(target=self._compare, args=(job, what, doing == {} and robot['source'] != 'MOCK'), daemon=True).start()
+
+    def _compare(self, job, what, blind):
+        """비교 결과를 화면에 보낼 목록에 넣는다. 계산하는 동안 다른 동작이 시작됐으면 버린다. blind는 새로 놓인 물건을 모르고 계산했는지다."""
+        legs = path_study.ask(job[0], **what)
+        with self.lock:
+            if job == self.job:
+                self.studies = [(time.time_ns() + number, time.time(), {**leg, 'blind': blind}) for number, leg in enumerate(legs)]
 
     def _calculating(self, session):
         """지금 하는 계산의 번호들을 반환한다. 로봇이 움직이기 시작했으면 그 전의 계산은 보이지 않는다."""
@@ -175,7 +212,7 @@ class Motion:
     def calculation(self, number):
         """계산 하나의 내용을 반환한다. 이미 끝나 버렸으면 None이다."""
         with self.lock:
-            return self.trace.get(number)
+            return next((item for one, _, item in self.studies if one == number), None) or self.trace.get(number)
 
     @staticmethod
     def _seen(session, at):
@@ -206,6 +243,11 @@ class Motion:
                     self.shots[path] = read_shot(when, path)
             shots = [self.shots[path] for _, path in photos if self.shots[path]]
         return pack(*merge(shots, taken))
+
+    def live_cloud(self, shot):
+        """카메라의 지금 깊이를 더해, 지금까지 본 모든 곳의 점을 앱에 보낼 바이트로 반환한다. 카메라 위치를 모르면 None이다."""
+        guess = read_guess()
+        return guess and self.seen.add(shot['number'], shot['joints'], lambda: live_shot(shot, guess))
 
     def _connected(self, robot, data):
         """실기 기록이 없을 때 연결된 로봇의 자세만 보낸다. 토크와 단계는 이 연결로는 알 수 없다."""

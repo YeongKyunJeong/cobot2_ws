@@ -304,6 +304,18 @@ string detail
 
 `CancelTask`는 일반 취소만 요청한다. 긴급 정지 구분 필드가 없고 응답은 정지 완료를 보증하지 않는다. [통신 설계 4절](ros2_communication.md)의 종료 조건을 적용한다.
 
+### srv/RecoverTask.srv
+
+```text
+string task_id
+---
+bool accepted
+string code
+string detail
+```
+
+보류(`BLOCKED`)된 작업의 그리퍼 열기와 홈 복귀를 한 번 요청한다. 응답은 접수 여부일 뿐이고 결과는 `TaskState`로 알린다. 거절 코드는 NOT_BLOCKED(보류 중인 작업이 아님), RECOVERING(이미 복구 중), NOT_READY(연결·안전 상태 때문에 시작할 수 없음)다. 작업 관리자의 `robot_mode`가 `sim`이나 `real`일 때만 서비스를 연다.
+
 ## 4. 하위 액션
 
 각 블록은 목표, 결과, 피드백 순이다. 작업 관리자는 해당 목표의 UUID와 작업·단계 ID로 늦은 응답을 걸러낸다.
@@ -434,11 +446,14 @@ string object_id
 | TRANSFER | 출발 구역, 목적지, 관측 ID, 개별 ID·종류, 촬영 시각과 광학 프레임을 보존한 기준점 XYZ | 내려놓기·이탈·정지·미보유 확인 후 관리자가 영상으로 배치를 별도 검증 |
 | WRITE · 미리보기 전용 서버 | `task_id`, `step_id`, `operation=WRITE`, 비어 있지 않은 `board_lines` | 경로만 생성하고 `code=PREVIEW_ONLY`를 반환한다. 파지 자세를 읽거나 장비를 호출하지 않는다. |
 | WRITE · 실기 | 미리보기와 같다. 마카 자리와 보드는 로봇의 실측 설정을 쓴다 | 답까지 쓰기 시작, 마카 반납, 이탈·정지·미보유를 확인하면 `OK`. 글씨는 확인하지 않는다. 중단 시 보유 상태 보고 |
+| RECOVER | `task_id`, `step_id`. 물체를 들고 있어도 받는다 | 그리퍼 `OPEN`, 홈 도착, 정지를 확인하면 `OK`. 열린 것을 확인하지 못하면 홈으로 가지 않는다 |
 | RETREAT | 사전에 정의한 대기 구역 ID | 후퇴와 정지 확인 |
 
 `FETCH_ITEM`·`RETURN_ITEM`의 피드백은 OBSERVING → GRASPING → MOVING → PLACING → VERIFYING → RETREATING 중 실제로 수행한 단계다. MOVING과 PLACING은 물건을 든 뒤에만 보낸다. 지원하지 않는 동작·품목은 움직이지 않고 `NOT_IMPLEMENTED`, 구역·품목·ID가 잘못된 목표는 `INVALID_GOAL`, 배치 근거가 없으면 `VERIFY_FAILED`를 반환한다. 종료 뒤 로봇 상태는 결과와 같은 장비 값으로 만들며 `OK`이면 `READY`, `can_execute=true`다.
 
 `WRITE`의 피드백은 GRASPING → MOVING → WRITING → WRITING_ANSWER → PLACING → VERIFYING → RETREATING이다. WRITING_ANSWER는 마지막 줄(답)을 쓰기 시작할 때 보내며, 작업 관리자는 이때 해설을 읽게 한다. `TaskState.stage`에는 WRITE → WRITING → RETREATING으로 나온다. 판서를 지원하지 않는 제어 방식은 `NOT_IMPLEMENTED`를 반환한다.
+
+`RECOVER`의 피드백은 RECOVER_OPEN → RECOVER_HOME이며 `TaskState.stage`에 그대로 나온다.
 
 **인수인계와 제안의 경계** — 팀원이 명시한 내용은 SVG 미리보기, `WRITE`의 `PREVIEW_ONLY` 반환, 실기 미동작이다. 아래 예시의 필수 필드, ROS 액션 종료 상태와 결과 코드 매핑은 협의용 제안이다. 기존 액션에 중복 명령 토픽을 추가하지 않는다.
 
@@ -521,7 +536,8 @@ choice_id: confirm
 | ALREADY_FINISHED | 이미 종료된 작업의 취소 요청 |
 | MODE_MISMATCH | 미리보기에서 PREVIEW_ONLY 이외의 성공 결과를 받거나 실기에서 PREVIEW_ONLY를 받아 BLOCKED |
 | OPERATOR_STOPPED | 로봇 PC의 작업자가 확인을 거절하거나 멈춤. 정지·미보유를 확인하면 FAILED |
-| RETURN_MODE_MISMATCH | 가져온 제어 방식과 다르거나 기록이 없어 반납하지 않음 |
+| RETURN_MODE_MISMATCH | 가져온 제어 방식과 달라 반납하지 않음. 기록이 없으면 찾아서 반납 |
+| ALREADY_IN_PLACE | 물건이 이미 목적지에 있어 로봇이 옮기지 않음. 로봇 서버만 보내며 해당 품목을 완료로 처리 |
 | MOTION_INHIBITED | 동작은 끝났으나 재시작이 차단돼 성공으로 인정하지 않음 |
 | NOT_IMPLEMENTED | 아직 구현하거나 연결하지 않은 기능 |
 | SERVER_UNAVAILABLE | 발송 전 대기 중 서버 미발견 |

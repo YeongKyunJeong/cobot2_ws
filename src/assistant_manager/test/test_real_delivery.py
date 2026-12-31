@@ -108,7 +108,7 @@ def test_trouble_holds_next_item(line, scene, phase, code):
     test = line('vision', scene)
     state = test.ask('펜과 지우개 주세요')
     assert (state.phase, state.code) == (phase, code), (state, test.bench.log)
-    assert not state.completed_ids and test.ran() == ['route_run.py pen --go-home']
+    assert not state.completed_ids and test.ran() == ['route_run.py pen --go-home --auto']
 
 
 def test_cancel_reaches_program(line):
@@ -119,7 +119,23 @@ def test_cancel_reaches_program(line):
     test.client.until(lambda: test.client.states and test.client.states[-1].stage == 'MOVING')
     assert test.client.call(CancelTask, task_id=task).accepted
     state = test.client.reach(task, *ENDS)
-    assert state.phase == 'CANCELED' and test.ran() == ['route_run.py pen --go-home']
+    assert state.phase == 'CANCELED' and test.ran() == ['route_run.py pen --go-home --auto']
     assert test.bench.calls.count('open') == 2 and not state.completed_ids
     assert test.ask('정리해 주세요').phase == 'SUCCEEDED'  # 놓은 물건은 찾아서 반납한다
-    assert test.ran()[1:] == ['route_run.py pen_return --go-home']
+    assert test.ran()[1:] == [f'route_run.py {name}_return --go-home --auto' for name in ('pen', 'eraser')]
+
+
+def test_recover_after_crash(line, monkeypatch):
+    """펜을 든 채 로봇 프로그램이 죽어 보류돼도, 복구로 집게를 열고 홈에 간 뒤 다시 가져올 수 있는지 본다."""
+    from assistant_interfaces.srv import RecoverTask
+    test = line('vision', 'die')
+    blocked = test.ask('펜 주세요')
+    assert blocked.phase == 'BLOCKED', blocked
+    test.client.until(lambda: not test.server.busy)
+    monkeypatch.setenv('SCENE', '')
+    answer = test.client.call(RecoverTask, task_id=blocked.task_id)
+    assert answer.accepted, answer
+    state = test.client.reach(blocked.task_id, 'FAILED')
+    assert (state.stage, state.code) == ('RECOVERED', 'GRIP_UNCERTAIN'), test.bench.log
+    assert test.ran()[1:] == ['recover_home.py run']
+    assert test.ask('펜 주세요').phase == 'SUCCEEDED'

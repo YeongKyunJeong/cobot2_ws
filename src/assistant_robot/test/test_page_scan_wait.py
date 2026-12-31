@@ -14,7 +14,8 @@ FAKE = """import sys, time
 print('실행', *sys.argv[1:])
 time.sleep(.5)
 if 'right' in sys.argv:
-    print('중단: 펼친 책이 안 보임')
+    print('12-31 16:00:00 중단: 펼친 책이 안 보임')
+    print('HOME 도착')
     raise SystemExit(1)
 """
 
@@ -34,7 +35,7 @@ def test_only_the_asked_page_is_scanned(waiter, capfd):
     one, sent, ask = waiter
     ask(' Left\n')
     one.work.join()
-    assert '실행 scan --page left --auto' in capfd.readouterr().out
+    assert '실행 scan --page left --auto --go-home' in capfd.readouterr().out
     assert sent == [dict(page='left', ok=True, message='다 훑음')]
 
 
