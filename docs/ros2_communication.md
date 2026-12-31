@@ -62,7 +62,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | **`/assistant/task/state`** | TaskState | 작업 관리자 → HMI·입력 | 접수·단계 변경·확인 대기·종료 시 작업 전체 상태, 진행 품목, 질문, 풀이, 실패 사유 |
 | **`/assistant/robot/state`** | RobotState | 로봇 제어 → 작업 관리자·HMI | 연결과 동작 상태, 보호 정지, 그리퍼 상태, 보유 물체와 동작 가능 여부 |
-| **`/assistant/ai/state`** | AiState | AI → 작업 관리자·HMI | 카메라·모델 준비 여부, 인식 단계, 현재 대상, 결과 요약, 실패 사유 |
+| **`/assistant/ai/state/<기능>`** | AiState | AI → 작업 관리자·HMI | 기능별로 토픽을 나눈다: `interpret`, `solve`, `camera`, `voice`, `vision`, `grade`. 모델 준비 여부, 지금 하는 일, 현재 대상, 실패 사유. 하나로 합친 `/assistant/ai/state`는 보내지 않는다 |
 | `/assistant/ai/scene` | Scene | AI → HMI·진단 도구 | 관측 완료 시 대상 후보, 위치 유효성, 인식 점수, 교재·판서 공간 상태 |
 | `/assistant/ai/problem_preview` | ProblemPreview | AI → HMI | 문항 선택에 필요한 후보별 부분 이미지. 화면 기능에 따라 생략 가능 |
 | `/assistant/input/state` | InputState | 입력 어댑터 → HMI | 호출어 대기·듣는 중·전사 중·입력 오류. 음성 UI가 없으면 생략 가능 |
@@ -165,7 +165,7 @@ flowchart LR
 | 작업 관리자 | EXECUTING → PREVIEWED | 제안한 미리보기 종료 상태. 같은 WRITE 목표의 정상 종료와 `code=PREVIEW_ONLY`를 확인한 경우에만 사용한다. 실기 완료 품목에 추가하지 않는다. |
 | 작업 관리자 | CANCELING → CANCELED / FAILED / BLOCKED | 취소 중, 취소 완료, 실패, 장비나 현장 확인이 필요한 보류를 구분한다. |
 | 로봇 제어 | OFFLINE / INITIALIZING / READY / MOVING / HOLDING / WRITING / STOPPED / ERROR | 동작 상태와 별도로 보호 상태, 그리퍼 상태, `can_execute`를 보낸다. |
-| AI | OFFLINE / LOADING / READY / INTERPRETING / DETECTING / READING / GRADING / SOLVING / SPEAKING / CHECKING / ERROR | 기능별 준비 여부와 현재 처리 중인 작업을 구분한다. |
+| AI | OFFLINE / LOADING / READY / INTERPRETING / DETECTING / READING / GRADING / SOLVING / SPEAKING / CHECKING / ERROR | 기능별 준비 여부와 현재 처리 중인 작업을 구분한다. 기능마다 쓰는 상태는 [AI README](../src/assistant_ai/README.md#ai-상태-알리기)에 있다. CHECKING은 아직 쓰지 않는다. |
 
 - **확인 응답** — `WAITING_USER`에서 현재 질문의 음성·웹 응답은 `task/answer`로 보낸다. 문항 선택 후 번호와 식을 확인할 때는 새 `prompt_id`를 발급한다. 응답을 새 작업으로 제출하지 않는다.
 - **중복과 지연** — 같은 `request_id`를 재전송하면 기존 접수 결과를 돌려준다. 동일 ID로 내용이 바뀌면 `ID_CONFLICT`다. 활성 작업 중 독립적인 새 요청은 우선 `BUSY`로 응답하는 안이다. 현재 질문에 대한 응답을 제외하고, 작업 중 새 요청이 들어오면 입력 어댑터가 “잠시만요”를 재생하고 요청을 제출하지 않는다. 이때 취소는 화면에서 한다. 종료나 취소 후 도착한 과거 액션 결과와 이미 소비한 질문의 답은 적용하지 않는다.
@@ -223,7 +223,7 @@ flowchart LR
 
 | 채널 | QoS 초안 | 이유 |
 | --- | --- | --- |
-| task/state · robot/state · ai/state · input/state | Reliable, Transient Local, Keep Last 1 | 발행·구독 양쪽에 맞춰 늦게 열린 화면도 현재 상태를 받는다. 상태 변경 시와 주기적으로 발행한다. |
+| task/state · robot/state · ai/state/<기능> · input/state | Reliable, Transient Local, Keep Last 1 | 발행·구독 양쪽에 맞춰 늦게 열린 화면도 현재 상태를 받는다. 상태 변경 시와 주기적으로 발행한다. |
 | hmi/active_student · 후속 제안 | Reliable, Transient Local, Keep Last 1 | 발행자와 구독자 모두 설정한다. 발행자가 살아 있는 동안 늦게 접속한 작업 관리자도 최신 값 한 건을 받는다. |
 | ai/scene | Reliable, Volatile, Keep Last 1 | 새 관측만 표시한다. 과거 장면을 재사용하지 않는다. |
 | ai/problem_preview | Reliable, Volatile | 후보별 크롭만 보낸다. 미리보기를 놓쳐도 선택지 문구로 응답하거나 재촬영할 수 있다. |

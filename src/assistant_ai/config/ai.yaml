@@ -3,6 +3,11 @@
   ros__parameters:
     interpret_action: ai/interpret
     solve_action: ai/solve
+    # AI 기능별 상태. 이 이름 뒤에 interpret, solve, camera, voice, vision, grade를 붙인 토픽으로 따로 보낸다
+    ai_state_topic: ai/state
+    state_period_seconds: 1.0  # AI 상태와 음성 입력 상태를 다시 발행하는 간격(초)
+    camera_info_topics: [/camera/color/camera_info, /camera/camera/color/camera_info]   # 하나라도 오면 카메라가 연결된 것으로 본다. 뒤의 것은 로봇 스크립트가 쓰는 이름이다
+    camera_lost_seconds: 2.0   # 이만큼 아무것도 안 오면 카메라가 끊긴 것으로 본다(초)
     # 물건 찾기(vision:=true). 인식 기준은 vision/live.yaml, 거리 계산은 vision/cloud.yaml에 있다
     observe_action: ai/observe
     color_topic: /camera/color/image_raw
@@ -62,7 +67,6 @@
     task_state_topic: task/state
     input_state_topic: input/state
     speak_action: ai/speak
-    state_period_seconds: 1.0  # 입력 상태를 다시 발행하는 간격(초)
     idle_phases: ["", "IDLE", "SUCCEEDED", "PREVIEWED", "CANCELED", "FAILED"]   # 새 명령을 받을 수 있는 작업 상태
     yes_words: ["네", "예", "응", "그래", "그래요", "좋아", "좋아요", "맞아", "맞아요", "맞습니다"]   # 질문에 대한 긍정. 단어가 정확히 같아야 한다
     no_words: ["아니", "아니요", "아니오", "아니에요", "아니야", "틀려요", "틀렸어요", "아뇨", "아냐", "싫어요", "취소"]

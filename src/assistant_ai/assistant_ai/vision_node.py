@@ -1,6 +1,6 @@
 """손목 카메라로 물건을 찾아 ai/observe 요청에 답하는 노드. GPU를 사용하며 로봇을 움직이지 않는다.
 
-입력: 컬러·depth·렌즈 값 토픽, ai/observe 목표. 출력: 물건의 종류와 카메라 기준 좌표(Scene).
+입력: 컬러·depth·렌즈 값 토픽, ai/observe 목표. 출력: 물건의 종류와 카메라 기준 좌표(Scene), 지금 상태(ai/state/vision).
 사진을 저장하거나 외부로 보내지 않는다.
 """
 import threading
@@ -25,6 +25,7 @@ from ultralytics import YOLO
 
 from .detect import find_objects
 from .smooth import Smoother
+from .status import Status
 from .vision import fill_scene
 
 PURPOSES = ('LOCATE', 'INVENTORY', 'VERIFY')
@@ -36,6 +37,7 @@ class VisionNode(Node):
     def __init__(self):
         """설정과 모델을 읽고 카메라와 액션을 연다. 누락된 설정이 있으면 예외가 난다."""
         super().__init__('vision_worker', automatically_declare_parameters_from_overrides=True)
+        self.status = Status(self, 'vision')
         share = Path(get_package_share_directory('assistant_ai'))
         self.config = {'point_pixels': self.value('point_pixels')}
         for name in ('live', 'cloud'):
@@ -57,6 +59,9 @@ class VisionNode(Node):
         self.server = ActionServer(
             self, Observe, self.value('observe_action'), self.on_observe, callback_group=group,
             cancel_callback=lambda goal: CancelResponse.ACCEPT)
+        self.seen, self.lost = float('-inf'), self.value('camera_lost_seconds')
+        self.status.ready(lambda: {
+            'detector_ready': True, 'camera_ready': time.monotonic() - self.seen <= self.lost})
         self.get_logger().info('관측 요청을 받을 준비가 됐습니다.')
 
     def value(self, name):
@@ -71,7 +76,7 @@ class VisionNode(Node):
 
     def keep(self, kind, message):
         """영상 콜백. 촬영 시각이 같은 컬러와 depth를 짝지어 최근 10개 시각만 남긴다."""
-        stamp = message.header.stamp
+        stamp, self.seen = message.header.stamp, time.monotonic()
         with self.fresh:
             self.frames.setdefault(stamp.sec * 10**9 + stamp.nanosec, {})[kind] = message
             while len(self.frames) > 10:
@@ -101,7 +106,7 @@ class VisionNode(Node):
             scene.code, scene.detail = 'NOT_IMPLEMENTED', '물건 찾기 요청만 처리합니다.'
         else:
             handle.publish_feedback(Observe.Feedback(stage='OBSERVING'))
-            with self.working:
+            with self.working, self.status.doing('DETECTING', goal, target=', '.join(goal.class_ids)):
                 self.look(handle, scene)
         if handle.is_cancel_requested:
             scene.code, scene.detail = 'CANCELED', '관측을 취소했습니다.'

@@ -20,7 +20,7 @@ Ubuntu 24.04와 ROS 2 Jazzy에서 두산 M0609, OnRobot RG2, RealSense D435i를 
 | 코드와 문서 위치, 개발 원칙 | [프로젝트 구조](#프로젝트-구조) · [개발 에이전트 지침](docs/planning/agent.md) |
 
 **2027년 1월 4일까지 개발과 통합을 마치고 1월 5일에 시연합니다.** 일정은 개요서의 초기 2주 계획보다 위의 개발·통합 일정을 우선합니다.
-AI 담당 [assistant_ai](src/assistant_ai/README.md)는 `/assistant/ai/interpret`와 `/assistant/ai/solve`를 모의 응답으로 제공합니다. 음성 노드는 “선생님” 호출과 명령을 작업 관리자에 전달하고 `/assistant/ai/speak`로 문장을 읽습니다.
+AI 담당 [assistant_ai](src/assistant_ai/README.md)는 `/assistant/ai/interpret`와 `/assistant/ai/solve`를 모의 응답으로 제공합니다. 음성 노드는 “선생님” 호출과 명령을 작업 관리자에 전달하고 `/assistant/ai/speak`로 문장을 읽습니다. 해석, 풀이, 카메라, 음성, 물건 찾기, 채점의 상태는 `/assistant/ai/state/<기능>`으로 [따로 알립니다](src/assistant_ai/README.md#ai-상태-알리기).
 PM 담당 [assistant_manager](src/assistant_manager/README.md)는 작업 접수·답변·취소 서비스와 `/assistant/task/state`를 제공합니다. 장비 없이 실행하는 방법은 패키지 README에 있습니다.
 **팀 통합은 Cyclone DDS(`rmw_cyclonedds_cpp`), 도메인 50, `SUBNET`으로 통일합니다.** [HMI 백엔드](src/assistant_hmi/README.md)의 기본값은 한 PC 시험용 도메인 52와 `LOCALHOST`입니다. 같은 시험에 참여하는 노드는 [통신 설정](docs/cyclonedds.md)을 맞추세요. 기존 브링업만으로는 `/assistant/*`가 제공되지 않습니다.
 

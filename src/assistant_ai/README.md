@@ -27,6 +27,7 @@ ros2 action send_goal /assistant/ai/solve assistant_interfaces/action/SolveProbl
 | 파일 | 역할 | 현재 상태 |
 | --- | --- | --- |
 | `ai_node.py` | `ai/interpret`, `ai/solve` 액션 서버 | 동작 |
+| `status.py` | 기능마다 지금 상태를 [따로 알리기](#ai-상태-알리기) | 동작 (실제 노드로 시험, 카메라·마이크가 켜진 상태는 미확인) |
 | `intent.py` | 의도·과목·문항 번호·요청한 물건 추출 | 키워드 규칙 |
 | `llm.py` | 규칙이 모르는 말의 뜻을 GPT-4o에 묻고 확인 질문으로 바꿈 | 동작 (`voice_node`에서만 사용) |
 | `solver.py` | `ai/solve`의 결과(시작 안내, 해설, 답, 판서 줄) 만들기 | 동작 |
@@ -61,6 +62,30 @@ ros2 action send_goal /assistant/ai/solve assistant_interfaces/action/SolveProbl
 
 설정은 [config/ai.yaml](config/ai.yaml)에서 바꿉니다. 액션 필드는 [인터페이스 초안](../../docs/ros2_interfaces.md)을 따릅니다.
 
+## AI 상태 알리기
+
+기능마다 자기 토픽으로 지금 상태를 보냅니다. 모두 `AiState`이고, 바뀔 때 바로, 그 밖에는 1초마다 다시 보냅니다. 상태를 알리기만 하며 장비를 움직이지 않습니다.
+
+| 토픽 (`/assistant` 아래) | 보내는 노드 | 상태 (`state`) | 함께 채우는 칸 |
+| --- | --- | --- | --- |
+| `ai/state/interpret` | `ai_node` | READY / INTERPRETING | |
+| `ai/state/solve` | `ai_node` | READY / SOLVING | `solver_ready` |
+| `ai/state/camera` | `ai_node` | READY / OFFLINE | `camera_ready`, 끊기면 `code=CAMERA_UNAVAILABLE` |
+| `ai/state/voice` | `voice_node` | LOADING / READY / SPEAKING / ERROR | 소리를 못 내면 `code=AUDIO_ERROR` |
+| `ai/state/vision` | `vision_node` | LOADING / READY / DETECTING | `detector_ready`, `camera_ready`, 찾는 물건은 `target` |
+| `ai/state/grade` | `grade_node` | LOADING / READY / READING / GRADING | `solver_ready`, 채점하는 사진 폴더는 `observation_id` |
+
+```bash
+ros2 topic echo /assistant/ai/state/grade   # 채점 상태만 보기
+```
+
+- **프로그램이 꺼지면 "꺼짐"을 보내지 못하고 신호가 끊깁니다.** 받는 쪽은 3초 동안 안 오면 연결이 끊긴 것으로 봅니다. `voice`, `vision`, `grade`는 해당 노드를 켰을 때만 나옵니다.
+- **LOADING:** 모든 기능이 켜질 때 LOADING으로 시작합니다. 모델을 여는 `voice`, `vision`, `grade`는 몇 초 동안 이어지므로 READY가 된 뒤에 요청합니다. 이 PC에서 `vision`은 약 3초, `grade`는 약 5초였습니다(2026-12-31).
+- **READING:** 로봇이 찍는 동안 저장되는 사진에서 문제를 미리 찾는 중입니다. 채점 요청이 오면 GRADING으로 바뀝니다.
+- **작업 번호:** 일하는 동안에는 `task_id`와 `step_id`에 요청의 번호를 담습니다. 끝나면 비웁니다. 성공했는지는 각 액션의 결과를 봅니다.
+- **해석과 풀이:** 금방 끝나서 화면에서는 READY만 보일 수 있습니다.
+- 마이크가 듣는 중인지는 지금처럼 `input/state`로 보냅니다. `ai/state/voice`는 음성 모델이 준비됐는지와 말하는 중인지를 알립니다.
+
 ## 음성 노드
 
 `input_adapter`가 "선생님"을 듣고 명령을 작업 관리자에 보냅니다. 마이크, 스피커, NVIDIA GPU가 필요하며 [설치](#whisper-설치와-음성-대화-시험)를 먼저 합니다. 로봇이 말하는 동안에는 듣지 않아야 하므로 `ai/speak`도 이 노드가 맡습니다.
@@ -83,6 +108,7 @@ python3 src/assistant_ai/test/fake_task_manager.py
 | `task/answer` · AnswerPrompt | 보냄 | 질문에 대한 선택지 ID |
 | `task/state` · TaskState | 받음 | 작업 중인지, 질문이 있는지 |
 | `input/state` · InputState | 보냄 | IDLE / LISTENING / TRANSCRIBING / SUBMITTING / ERROR |
+| `ai/state/voice` · AiState | 보냄 | LOADING / READY / SPEAKING / ERROR ([AI 상태](#ai-상태-알리기)) |
 | `ai/speak` · Speak | 받음 | 읽을 문장. 취소하면 재생을 멈춤 |
 
 - **질문을 받은 동안** (`phase=WAITING_USER`): 호출어 없이 답합니다. 문항 번호, 선택지 문구, 긍정·부정 단어 순서로 맞춰 보고 하나로 정해질 때만 보냅니다. 모르는 말은 질문마다 한 번만 "다시 말해주세요~"라고 합니다.
@@ -731,7 +757,10 @@ RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r /tm
 | `llm_timeout_seconds` | 4 | 측정한 최대 응답 시간 1.7초의 두 배 남짓. 넘으면 "다시 말해주세요"로 넘어감 | 측정, 중앙값 0.9초 |
 | `yes_words`, `no_words` | ai.yaml 참고 | 잘못 들은 말로 풀이가 시작되지 않게 단어가 정확히 같을 때만 인정. "괜찮아요"는 긍정으로도 쓰여 뺌 | **임시값**, 실제 목소리로 측정 안 함 |
 | `idle_phases` | ai.yaml 참고 | 작업이 끝난 상태에서만 새 명령을 받음. `BLOCKED`는 현장 확인이 필요해 뺌 | 통신 설계 v0.5 |
-| `state_period_seconds` | 1 | 늦게 켜진 HMI도 상태를 받음 | **임시값** |
+| `state_period_seconds` | 1 | 늦게 켜진 HMI도 상태를 받음. HMI는 3초 동안 안 오면 끊긴 것으로 보므로 한두 번 놓쳐도 됨 | HMI 설정(`lost_seconds: 3.0`)에 맞춤 |
+| `camera_lost_seconds` | 2 | 카메라는 1초에 여러 장을 보내므로 2초 동안 하나도 없으면 끊긴 것으로 봄 | **임시값**, 실제 카메라로 측정 안 함 |
+| `camera_info_topics` | `/camera/color/…`, `/camera/camera/color/…` | AI·HMI 설정과 로봇 스크립트가 쓰는 카메라 이름이 달라 둘 다 들음. 사진보다 작은 렌즈 값(`camera_info`)만 받아 부담을 줄임 | 두 쪽의 설정 파일에서 확인 |
+| AI 상태를 기능별로 나눔 | 토픽 6개 | 채점하면서 말하는 것처럼 여러 일이 겹치면 하나로는 나타낼 수 없음 | 사용자 결정 (2026-12-31) |
 | `end_silence_seconds` | 0.5 | 짧으면 말이 중간에 끊기고 길면 대답이 늦어짐 | **임시값**, 다른 값과 비교 안 함 |
 | `speech_pad_seconds` | 0.2 | 말의 첫소리와 끝소리가 잘리지 않게 함. `end_silence_seconds`보다 작아야 함 | **임시값** |
 | `block_seconds` | 0.2 | 짧으면 계산이 늘고 길면 반응이 늦어짐 | **임시값** |
