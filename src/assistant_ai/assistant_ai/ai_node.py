@@ -16,7 +16,7 @@ from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo
 
-from .intent import KEYWORDS, interpret
+from .intent import KEYWORDS, find_page_number, interpret
 from .problem_store import ProblemStore
 from .solver import introduce, solve
 from .status import Status
@@ -84,6 +84,8 @@ class AiNode(Node):
         with self.interpreting.doing('INTERPRETING', goal.request):
             result.intent, result.subject, result.problem_number, result.class_ids = interpret(
                 goal.request.text, self.keywords)
+        if result.intent in ('SOLVE', 'HINT'):
+            result.page = find_page_number(goal.request.text)
         result.code = 'OK'
         if result.intent == 'UNKNOWN':
             result.choices = [Choice(choice_id=key, label=label)

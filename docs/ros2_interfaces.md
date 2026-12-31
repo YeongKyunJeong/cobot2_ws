@@ -6,7 +6,9 @@ v0.10은 `ExecuteMotion`의 동작 이름 `FETCH_ITEM`, `RETURN_ITEM`을 추가�
 
 **2026-12-31에 `GradeResult`에 `difficulty`를 추가했다. 같은 시험에 참여하는 모든 PC와 음성 도커 이미지에서 같은 커밋으로 공통 패키지를 다시 빌드한다.** `TaskState`에도 이 메시지가 들어 있어 작업 관리자, HMI, 음성 노드가 모두 해당한다. 일부만 새로 빌드하면 오류 없이 채점 결과의 값만 깨지거나 아예 도착하지 않는다.
 
-공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 4개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
+**2026-12-31에 `InterpretRequest` 결과에 `page`를, 서비스에 `FindProblem`을 추가했다.** 같은 시험에 참여하는 모든 PC와 음성 도커 이미지에서 같은 커밋으로 공통 패키지를 다시 빌드한다. 일부만 새로 빌드하면 말 해석 결과가 깨지거나 도착하지 않는다. AI가 `page`를 아직 채우지 않거나 HMI 백엔드가 `problem/find`를 열지 않아도 다른 기능은 전과 같다.
+
+공통 패키지 [assistant_interfaces](../src/assistant_interfaces/)에는 메시지 11개, 서비스 5개, 액션 6개가 정의돼 있다. 노드별 발행·구독과 동작 구현 여부는 별도로 확인한다. 아래 블록은 파일별로 나누어 읽는다. 사용자에게 보이는 한국어 문구와 프로그램이 비교하는 대문자 상태 코드를 구분한다.
 
 ## 1. 공통 규칙
 
@@ -193,7 +195,7 @@ string difficulty
 
 `difficulty`는 LOW / MID / HIGH다. 학생의 답은 보지 않고 문제만 보고 정하므로 맞은 문항과 풀지 않은 문항에도 넣는다. 문제를 믿을 수 없거나 모르는 꼴이면 비운다. [점수 기준](../src/assistant_ai/README.md#난이도-정하기)은 풀이 단계, 필요한 개념의 수, 식의 형태다.
 
-`problem_text`는 `ai/solve`에 그대로 넘겨 풀이를 만들 수 있는 글이다. 안내문이 있어야 뜻이 정해지는 문제는 묻는 것을 뒤에 붙인다. 예: `x+5=3-8x (일차방정식이면 ○, 아니면 ×)`, `-6/7 (역수 구하기)`, `2x-7 (x=-3일 때 식의 값)`, `84 (소인수분해하기)`. `(안내문을 알 수 없음)`이나 `(○, ×로 답하기)`가 붙은 문제는 `ai/solve`가 `NOT_IMPLEMENTED`를 반환한다.
+`problem_text`는 **문제의 물음만** 담는다. 보기 상자와 선택지(①~⑤)는 넣지 않는다. 필드는 바뀌지 않았다. `ai/solve`에 그대로 넘기면 AI가 보관해 둔 보기와 선택지를 `candidate_id`나 물음·번호로 찾아 함께 푼다. 채점 노드와 AI 노드를 같은 PC의 같은 폴더에서 켜야 찾을 수 있다. 안내문이 있어야 뜻이 정해지는 문제는 묻는 것을 뒤에 붙인다. 예: `x+5=3-8x (일차방정식이면 ○, 아니면 ×)`, `-6/7 (역수 구하기)`, `2x-7 (x=-3일 때 식의 값)`, `84 (소인수분해하기)`. `(안내문을 알 수 없음)`이나 `(○, ×로 답하기)`가 붙은 문제는 `ai/solve`가 `NOT_IMPLEMENTED`를 반환한다.
 
 ### msg/Scene.msg
 
@@ -316,6 +318,23 @@ string detail
 
 보류(`BLOCKED`)된 작업의 그리퍼 열기와 홈 복귀를 한 번 요청한다. 응답은 접수 여부일 뿐이고 결과는 `TaskState`로 알린다. 거절 코드는 NOT_BLOCKED(보류 중인 작업이 아님), RECOVERING(이미 복구 중), NOT_READY(연결·안전 상태 때문에 시작할 수 없음)다. 작업 관리자의 `robot_mode`가 `sim`이나 `real`일 때만 서비스를 연다.
 
+### srv/FindProblem.srv
+
+```text
+string page
+string problem_number
+---
+bool found
+string problem_text
+string code
+```
+
+예전에 채점해 DB에 저장한 문제를 찾는다. 이름은 `/assistant/problem/find`, 서버는 HMI 백엔드, 호출은 작업 관리자다. 학생은 백엔드가 로그인한 학생으로 정한다. `page`와 `problem_number`는 항상 숫자 문자열로 둘 다 채워 보낸다(예: `"142"`, `"5"`).
+
+- `problem_text`는 채점 때 받은 `GradeResult.problem_text`를 뒤의 안내문까지 그대로 돌려준다. 이 글을 `ai/solve`에 넘긴다.
+- 찾았으면 `found=true`, `code=OK`다. 없으면 `found=false`이고 `code`에 사유를 넣는다(예: `NOT_FOUND`). `code`는 작업 관리자의 로그에만 남는다.
+- 서비스가 없거나, `find_limit_seconds` 안에 답이 없거나, `problem_text`가 비었으면 찾지 못한 것으로 보고 먼저 채점할지 묻는다.
+
 ## 4. 하위 액션
 
 각 블록은 목표, 결과, 피드백 순이다. 작업 관리자는 해당 목표의 UUID와 작업·단계 ID로 늦은 응답을 걸러낸다.
@@ -330,6 +349,7 @@ string text
 string intent
 string subject
 string problem_number
+string page
 string[] class_ids
 assistant_interfaces/Choice[] choices
 string code
@@ -338,9 +358,11 @@ string detail
 string stage
 ```
 
-`intent`는 PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH, “펜 정리해 주세요”처럼 지정한 물품만 정리하면 RETURN, 물품 없이 “다 정리해 주세요”나 “정리해 주세요”면 CLEANUP이다. 다만 음성 노드는 “정리해 주세요”를 보내기 전에 어떤 것을 정리할지 묻고 “펜 정리해 주세요”나 “다 정리해 주세요”로 바꿔 보낸다. 작업 관리자는 CLEANUP을 펜, 지우개 순서로 처리하고 책은 책상에 둔다. “공부 준비해 주세요”는 AI가 `["math_book", "pen", "eraser"]`을 담은 FETCH로 보낸다. RETURN은 CLEANUP과 달리 세션을 닫지 않는다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. “142쪽 5번 풀어 주세요”의 쪽수는 결과에 칸이 없으므로 작업 관리자가 요청 문장에서 읽는다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
+`intent`는 PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP / UNKNOWN이다. “수학책 주세요”처럼 물품을 지정하면 FETCH, “펜 정리해 주세요”처럼 지정한 물품만 정리하면 RETURN, 물품 없이 “다 정리해 주세요”나 “정리해 주세요”면 CLEANUP이다. 다만 음성 노드는 “정리해 주세요”를 보내기 전에 어떤 것을 정리할지 묻고 “펜 정리해 주세요”나 “다 정리해 주세요”로 바꿔 보낸다. 작업 관리자는 CLEANUP을 펜, 지우개 순서로 처리하고 책은 책상에 둔다. “공부 준비해 주세요”는 AI가 `["math_book", "pen", "eraser"]`을 담은 FETCH로 보낸다. RETURN은 CLEANUP과 달리 세션을 닫지 않는다. “다 풀었어요”는 GRADE, “힌트 주세요”는 HINT, “풀이해 주세요”는 SOLVE다. “142쪽 5번 풀어 주세요”의 쪽수는 `page`에 담는다. 모호한 요청은 UNKNOWN과 선택지를 반환해 질문으로 연결한다. 후보가 없으면 새 요청을 안내한다.
 
 `class_ids`는 FETCH에서 가져올, RETURN에서 정리할 물품의 종류 ID를 말한 순서대로 담는다. “펜과 지우개 주세요”는 `["pen", "eraser"]`다. 다른 의도는 빈 배열을 보내며 작업 관리자도 두 의도에서만 읽는다. 목록이 비었거나 공백·미등록 ID가 섞이면 동작 전에 전체를 `INVALID_ITEMS`로 거절한다. `detail`은 설명과 오류 사유에만 쓰고 품목을 넣지 않는다.
+
+`page`는 학생이 말한 교재 쪽수를 숫자만 담는다. “142쪽 5번 풀어 주세요”는 `page="142"`, `problem_number="5"`다. 말하지 않았으면 빈 문자열이다. 지금은 작업 관리자가 SOLVE에서만 읽는다.
 
 ### action/Observe.action
 

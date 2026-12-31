@@ -18,6 +18,11 @@ def split_page(text):
     return (found[0], text[found.end():]) if found else ('', text)
 
 
+def find_page_number(text):
+    """문장 앞에 말한 교재 쪽 번호를 숫자만 반환한다. 말하지 않았거나 "왼쪽"처럼 말했으면 빈 글이다. 예: '142쪽 5번 풀어 줘' → '142'"""
+    return ''.join(re.findall(r'\d', split_page(text)[0]))
+
+
 def either(words):
     """단어 목록 중 하나와 맞는 정규식을 반환한다. 겹치면 긴 단어를 먼저 맞춘다."""
     return '|'.join(re.escape(word) for word in sorted(words, key=len, reverse=True))

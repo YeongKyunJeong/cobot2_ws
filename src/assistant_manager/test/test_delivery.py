@@ -155,8 +155,9 @@ def test_fetch_and_return(room, control):
     assert goals[2].operation == 'RETURN_ITEM' and goals[2].object_id == goals[0].object_id
     assert '이미 정리했습니다' in test.ask('RETURN', 'pen').detail  # 다시 보러 가지만 책상에 없다
     last = test.ask('CLEANUP')
-    assert last.session_id == first.session_id and list(last.completed_ids) == ['eraser']
-    assert test.jobs == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_PEN, RETURN_ERASER]
+    assert last.session_id == first.session_id and list(last.completed_ids) == ['pen', 'eraser']
+    assert '찾지 못' not in last.detail  # 로봇이 돌려놓은 펜이 책상에 없으면 제자리에 있는 것이다
+    assert test.jobs == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_PEN, RETURN_PEN, RETURN_ERASER]
     assert not test.places
 
 
@@ -173,10 +174,10 @@ def test_return_without_record(room, control):
     assert list(test.ask('RETURN', 'pen').completed_ids) == ['pen']
     assert test.places == {'pen': 'pencil_cup'}
     state = test.ask('CLEANUP')
-    assert list(state.completed_ids) == ['eraser'] and not state.unresolved_ids and not test.places
-    assert test.jobs == [RETURN_PEN, RETURN_ERASER]
+    assert list(state.completed_ids) == ['pen', 'eraser'] and not state.unresolved_ids and not test.places
+    assert test.jobs == [RETURN_PEN, RETURN_PEN, RETURN_ERASER]
     test.ask('RETURN', 'math_book', phase='FAILED', code='NO_RECORD')
-    assert len(test.jobs) == 2
+    assert len(test.jobs) == 3
 
 
 def test_return_again_by_hand(room):
@@ -187,6 +188,22 @@ def test_return_again_by_hand(room):
     put(test, pen='desk_pen')
     state = test.ask('RETURN', 'pen')
     assert '이미' not in state.detail and test.jobs == [FETCH_PEN, RETURN_PEN, RETURN_PEN]
+
+
+def test_cleanup_ignores_records(room):
+    """로봇이 이미 돌려놓은 물건을 사람이 다시 꺼내도 전체 정리가 찾아 놓고, 모두 제자리면 옮기지 않는지 본다."""
+    test = room()
+    test.ask('FETCH', 'pen', 'eraser')
+    test.ask('RETURN', 'pen', 'eraser')
+    put(test, pen='desk_pen', eraser='desk_eraser')
+    state = test.ask('CLEANUP')
+    assert list(state.completed_ids) == ['pen', 'eraser'] and '이미' not in state.detail
+    assert test.jobs[4:] == [RETURN_PEN, RETURN_ERASER]
+    places = test.server.runner.places
+    assert (places['pen'], places['eraser']) == ('pencil_cup', 'eraser_tray')
+    test.ask('FETCH', 'pen', 'eraser')
+    test.ask('RETURN', 'pen', 'eraser')
+    assert test.ask('CLEANUP').detail == '이미 정리했습니다.'
 
 
 def test_nothing_on_desk(room):
@@ -250,19 +267,22 @@ def test_fetch_again(room):
 
 
 def test_book_return_is_left(room):
-    """책 반납은 로봇에 보내지 않고 실패로 알리며, 전체 정리는 책을 빼고 펜, 지우개만 돌려놓는지 확인한다."""
+    """책 반납은 로봇에 보내지 않고, 전체 정리는 책을 빼고 필기구만 돌려놓은 뒤 세션을 닫는지 확인한다."""
     test = room()
-    test.ask('FETCH', 'math_book')
+    session = test.ask('FETCH', 'math_book').session_id
     assert test.jobs == [FETCH_BOOK]
     state = test.ask('RETURN', 'math_book', phase='FAILED', code='NOT_IMPLEMENTED')
     assert '수학책 반납은 아직 지원하지 않습니다' in state.detail
-    assert list(state.unresolved_ids) == ['math_book'] and len(test.jobs) == 1
+    assert list(state.unresolved_ids) == ['math_book'] and test.jobs == [FETCH_BOOK]
     test.ask('FETCH', 'pen', 'eraser')
     state = test.ask('RETURN', 'math_book', 'pen', phase='FAILED', code='NOT_IMPLEMENTED')
     assert (list(state.completed_ids), list(state.unresolved_ids)) == (['pen'], ['math_book'])
+    assert test.places['math_book'] == 'desk_book'
     state = test.ask('CLEANUP')
-    assert (list(state.completed_ids), list(state.unresolved_ids)) == (['eraser'], [])  # 이미 돌려놓은 펜은 다시 옮기지 않는다
-    assert test.jobs[1:] == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_ERASER]
+    assert (list(state.completed_ids), list(state.unresolved_ids)) == (['pen', 'eraser'], [])
+    assert state.session_id == session and not test.places
+    assert test.jobs[1:] == [FETCH_PEN, FETCH_ERASER, RETURN_PEN, RETURN_PEN, RETURN_ERASER]
+    assert test.ask('FETCH', 'pen').session_id != session
 
 
 @pytest.mark.parametrize('fetched', [(), ('eraser', 'pen'), ('eraser',), ('math_book', 'eraser', 'pen')])
@@ -493,7 +513,7 @@ def test_launched_sim(context, control):
                 ('수학책 주세요', 'SUCCEEDED', ['math_book'], []),
                 ('펜과 지우개 주세요', 'SUCCEEDED', ['pen', 'eraser'], []),
                 ('펜 정리해 주세요', 'SUCCEEDED', ['pen'], []),
-                ('다 정리해 주세요', 'SUCCEEDED', ['eraser'], [])):
+                ('다 정리해 주세요', 'SUCCEEDED', ['pen', 'eraser'], [])):
             state = client.reach(submit(client, text, text, 'VOICE').task_id, *ENDS)
             assert (state.phase, list(state.completed_ids), list(state.unresolved_ids)) == (
                 phase, done, left), state

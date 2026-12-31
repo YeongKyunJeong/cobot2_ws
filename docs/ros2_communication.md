@@ -90,8 +90,9 @@ flowchart LR
 | `/assistant/task/answer` | AnswerPrompt | 입력 → 작업 관리자 | 작업 ID, 질문 ID, 선택 ID → 현재 질문에 반영했는지와 사유 |
 | `/assistant/task/cancel` | CancelTask | 입력 → 작업 관리자 | 작업 ID → 취소를 접수했는지와 사유 |
 | `/assistant/task/recover` | RecoverTask | 관리자 화면 → 작업 관리자 | 작업 ID → 보류한 작업의 복구를 접수했는지와 사유 |
+| `/assistant/problem/find` | FindProblem | 작업 관리자 → HMI 백엔드 | 쪽수, 문항 번호 → 예전에 채점한 문제를 찾았는지와 문제 글 |
 
-응답은 접수 결과다. 실제 완료는 같은 `task_id`의 `task/state`에서 확인한다. “선생님”만 들리면 입력 어댑터가 “네. 부르셨어요?”라고 답한 뒤 명령을 듣는다. “선생님 다 풀었어요”처럼 이어 말하면 응답 없이 “다 풀었어요”를 바로 명령으로 처리한다. 호출어만 들렸을 때와 전사 중간 결과에는 `submit`을 호출하지 않는다. 클릭과 음성은 같은 요청 경로를 쓰며, 질문 중 “3번이야”는 현재 선택지의 문항 번호와 유일하게 일치할 때만 `answer`로 보낸다. 모호하면 화면이나 음성으로 다시 묻는다.
+`task/`로 시작하는 서비스의 응답은 접수 결과다. 실제 완료는 같은 `task_id`의 `task/state`에서 확인한다. “선생님”만 들리면 입력 어댑터가 “네. 부르셨어요?”라고 답한 뒤 명령을 듣는다. “선생님 다 풀었어요”처럼 이어 말하면 응답 없이 “다 풀었어요”를 바로 명령으로 처리한다. 호출어만 들렸을 때와 전사 중간 결과에는 `submit`을 호출하지 않는다. 클릭과 음성은 같은 요청 경로를 쓰며, 질문 중 “3번이야”는 현재 선택지의 문항 번호와 유일하게 일치할 때만 `answer`로 보낸다. 모호하면 화면이나 음성으로 다시 묻는다.
 
 ### 진행 상황과 취소가 필요한 작업
 
@@ -99,7 +100,7 @@ flowchart LR
 
 | 액션 | 타입 · 서버 | 목표 → 피드백 → 결과 |
 | --- | --- | --- |
-| `/assistant/ai/interpret` | InterpretRequest · AI | 최종 요청문 → 해석 중 → PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP, 과목, 문항 번호, 가져오거나 정리할 물품의 `class_ids` 또는 확인용 선택지 |
+| `/assistant/ai/interpret` | InterpretRequest · AI | 최종 요청문 → 해석 중 → PREPARE / FETCH / RETURN / GRADE / HINT / SOLVE / CLEANUP, 과목, 문항 번호, 교재 쪽수, 가져오거나 정리할 물품의 `class_ids` 또는 확인용 선택지 |
 | `/assistant/ai/observe` | Observe · AI | 구역·찾을 대상·관측 목적 → 촬영·검출·판독 → 시각이 있는 Scene과 후보 목록 |
 | `/assistant/ai/grade` | GradePage · AI | 푼 페이지의 관측 ID → 판독·채점·피드백 생성 → 문항별 채점 상태와 피드백, 미리 만든 힌트, 들려줄 요약 문장(`detail`) |
 | `/assistant/ai/speak` · 신규 제안 | Speak · AI | 읽을 문장 → 재생 중 → 재생 완료 여부 |

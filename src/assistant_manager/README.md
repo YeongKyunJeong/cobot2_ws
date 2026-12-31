@@ -113,10 +113,10 @@ ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mod
 
 - 품목마다 로봇에 `FETCH_ITEM` 또는 `RETURN_ITEM`을 한 번만 요청합니다. 찾기부터 놓기, 물러나기까지는 로봇이 맡습니다. 로봇의 진행 단계는 `TaskState.stage`에 나옵니다.
 - 이미 가져온 품목을 또 요청하면 움직이지 않고 성공으로 끝냅니다. "펜 다시 가져다줘"처럼 [manager.yaml](config/manager.yaml)의 `again_words`가 들어 있으면 기록과 상관없이 가지러 갑니다.
-- **펜과 지우개는 가져온 기록이 없어도 로봇이 책상에서 찾아 정리합니다.** 사람이 손으로 꺼낸 물건도 정리됩니다. "다 정리해 주세요"는 "펜이랑 지우개 정리해 주세요"처럼 **펜, 지우개 순서로** 움직이며, 책상이 비어 있어도 찾으러 갑니다. 로봇이 이미 돌려놓은 물건은 건너뜁니다. 다만 로봇이 돌려놓은 뒤 사람이 다시 꺼낸 물건은 "펜 정리해 주세요"처럼 이름을 말해야 다시 찾습니다.
-- 정리할 물건을 찾지 못하면 하나만 말했을 때는 `NOT_FOUND`로 끝내고, 전체 정리에서는 넘어간 뒤 "펜은 찾지 못해 넘어갔습니다."처럼 `detail`에 남깁니다. 이미 제자리에 있으면(로봇 서버의 `ALREADY_IN_PLACE`) 완료로 봅니다. 가려졌거나 집을 수 없는 곳에 있는 물건도 확인하지 못할 수 있으니 책상을 눈으로 확인하세요.
+- **펜과 지우개는 가져온 기록이 없어도 로봇이 책상에서 찾아 정리합니다.** "다 정리해 주세요"는 기록과 상관없이 펜, 지우개 순서로 매번 찾아보고, 책상에 나와 있는 것만 돌려놓습니다. 책상이 비어 있어도 로봇이 확인하러 움직입니다.
+- 정리할 물건을 찾지 못하면 하나만 말했을 때는 `NOT_FOUND`로 끝내고, 전체 정리에서는 넘어간 뒤 "펜은 찾지 못해 넘어갔습니다."처럼 `detail`에 남깁니다. 이미 제자리에 있으면(로봇 서버의 `ALREADY_IN_PLACE`) 완료로 봅니다. 로봇이 이 세션에서 돌려놓은 물건이 책상에 없을 때도 제자리에 있는 것으로 봅니다. 가려졌거나 집을 수 없는 곳에 있는 물건도 확인하지 못할 수 있으니 책상을 눈으로 확인하세요.
 - 집은 뒤 취소·실패한 품목은 위치 미확인으로 남아 정리 대상이 됩니다.
-- **책 반납은 지원하지 않습니다.** "다 정리해 주세요"는 책을 책상에 둔 채 펜과 지우개만 정리하고 `SUCCEEDED`로 끝내며 세션도 닫습니다. 전에는 책을 가져온 날이면 늘 실패로 끝났습니다. "수학책 정리해 주세요"처럼 책을 직접 말하면 `NOT_IMPLEMENTED`입니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
+- **책 반납은 지원하지 않습니다.** "다 정리해 주세요"는 책을 다루지 않고 펜과 지우개만 확인한 뒤 세션을 닫습니다. 책은 사람이 치웁니다. "수학책 정리해 주세요"처럼 책을 말하면 `unresolved_ids`에 남겨 `NOT_IMPLEMENTED`로 끝냅니다. 지원 품목은 [manager.yaml](config/manager.yaml)의 `return_items`입니다.
 - 로봇 상태가 `server_lost_seconds` 동안 새로 오지 않거나 결과와 상태가 다르면 `BLOCKED`로 두고 다음 품목을 보내지 않습니다. 성공은 같은 `task_id`·`step_id`의 상태가 `READY`이고 `can_execute=true`일 때만 인정합니다.
 - 채점, 힌트, 풀이는 `voice:=true`일 때만 됩니다. 아니면 `NOT_IMPLEMENTED`입니다.
 
@@ -240,6 +240,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 - 두 쪽에 같은 번호가 있으면 왼쪽인지 오른쪽인지 묻습니다. "왼쪽 3번 풀어 주세요"나 "142쪽 3번 풀어 주세요"처럼 말하면 묻지 않습니다.
 - 쪽을 말했는데 그 쪽을 채점하지 않았으면 "142쪽은 아직 채점하지 않았어요. 먼저 채점할까요?"라고 묻습니다. 다른 쪽의 같은 번호를 대신 풀지 않습니다. 쪽 번호를 읽지 못한 채점 결과가 있으면 번호로 찾고 식을 확인받습니다.
 - 번호가 없거나, 채점한 쪽에 없거나, 식이 틀렸다고 답하면 번호를 고르게 합니다. 식을 잘못 읽었으면 여기서 "다시 채점"을 고릅니다.
+- **예전에 채점한 문제** — "142쪽 5번 풀어 주세요"처럼 쪽수를 말하면, 이번에 채점한 142쪽에서 먼저 찾습니다. 없으면 HMI 백엔드의 `problem/find`에 묻고 "142쪽 5번, 2x+3=11, 맞나요?"로 확인받습니다. 백엔드가 꺼져 있거나, `find_limit_seconds`(5초) 안에 답이 없거나, 저장된 문제가 없으면 먼저 채점할지 묻습니다. AI가 해석 결과의 `page`를 채우고 백엔드가 서비스를 열어야 동작합니다. 그 전에는 쪽수를 말하지 않은 요청과 똑같이 진행합니다.
 - 채점한 적이 없으면 먼저 채점할지 묻습니다. 채점이 끝나면 풀이를 다시 요청해야 합니다.
 - 검산하지 못한 풀이는 쓰지도 말하지도 않습니다. 쓸 수식이 없는 문제(일부 ○×)는 말로만 풀이하고 `SUCCEEDED`로 끝냅니다.
 - 판서 중 취소하면 로봇이 마카를 돌려놓은 뒤 `CANCELED`가 됩니다. 마카를 든 채 멈췄으면 `BLOCKED`입니다.
@@ -308,6 +309,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | [items.py](assistant_manager/items.py) | 품목 목록 변환, 관측과 파지 기준점 검사 |
 | [grade_flow.py](assistant_manager/grade_flow.py) | 채점의 안내, 촬영, 채점 순서 |
 | [solve_flow.py](assistant_manager/solve_flow.py) | 채점한 문제 가운데 풀 문제 찾기와 확인 질문 |
+| [find_worker.py](assistant_manager/find_worker.py) | 예전에 채점한 문제를 HMI 백엔드에 묻기 |
 | [scan_worker.py](assistant_manager/scan_worker.py) | 페이지 촬영 요청, 결과와 사진 묶음 이름 받기 |
 | [robot_worker.py](assistant_manager/robot_worker.py) | 관측·동작 액션 요청, 로봇 상태 감시, 정지·보유 판정 |
 | [book_test_node.py](assistant_manager/book_test_node.py) | 시험용 모의 비전·로봇 서버 |

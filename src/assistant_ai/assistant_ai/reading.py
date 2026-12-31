@@ -48,6 +48,9 @@ def add_particle(word, closed, opened):
 
 def to_speech(text):
     """문장 속 수식과 문자를 한글로 바꾼다. 뺄셈의 '-'는 '빼기', 음수의 '-'는 '마이너스'로 구분한다."""
+    text = re.sub(r'(?<![\w/.])(\d*[a-z]|\d+)/(\d+|[a-z])(?![\w/.])', lambda found: found[0] if found[0].replace('/', '').isdigit() else f'{found[2]}분의 {found[1]}', text)  # x/4는 '사분의 엑스'
+    text = re.sub(r'(\([^()]*[a-z][^()]*\))/(\d+)', r'\2분의 \1', text)
+    text = re.sub(r'\^([a-z])', r'의 \1제곱', text)
     words, place, after_value = [], 0, False
     for found in TOKEN.finditer(text):
         between = text[place:found.start()]

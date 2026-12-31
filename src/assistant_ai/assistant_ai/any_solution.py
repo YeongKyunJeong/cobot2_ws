@@ -49,6 +49,8 @@ STEPS = ('step1', 'step2', 'step3', 'step4')
 FIELDS[EXPLAIN] = {'work': TEXT, 'can': {'type': 'boolean'}, **dict.fromkeys(STEPS, TEXT), 'board': LIST, 'answers': VALUES, 'choice': {'type': 'integer'}}
 FIELDS[CHECK] = FIELDS[COUNT] = FIELDS[SIMPLE] = FIELDS[AGAIN]
 FIGURE = re.compile(r'(?:다음|오른쪽|왼쪽|위의?|아래의?|주어진)\s*(?:그림|그래프|수직선|표|좌표평면)(?:[은는이가의을를과와에]|\s|$)')
+ASKED = re.compile(r'[시지]\s*[오요]|\?|구하|여라')  # 무엇을 묻는지 알 수 있는 말
+UNKNOWN = re.compile(r'안내문을 알 수 없음|로 답하기\)')  # 채점할 때 안내문을 읽지 못한 문제
 WRITABLE = re.compile(r'[0-9a-z+\-×÷=()/.,^<>≤≥≠π%{}\\ ]+')
 MOST_WIDE = 30  # 보드 한 줄에 쓸 글자 수. 넘으면 글씨가 너무 작아진다
 LEAST_SAME = 3  # 같은 답이 이만큼 있어야 쓴다. 둘일 때는 처음 보는 문제 110개에서 2~3개가 똑같이 틀렸다
@@ -133,21 +135,25 @@ def say_answer(told):
 
 
 def clean_words(text):
-    """해설 문장에서 소리로 읽기 어려운 표기를 바꾼다. 예: '①은' → '1번은', '|-5|' → '-5의 절댓값', '12/x' → '12÷x'"""
+    """해설 문장에서 소리로 읽기 어려운 표기를 바꾼다. 예: '①은' → '1번은', '|-5|' → '-5의 절댓값', '3cm' → '3센티미터'"""
     signs = {'<': '미만', '≤': '이하', '>': '초과', '≥': '이상'}
-    text = text.replace('<=', '≤').replace('>=', '≥')
+    text = text.replace('<=', '≤').replace('>=', '≥').replace('²', '^2').replace('³', '^3')
     value = r'-?\d+(?:/\d+)?'
     text = re.sub(rf'({value})\s*([<≤])\s*([a-z])\s*([<≤])\s*({value})', lambda found: f'{found[3]}는 {found[1]} {"초과" if found[2] == "<" else "이상"} {found[5]} {signs[found[4]]}', text)
     text = re.sub(rf'(?<![\w)])([a-z])\s*([<≤>≥])\s*({value})', lambda found: f'{found[1]}는 {found[3]} {signs[found[2]]}', text)
     for unit, word in (('cm^2', '제곱센티미터'), ('cm', '센티미터'), ('km', '킬로미터')):
         text = text.replace(unit, word)
     text = re.sub(f'[{multiple.MARKS}]', lambda found: f'{multiple.MARKS.index(found[0]) + 1}번', text.strip())
-    return re.sub(r'(?<=[a-z)])/(?=\d)|/(?=[a-z(])', '÷', re.sub(r'\|([^|]+)\|', r'\1의 절댓값', text))
+    return re.sub(r'(?<=\))/(?=\d)|/(?=\()', '÷', re.sub(r'\|([^|]+)\|', r'\1의 절댓값', text))
 
 
 def join_sentences(step):
     """한 칸에 여러 문장을 쓴 해설을 한 문장으로 잇는다. 풀이는 다섯 문장까지이기 때문이다. 예: 'a는 1입니다. b는 2입니다.' → 'a는 1이고, b는 2입니다.'"""
-    return re.sub(r'(입|합|됩|습)니다\.\s+(?=\S)', lambda found: {'입': '이고, ', '합': '하고, ', '됩': '되고, ', '습': '고, '}[found[1]], step)
+    def link(found):
+        """'입니다.'처럼 끝난 말을 '이고,'로 바꾼다. 받침 ㅂ을 뺀 글자에 '고'를 붙이고, '습니다'는 '고'만 남긴다."""
+        return '고, ' if found[1] == '습' else f'{chr(ord(found[1]) - (ord(found[1]) - 0xAC00) % 28)}고, '
+
+    return re.sub(r'([가-힣])니다\.\s+(?=\S)', lambda found: link(found) if (ord(found[1]) - 0xAC00) % 28 == 17 else found[0], step)
 
 
 def ask_votes(text, tell):
@@ -182,8 +188,8 @@ def ask_votes(text, tell):
 
 def make_any_solution(text, tell):
     """처음 보는 문제의 Solution을 반환한다. 확실하지 않으면 None이다. text는 인쇄된 문제 전체, tell은 story.Teller다."""
-    if not tell or not re.search('[가-힣]', text) or FIGURE.search(text) or is_mistake(text):
-        return None  # '잘못하여 더했더니'는 GPT가 여러 번 물어도 똑같이 틀려서 mistake만 푼다
+    if not tell or not ASKED.search(text) or UNKNOWN.search(text) or FIGURE.search(text) or is_mistake(text):
+        return None  # 묻는 말이 없으면 '등식으로 나타내기'인지 '해 구하기'인지 알 수 없다. '잘못하여 더했더니'는 GPT가 여러 번 물어도 똑같이 틀려서 mistake만 푼다
     try:
         told = ask_votes(text, tell)
         if not told or not 0 <= told['choice'] <= 5 or bool(told['choice']) != ('①' in text):

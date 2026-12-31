@@ -50,9 +50,10 @@ def test_wrong_work():
     assert ask({**told, 'again': explain('72')})[0] is None and ask({**told, SIMPLE: answer('3')})[0] is None
 
 
-@pytest.mark.parametrize('text', ['오른쪽 그림에서 두 점 사이의 거리를 구하시오.', '다음 표는 점수를 나타낸 것이다. 평균을 구하시오.', '3x+5', ''])
+@pytest.mark.parametrize('text', ['오른쪽 그림에서 두 점 사이의 거리를 구하시오.', '다음 표는 점수를 나타낸 것이다. 평균을 구하시오.', '3x+5', '',
+                                  '어떤 수 x의 3배는 12와 같다', '3x+5 (안내문을 알 수 없음)', '4는 짝수이다 (○, ×로 답하기)'])
 def test_refuse_figure(text):
-    """그림이나 표를 봐야 하거나 묻는 말이 없으면 묻지도 않는지 확인한다."""
+    """그림이나 표를 봐야 하거나 무엇을 묻는지 모르면 묻지도 않는지 확인한다."""
     assert ask({}, text) == (None, [])
 
 
@@ -79,6 +80,6 @@ def test_is_sound(work, sound):
 
 def test_words():
     """소리로 읽기 어려운 기호를 말로 바꾸고, 한 칸의 여러 문장을 하나로 잇는지 확인한다."""
-    assert clean_words('①은 -2<=x<3입니다.') == '1번은 x는 -2 이상 3 미만입니다.' and clean_words('|-5|, x/4, 3cm') == '-5의 절댓값, x÷4, 3센티미터'
-    assert join_sentences('1번은 -8입니다. 2번은 9가 됩니다. 비교합니다.') == '1번은 -8이고, 2번은 9가 되고, 비교합니다.'
+    assert clean_words('①은 -2<=x<3입니다.') == '1번은 x는 -2 이상 3 미만입니다.' and clean_words('|-5|, (x+1)/4, 3cm²') == '-5의 절댓값, (x+1)÷4, 3제곱센티미터'
+    assert join_sentences('1번은 -8입니다. 0은 아닙니다. 수를 셉니다. 답이 있습니다. 비교합니다.') == '1번은 -8이고, 0은 아니고, 수를 세고, 답이 있고, 비교합니다.'
     assert any_solution.LEAST_SAME == 3

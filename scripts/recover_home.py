@@ -10,6 +10,7 @@ HOME보다 낮으면 그 자리에서 곧게(팔이 닿는 데까지) 올린 뒤
 import argparse
 import fcntl
 import os
+import sys
 
 import numpy as np
 import yaml
@@ -17,6 +18,7 @@ import yaml
 import book_pick as common
 
 ROOT, CONFIG = common.ROOT, common.CONFIG
+sys.path += [str(ROOT/'src/assistant_grasp'), str(ROOT/'src/assistant_hmi')]  # 홈까지의 길 계산이 쓰는 팀 코드와 팔 모형
 SLOW_JOINT = 20., 30.  # 관절 속도(도/s)와 가속도(도/s2)의 한도. route_run.py의 기본 속도와 같다
 FLOOR_MM = 50.  # HOME으로 가는 동안 TCP가 이보다 내려가면 가지 않는다. 관리자 앱의 수동 조작(floor_z_mm)과 같다
 STEP_MM = 10.  # 홈 높이까지 못 올릴 때 이만큼씩 낮춰 본다

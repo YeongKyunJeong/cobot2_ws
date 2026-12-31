@@ -143,7 +143,8 @@ def test_functions_are_separate(context, worker, monkeypatch):
     screen.until(lambda: all(screen.got.values()))
     done = SimpleNamespace(succeed=lambda: None)
     done.request = InterpretRequest.Goal(task_id='a', text='수학책 주세요')
-    assert worker.on_interpret(done).intent == 'FETCH'
+    result = worker.on_interpret(done)
+    assert result.intent == 'FETCH' and result.page == ''
     screen.until(lambda: screen.states('interpret') == ['READY', 'INTERPRETING', 'READY'])
     assert screen.states('solve') == ['READY'] and screen.got['solve'][-1].solver_ready
     done.request = SolveProblem.Goal(task_id='b', problem=ProblemCandidate(problem_number='1', text='2x=8'))
@@ -196,3 +197,11 @@ def test_voice_speaking(context, host, monkeypatch):
     monkeypatch.setattr(voice_node, 'play', slow(lambda *_: True))
     voice_node.VoiceNode.speak(node, '무엇을 도와드릴까요?')
     screen.until(lambda: screen.states('voice')[-3:] == ['ERROR', 'SPEAKING', 'READY'])
+
+
+@pytest.mark.parametrize('text,intent,page', [
+    ('142쪽 5번 풀어 주세요', 'SOLVE', '142'), ('142 페이지의 5번 힌트 주세요', 'HINT', '142'), ('왼쪽 5번 풀어 주세요', 'SOLVE', ''), ('5번 풀어 주세요', 'SOLVE', '')])
+def test_said_page(worker, text, intent, page):
+    """학생이 말한 교재 쪽 번호를 숫자만 해석 결과의 page에 담는지 확인한다."""
+    result = worker.on_interpret(SimpleNamespace(succeed=lambda: None, request=InterpretRequest.Goal(task_id='a', text=text)))
+    assert (result.intent, result.problem_number, result.page) == (intent, '5', page)
