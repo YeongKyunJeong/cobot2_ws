@@ -1,7 +1,8 @@
 """로봇이 찍은 한 쪽의 사진을 읽고 채점해 ai/grade 요청에 답하는 노드. GPU를 사용하며 로봇을 움직이지 않는다.
 
 입력: ai/grade 목표(사진 묶음의 이름), scan_topics의 촬영 신호, scan_folder의 사진.
-출력: 문항별 채점 결과(책에 인쇄된 쪽 번호 포함)와 학생에게 들려줄 요약 문장, 지금 상태(ai/state/grade). 사진을 외부로 보내지 않는다.
+출력: 문항별 채점 결과(책에 인쇄된 쪽 번호 포함)와 학생에게 들려줄 요약 문장, 지금 상태(ai/state/grade).
+사진을 외부로 보내지 않는다. 문장으로 된 문제만 인쇄된 글을 OpenAI에 보내 푼다. OPENAI_API_KEY가 환경 변수와 .env에 모두 없으면 그런 문제는 채점하지 못한다.
 촬영이 시작됐다는 신호를 받으면 찍는 동안 문제를 미리 찾는다. 신호를 못 받아도 요청 뒤에 찾으므로 결과는 같다.
 """
 import json
@@ -30,6 +31,7 @@ from .page_finder import PageFinder
 from .page_grader import SIDES, PageGrader
 from .report import feedback, summarize
 from .status import Status
+from .story import Teller, find_key
 
 MARKS = {'O': '○', 'X': '×'}
 SCAN_NAME = re.compile(rf'({"|".join(SIDES)})/(\d{{8}}_\d{{6}})')  # 'left/20261230_180541' 꼴
@@ -71,6 +73,7 @@ class GradeNode(Node):
         self.folder = Path(self.get_parameter('scan_folder').value).resolve()
         self.reader = reader or Reader(self.config['ocr_model'])
         self.reader.read(np.full((64, 256, 3), 255, np.uint8), length=2)  # 첫 요청이 늦지 않게 모델을 한 번 써 둔다
+        self.teller = self.make_teller()
         self.working = threading.Lock()  # 모델은 한 번에 한 곳에서만 쓴다
         self.request = None  # 채점 중인 요청. 취소됐는지 볼 때 쓴다
         self.finder = None  # 가장 최근 촬영의 PageFinder
@@ -81,6 +84,15 @@ class GradeNode(Node):
             self.create_subscription(String, topic, self.on_scan, 10)
         self.status.ready(self.look)
         self.get_logger().info(f'채점 요청을 받을 준비가 됐습니다. 사진 폴더: {self.folder}')
+
+    def make_teller(self):
+        """문장으로 된 문제를 푸는 Teller를 만든다. 모델 이름이 비었거나 키가 없으면 None이다."""
+        model = self.get_parameter('llm_model').value
+        try:
+            return Teller(model, self.get_parameter('story_timeout_seconds').value, find_key()) if model else None
+        except ValueError as error:
+            self.get_logger().warning(f'문장으로 된 문제는 채점하지 못합니다: {error}')
+            return None
 
     def look(self):
         """상태를 보낼 때마다 호출된다. 채점하지 않을 때, 촬영을 따라가며 문제를 찾는 중이면 READING이다."""
@@ -95,7 +107,7 @@ class GradeNode(Node):
 
     def make_finder(self, name, side):
         """촬영 한 번의 사진을 모을 PageFinder를 만든다."""
-        return PageFinder(name, self.folder / name, PageGrader(self.read, self.config, side), self.working)
+        return PageFinder(name, self.folder / name, PageGrader(self.read, self.config, side, self.teller), self.working)
 
     def on_scan(self, message):
         """촬영 신호 콜백. 새 촬영이 시작되면 그 사진에서 미리 문제를 찾기 시작한다. 단마다 오는 같은 촬영의 신호는 무시한다."""
@@ -150,6 +162,9 @@ class GradeNode(Node):
             return finder.grader.grade(SIDES[side]), finder.grader.read_page()
         finally:
             self.request = None
+            if self.teller and self.teller.error:
+                self.get_logger().warning(f'문장으로 된 문제를 풀다가 오류가 났습니다: {self.teller.error}')
+                self.teller.error = ''
 
 
 def main():

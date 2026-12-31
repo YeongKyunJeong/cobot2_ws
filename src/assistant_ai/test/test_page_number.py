@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import yaml
 
-from assistant_ai.page_number import Foot, cut_foot, find_foot, parse_page, read_page
+from assistant_ai.page_number import Foot, cut_foot, find_foot, parse_page, read_page, wipe_feet
+from assistant_ai.problems import Problem, find_ink
+from assistant_ai.vote import make_shot
 
 BLACK, BLUE = (40, 40, 40), (170, 110, 70)
 
@@ -45,10 +47,12 @@ def draw(side, number='130', color=BLACK, title='CHAPTER TITLE', **places):
 def test_find(side, number, config):
     """단원 이름 옆의 쪽 번호만 찾고, 자른 사진에 단원 이름이 들어가지 않는지 확인한다."""
     image = draw(side, number)
-    x0, y0, x1, y1 = find_foot(image, side, config)
+    (x0, y0, x1, y1), line = find_foot(image, side, config)
     assert abs(x0 - (300 if side == 'left' else 900)) <= 4 and 14 <= y1 - y0 <= 20 and abs(y1 - 600) <= 5
+    width = cv2.getTextSize('CHAPTER TITLE', cv2.FONT_HERSHEY_SIMPLEX, 7 / 21, 1)[0][0]
+    assert line[2] - line[0] == pytest.approx(x1 - x0 + 14 + width, abs=6) and (line[0] == x0 if side == 'left' else line[2] == x1)
     foot = cut_foot(image, side, 'a', config)
-    assert foot.name == 'a' and foot.sharp > 0 and foot.image.shape[1] < x1 - x0 + 20
+    assert foot.name == 'a' and foot.sharp > 0 and foot.image.shape[1] < x1 - x0 + 20 and foot.line == line
     assert find_foot(image, 'right' if side == 'left' else 'left', config) is None  # 반대쪽의 쪽 번호는 읽지 않는다
 
 
@@ -74,6 +78,60 @@ def test_below_problems(config):
     assert cut_foot(image, 'left', 'a', config, [(330, 400, 360, 420)])
     assert cut_foot(image, 'left', 'a', config, [(330, 400, 360, 420), (300, 584, 325, 600)]) is None
     assert cut_foot(image, 'left', 'a', config, [(500, 640, 530, 660)]) is None
+
+
+def shoot(image, config, foot=True, floor=720, down=0):
+    """그린 사진의 05번을 쪽 번호 바로 위까지 자른 Shot을 만든다. foot이 False면 쪽 번호를 못 찾은 사진이다. down은 사진에서 내려간 거리다."""
+    box, mark = (310, 380 + down, 700, 570 + down), (330, 400 + down, 360, 420 + down)
+    found = cut_foot(image, 'left', 'a', config, [mark]) if foot else None
+    return make_shot(Problem(5, 0, box, mark, True), image[box[1]:box[3], box[0]:box[2]], 'a', None, image, floor, found.line if found else None)
+
+
+def test_wipe(config):
+    """문제 사진에 들어온 쪽 번호 줄만 지우고 그 옆과 위에 쓴 답은 남기는지 확인한다. 쪽 번호를 못 찾은 사진은 다른 사진에서 잰 자리로 지운다."""
+    plain = draw('left')
+    end = find_foot(plain, 'left', config)[1][2]
+    write(plain, 'x=-1', end + 40, 604, 20)
+    write(plain, 'x=7', 400, 520, 20)
+    moved = np.vstack([plain[:30], plain[:-30]])  # 30픽셀 아래로 내려간 사진
+    shots = [shoot(plain, config), shoot(plain, config), shoot(moved, config, False, down=30)]
+    assert shots[0].foot and not shots[2].foot
+    before = plain.copy()
+    for shot, clean in zip(shots, wipe_feet(shots, config)):
+        ink, start = find_ink(clean.photo, config), shot.mark[1] - 400
+        assert not ink[575 + start:, :end + 20].any()  # 쪽 번호와 단원 이름
+        for part in ((slice(390 + start, 430 + start), slice(320, 480)), (slice(495 + start, 530 + start), slice(395, 460)), (slice(575 + start, 615 + start), slice(end + 30, end + 120))):
+            assert np.array_equal(clean.photo[part], shot.photo[part]) and ink[part].any()  # 문제와 학생이 쓴 두 답
+        left, top, right, bottom = clean.box
+        assert np.array_equal(clean.image, clean.photo[top:bottom, left:right]) and clean.box[:3] == shot.box[:3] and bottom >= 615 + start
+    assert np.array_equal(plain, before)  # 받은 사진은 고치지 않는다
+
+
+def test_wipe_blank(config):
+    """쪽 번호 옆에 쓴 글씨가 없으면 사진을 넓히지 않고, 사진에 이미 들어온 쪽 번호 줄만 지우는지 확인한다."""
+    image = draw('left')
+    shot = shoot(image, config)
+    clean = wipe_feet([shot], config)[0]
+    assert clean.box == shot.box and np.array_equal(clean.image, shot.image) and not find_ink(clean.photo, config)[575:].any()
+    left, top, right, _ = shot.box
+    low = shot._replace(image=image[top:610, left:right], box=(left, top, right, 610))  # 쪽 번호까지 함께 잘린 사진
+    clean = wipe_feet([low], config)[0]
+    assert clean.box == low.box and find_ink(low.image, config)[195:].any() and not find_ink(clean.image, config)[195:].any()
+    write(image, '3', 560, 604, 12)  # 작게 쓴 답 하나만 있어도 넓힌다
+    assert wipe_feet([shoot(image, config)], config)[0].box[3] > 604
+
+
+def test_wipe_nothing(config):
+    """쪽 번호를 한 장에서도 못 찾았거나, 아래에 다른 문제가 있어 쪽 번호까지 내려가지 않는 문제는 그대로 두는지 확인한다."""
+    image = draw('left')
+    lost, found = shoot(image, config, False), shoot(image, config)
+    assert wipe_feet([lost], config)[0] is lost
+    small = lost._replace(digit=found.digit - config['foot_alike'] - 1)  # 크기가 다르게 찍힌 사진의 자리는 빌리지 않는다
+    assert wipe_feet([found, small], config)[1] is small
+    short, beside = shoot(image, config, floor=560), found._replace(box=(700, 380, 1000, 570))
+    assert wipe_feet([short, beside], config) == [short, beside]
+    assert wipe_feet([short, found, short], config) == [short, found, short]  # found는 아래 번호를 놓친 사진일 뿐이다
+    assert wipe_feet([short, found, found], config)[1] is not found  # 한 장에서만 보인 아래 번호는 잘못 읽은 것으로 본다
 
 
 @pytest.mark.parametrize('text,side,page', [

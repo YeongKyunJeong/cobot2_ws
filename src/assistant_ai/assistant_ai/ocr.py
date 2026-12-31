@@ -44,7 +44,8 @@ class Reader:
         inputs.pop('token_type_ids', None)
         self.start = inputs['input_ids'].shape[1]
         with self.torch.inference_mode():
-            result = self.model.generate(**inputs, max_new_tokens=length, do_sample=False,
+            # 이 모델은 앞에서 계산한 것을 다시 쓰는 기능(use_cache)이 꺼져 있어, 켜지 않으면 긴 글에서 다섯 배 느리다
+            result = self.model.generate(**inputs, max_new_tokens=length, do_sample=False, use_cache=True,
                                          output_scores=True, return_dict_in_generate=True, stopping_criteria=self.stop)
         tokens = result.sequences[0][self.start:]
         if is_looping(tokens.tolist()):

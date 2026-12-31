@@ -86,7 +86,8 @@ def ask(folder, monkeypatch):
     node = grade_node.GradeNode(reader, context=context, namespace='assistant', parameter_overrides=[
         Parameter('scan_folder', value=str(folder)), Parameter('grade_action', value='ai/grade'),
         Parameter('scan_topics', value=['robot/page_scan']), Parameter('scan_idle_seconds', value=5.0),
-        Parameter('ai_state_topic', value='ai/state'), Parameter('state_period_seconds', value=0.1)])
+        Parameter('ai_state_topic', value='ai/state'), Parameter('state_period_seconds', value=0.1),
+        Parameter('llm_model', value=''), Parameter('story_timeout_seconds', value=1.0)])  # 모델 이름을 비워 인터넷을 쓰지 않는다
     client = ActionClient(node, GradePage, 'ai/grade')
     executor = MultiThreadedExecutor(4, context=context)
     executor.add_node(node)
@@ -141,6 +142,25 @@ def test_codes(ask, monkeypatch):
     ask.reader.gate.clear()
     status, result = ask(f'left/{SCAN}', cancel=True)
     assert (status, result.code) == (5, 'CANCELED')
+
+
+def test_story_solver(ask, monkeypatch, tmp_path):
+    """모델 이름이나 키가 없으면 문장 문제를 푸는 객체 없이도 채점하고, 있으면 채점하는 쪽에 넘기며 오류를 한 번만 알리는지 확인한다."""
+    node, warned = ask.node, []
+    assert node.teller is None and node.make_finder(f'left/{SCAN}', 'left').grader.tell is None
+    node.set_parameters([Parameter('llm_model', value='시험')])
+    monkeypatch.setattr(node, 'get_logger', lambda: type('Log', (), {'warning': lambda _, text: warned.append(text), 'info': lambda *_: None})())
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    with monkeypatch.context() as moved:
+        moved.chdir(tmp_path)  # 저장소 루트에서 시험을 돌려도 진짜 .env를 읽지 않게 한다
+        assert node.make_teller() is None and '채점하지 못합니다' in warned.pop()
+    monkeypatch.setenv('OPENAI_API_KEY', '시험용')
+    node.teller = node.make_teller()
+    assert node.teller.timeout == 1.0 and node.make_finder(f'left/{SCAN}', 'left').grader.tell is node.teller and not warned
+    node.teller.error = '연결 안 됨'
+    monkeypatch.setattr(grade_node.PageGrader, 'grade', lambda self, page: GRADED)
+    assert ask(f'left/{SCAN}')[1].code == 'OK' and ask(f'left/{SCAN}')[1].code == 'OK'
+    assert len(warned) == 1 and '연결 안 됨' in warned[0]
 
 
 def start(node, scan=SCAN, **changes):

@@ -10,8 +10,8 @@ import numpy as np
 
 from assistant_ai.problems import compare_paper, find_ink
 
-# image는 쪽 번호의 숫자만 자른 사진, sharp는 선명도, name은 사진 이름
-Foot = namedtuple('Foot', 'image sharp name')
+# image는 쪽 번호의 숫자만 자른 사진, sharp는 선명도, name은 사진 이름, line은 단원 이름까지 합친 줄이 사진에서 있는 곳(x0, y0, x1, y1)
+Foot = namedtuple('Foot', 'image sharp name line', defaults=[None])
 
 
 def find_boxes(ink):
@@ -32,6 +32,18 @@ def join_digits(first, line, tall, left):
     return box
 
 
+def join_title(title, box, size, left, config):
+    """쪽 번호 box에 안쪽으로 이어진 단원 이름을 합친 상자를 반환한다. 많이 띄어 썼거나 숫자보다 큰 글씨는 학생이 쓴 것이므로 넣지 않는다."""
+    line = [int(value) for value in box]
+    for x0, y0, x1, y1 in sorted(title.tolist(), key=lambda piece: piece[0] if left else -piece[2]):
+        if y1 - y0 > 1.2 * size:
+            continue
+        if (x0 - line[2] if left else line[0] - x1) > config['foot_gap'][1] * size:
+            break
+        line = [min(line[0], x0), min(line[1], y0), max(line[2], x1), max(line[3], y1)]
+    return tuple(line)
+
+
 def is_black(image, ink, box, config):
     """숫자가 종이보다 충분히 어둡고 검은색인지 판단한다. 문제 번호는 색이 있고, 뒷면이 비친 글자와 식은 흐리다."""
     x0, y0, x1, y1 = box
@@ -42,7 +54,9 @@ def is_black(image, ink, box, config):
 
 
 def find_foot(image, side, config):
-    """사진에서 쪽 번호가 있는 곳 (x0, y0, x1, y1)을 반환한다. 보이지 않으면 None이다. side는 로봇이 찍는 쪽('left', 'right')이다.
+    """사진에서 쪽 번호가 있는 곳 (x0, y0, x1, y1)과, 단원 이름까지 합친 줄이 있는 곳을 반환한다. 보이지 않으면 None이다.
+
+    side는 로봇이 찍는 쪽('left', 'right')이다.
 
     쪽 번호는 바깥쪽과 아래쪽이 비어 있고, 안쪽으로 한 칸 띄어 숫자보다 작은 글자로 단원 이름이 있으며, 식보다 굵고 검다.
     문제 번호와 식, 손글씨는 이 가운데 하나 이상이 달라서 빠진다.
@@ -70,7 +84,7 @@ def find_foot(image, side, config):
         if (long and config['foot_gap'][0] <= inside[inside >= -1].min() / size <= config['foot_gap'][1] and small <= config['foot_title']
                 and ink[y0:y1, x0:x1].mean() >= config['foot_bold'] and not under.any()
                 and is_black(image, ink, (x0, y0, x1, y1), config)):
-            return x0, y0, x1, y1
+            return (x0, y0, x1, y1), join_title(title, (x0, y0, x1, y1), size, left, config)
     return None
 
 
@@ -79,14 +93,50 @@ def cut_foot(image, side, name, config, marks=()):
 
     marks는 그 쪽에서 찾은 문제 번호의 자리다. 쪽 번호는 모든 문제 번호보다 아래에 있으므로, 아니면 잘못 찾은 것이다.
     """
-    box = find_foot(image, side, config)
-    if not box or any(mark[3] > box[1] for mark in marks):
+    found = find_foot(image, side, config)
+    if not found or any(mark[3] > found[0][1] for mark in marks):
         return None
-    x0, y0, x1, y1 = box
+    (x0, y0, x1, y1), line = found
     edge = int(0.4 * (y1 - y0))  # 단원 이름과의 간격보다 좁아 옆 글자가 들어오지 않는다
     cut = image[max(y0 - edge, 0):y1 + edge, max(x0 - edge, 0):x1 + edge]
     gray = cv2.cvtColor(cut, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    return Foot(cut, float(cv2.Laplacian(gray, cv2.CV_32F).std() / max(np.ptp(gray), 1)), name)
+    return Foot(cut, float(cv2.Laplacian(gray, cv2.CV_32F).std() / max(np.ptp(gray), 1)), name, line)
+
+
+def wipe_foot(shot, foot, config):
+    """문제 사진에서 쪽 번호 줄 foot(x0, y0, x1, y1)을 종이색으로 지운 Shot을 반환한다. 그 옆에 글씨가 있으면 그 줄 바로 아래까지 넓힌다.
+
+    다른 단의 문제이거나 아래에 다른 문제가 있으면 그대로 둔다. 글씨가 없는데도 넓히면 흐린 사진이 저마다 다르게 읽힌다(81쪽 19번).
+    """
+    edge = config['foot_edge'] * shot.digit
+    x0, y0, x1, y1 = (max(int(value), 0) for value in (foot[0] - edge, foot[1] - edge, foot[2] + edge, foot[3] + edge))
+    left, top, right, bottom = shot.box
+    if x0 >= right or x1 <= left or y0 >= shot.floor:
+        return shot
+    photo = shot.photo.copy()
+    paper = cv2.cvtColor(compare_paper(photo, config)[1].astype(np.uint8), cv2.COLOR_LAB2BGR)
+    photo[y0:y1, x0:x1] = paper[y0:y1, x0:x1]
+    low = min(int(foot[3] + config['foot_room'] * shot.digit), shot.floor)
+    if low > bottom and find_ink(photo, config)[bottom:low, left:right].sum() > config['foot_ink'] * shot.digit ** 2:
+        bottom = low
+    return shot._replace(photo=photo, image=photo[top:bottom, left:right], box=(left, top, right, bottom))
+
+
+def wipe_feet(shots, config):
+    """같은 문제의 Shot 목록에서 쪽 번호와 단원 이름이 인쇄된 줄을 지운 목록을 반환한다.
+
+    단의 맨 아래 문제는 그 줄까지 함께 잘려 답으로 읽히기도 한다. 학생이 그 옆이나 아래에도 답을 쓰므로 위에서 자르지 않고 그 줄만 지운다.
+    그 줄을 못 찾은 사진은 번호가 비슷한 크기로 찍힌 다른 사진에서 잰 자리를 쓴다. 로봇은 같은 높이에서 찍어 문제 번호에서 그 줄까지의 거리가 거의 같다.
+    """
+    # 아래에 다른 문제가 보인 사진이 여럿이면 맨 아래 문제가 아니다. 아래 번호를 놓친 사진을 쪽 번호까지 넓히면 아래 문제가 섞인다(80쪽 15번)
+    if not any(shot.foot for shot in shots) or sum(shot.floor < len(shot.photo) for shot in shots) > 1:
+        return shots
+    clean = []
+    for shot in shots:
+        near = [np.array(other.foot) - other.mark[:2] * 2 for other in shots if other.foot and abs(other.digit - shot.digit) <= config['foot_alike']]
+        foot = shot.foot or (np.median(near, axis=0) + shot.mark[:2] * 2 if near else None)
+        clean.append(shot if foot is None else wipe_foot(shot, foot, config))
+    return clean
 
 
 def parse_page(text, side, config):

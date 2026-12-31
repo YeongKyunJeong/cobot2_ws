@@ -7,7 +7,8 @@ import pytest
 import yaml
 
 from assistant_ai.problems import (
-    Problem, cut_problems, find_fold, find_ink, find_marks, find_numbers, read_marks, set_sides, split_problems)
+    Problem, cut_problems, find_fold, find_ink, find_marks, find_numbers, find_orange, read_marks, set_sides,
+    split_problems)
 
 SHAPE = 720, 1280
 FONT = cv2.FONT_HERSHEY_SIMPLEX
@@ -104,6 +105,23 @@ def test_box_line_beside_number(config):
     cv2.line(image, (90, 40), (90, 400), (60, 60, 60), 2)
     cv2.putText(image, '02', (100, 120), FONT, 0.8, (60, 60, 60), 2)
     assert len(find_marks(find_ink(image, config), config)) == 1
+
+
+@pytest.mark.parametrize('wide, found', [(40, 0), (300, 1)])
+def test_frame_beside_number(config, wide, found):
+    """번호 왼쪽에 글자가 있으면 빼고, 옆으로 길게 이어진 상자의 테두리가 있으면 번호로 보는지 확인한다."""
+    image = np.full((*SHAPE, 3), 200, np.uint8)
+    cv2.rectangle(image, (392 - wide, 96), (392, 110), (60, 60, 60), -1)
+    cv2.putText(image, '02', (400, 120), FONT, 0.8, (60, 60, 60), 2)
+    assert len(find_marks(find_ink(image, config), config)) == found
+
+
+@pytest.mark.parametrize('dark, found', [(8, 0), (30, 1)])
+def test_pale_box_is_not_number(config, dark, found):
+    """종이보다 주황색이어도 글씨만큼 어둡지 않은 옅은 상자의 가장자리는 번호로 보지 않는지 확인한다."""
+    image = np.full((*SHAPE, 3), 200, np.uint8)
+    image[100:118, 100:124] = 200 - dark - 14, 200 - dark - 2, 200 - dark
+    assert len(find_orange(image, 20, config)) == found
 
 
 def test_small_digits_are_not_number(config):

@@ -1,4 +1,4 @@
-"""문제만 보고 난이도(LOW, MID, HIGH)를 정하는지 확인한다. 기준은 HMI 담당자가 제안한 단계·개념·형태 점수다."""
+"""문제만 보고 난이도(LOW, MID, HIGH)를 정하는지 확인한다. 기준은 HMI 담당자가 정한 단계·개념·형태 점수다."""
 import pytest
 
 from assistant_ai.difficulty import LEVELS, count_steps, rate_form, rate_problem
@@ -38,9 +38,10 @@ def test_form(text, kind, form):
 @pytest.mark.parametrize('text,kind,expected', [
     ('(+45)÷(+9)', '', 'LOW'), ('2x-9=4x+1', '', 'LOW'), ('x+9=-2', '', 'LOW'), ('a=b이면 a+3=b+3이다.', 'true', 'LOW'),
     ('5×(-4)÷(-8/3)', '', 'MID'), ('-3x+2=8', '', 'MID'), ('(x-5)/3=-2', '', 'MID'), ('5보다 -3만큼 큰 수', '', 'MID'),
-    ('5(x+3)=2x-1', '', 'HIGH'), ('2x+3=x-6,ax-5=5', '', 'HIGH'), ('(-2)^2×5+(-36)÷9', '', 'HIGH')])
+    ('5(x+3)=2x-1', '', 'MID'), ('(x+3)/4=(2x+1)/5', '', 'MID'), ('2x+3=x-6,ax-5=5', '', 'MID'), ('(-2)^2×5+(-36)÷9', '', 'MID'),
+    ('(-2)^3-(-4)^2÷(-8)×3', '', 'HIGH'), ('2(x+1)=x-4,ax-5=5', '', 'HIGH')])
 def test_levels(text, kind, expected):
-    """세 점수의 합이 0~1이면 LOW, 2~3이면 MID, 4~6이면 HIGH다."""
+    """세 점수의 합이 0~1이면 LOW, 2~4이면 MID, 5~6이면 HIGH다."""
     assert level(text, kind) == expected
 
 

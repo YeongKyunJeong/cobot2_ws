@@ -8,6 +8,7 @@ import yaml
 from assistant_ai import page_grader
 from assistant_ai.grade import UNFINISHED, Grade
 from assistant_ai.page_grader import MISSING, PageGrader
+from assistant_ai.page_number import Foot
 from assistant_ai.problems import Problem
 from assistant_ai.reading import to_speech
 from assistant_ai.report import count_problems, feedback, list_numbers, summarize
@@ -88,6 +89,27 @@ def test_numbers(monkeypatch, config):
     assert list(grader.numbers(0)) == [1, 2, 3, 4, 5] and not grader.numbers(1)
     graded = {number: (grade.state, grade.reason) for number, (_, grade) in grader.grade(0).items()}
     assert graded == {**dict.fromkeys((1, 2, 4), ('CORRECT', '')), **dict.fromkeys((3, 5), ('UNCERTAIN', MISSING))}
+
+
+def test_foot(monkeypatch, config):
+    """쪽 번호가 보인 사진에는 그 줄의 자리를 적어 두고, 읽기 전에 그 줄을 지우는지 확인한다."""
+    line, wiped = (0, 50, 300, 64), []
+    monkeypatch.setattr(page_grader, 'cut_foot', lambda image, side, name, config, marks: Foot(image, 1, name, line) if name == '1' else None)
+    monkeypatch.setattr(page_grader, 'wipe_feet', lambda shots, config: wiped.append([shot.foot for shot in shots]) or shots)
+    grader = collect(monkeypatch, config, [[(0, 1, True)]] * 3)
+    grader.grade(0)
+    assert wiped == [[None, line, None]]
+
+
+def test_floor(monkeypatch, config):
+    """문장 문제의 답을 찾을 때 아래 문제까지 내려가지 않도록, 같은 단에서 바로 아래 번호가 시작하는 줄을 남기는지 확인한다."""
+    boxes = {1: (0, 0, 400, 200), 2: (0, 190, 400, 400), 3: (420, 0, 800, 300)}
+    problems = [(Problem(number, 0, box, (box[0] + 10, box[1] + 20, box[0] + 36, box[1] + 40), True), np.zeros((box[3] - box[1], 400, 3), np.uint8))
+                for number, box in boxes.items()]
+    monkeypatch.setattr(page_grader, 'cut_problems', lambda *_: problems)
+    grader = PageGrader(lambda *_: '', config)
+    grader.add(np.zeros((720, 1280, 3), np.uint8), '0')
+    assert {number: shots[0].floor for (_, number), shots in grader.shots.items()} == {1: 210, 2: 720, 3: 720}
 
 
 def test_empty_page(monkeypatch, config):

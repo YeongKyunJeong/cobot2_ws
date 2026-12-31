@@ -3,8 +3,9 @@ from collections import Counter
 
 from assistant_ai.choices import read_problem
 from assistant_ai.grade import Grade, grade_page
+from assistant_ai.neighbor import keep_own
 from assistant_ai.notice import cut_notice
-from assistant_ai.page_number import cut_foot, read_page
+from assistant_ai.page_number import cut_foot, read_page, wipe_feet
 from assistant_ai.problems import cut_problems
 from assistant_ai.vote import Reading, make_shot
 
@@ -15,12 +16,12 @@ MISSING = '문제를 찾지 못함'
 class PageGrader:
     """사진을 add로 한 장씩 받고 grade로 채점한다. 같은 책을 펼쳐 찍은 사진끼리만 넣는다."""
 
-    def __init__(self, read, config, side=None):
+    def __init__(self, read, config, side=None, tell=None):
         """read는 (사진, 최대 글자 수)를 받아 읽은 글을 돌려주는 함수, config는 problems.yaml의 값이다.
 
-        side는 로봇이 찍은 쪽(left, right)이고, 주면 그 쪽의 문제만 모은다.
+        side는 로봇이 찍은 쪽(left, right)이고, 주면 그 쪽의 문제만 모은다. tell은 문장 문제를 푸는 story.Teller이고, 없으면 풀지 않는다.
         """
-        self.read, self.config, self.side = read, config, side
+        self.read, self.config, self.side, self.tell = read, config, side, tell
         self.photos = 0
         self.seen = Counter()  # (쪽 순서, 번호): 번호가 보인 사진 수. 문제가 잘린 사진도 센다
         self.shots = {}  # (쪽 순서, 번호): 온전히 보인 문제의 Shot 목록
@@ -30,18 +31,24 @@ class PageGrader:
         """글씨가 바로 선 사진 한 장에서 문제를 찾아 모은다. 찾은 Problem 목록을 반환한다."""
         cuts = cut_problems(image, lambda patch: self.read(patch, 12), self.config, self.side)
         self.photos += 1
+        foot = None
         if self.side:
             marks = [problem.mark for problem, _ in cuts if problem.page == SIDES[self.side]]
             foot = cut_foot(image, self.side, name, self.config, marks)
             self.feet += [foot] if foot else []
-        for problem, cut in cuts:
+        for (problem, cut), (photo, box) in zip(cuts, keep_own(image, [problem for problem, _ in cuts], self.config)):
             key = problem.page, problem.number
             if SIDES.get(self.side, problem.page) != problem.page:
                 continue
             self.seen[key] += 1
             if problem.complete:
+                left, top, right, _ = problem.box
+                below = [other.mark[1] for other, _ in cuts if other.box[1] > top and other.box[0] < right and other.box[2] > left]
+                notice = cut_notice(image, problem, self.config)
+                if photo is not image:  # 위아래 문제에 쓴 글씨가 섞여 있었다
+                    problem, cut = problem._replace(box=box), photo[box[1]:box[3], box[0]:box[2]]
                 self.shots.setdefault(key, []).append(
-                    make_shot(problem, cut, name, cut_notice(image, problem, self.config)))
+                    make_shot(problem, cut, name, notice, photo, min(below, default=len(image)), foot.line if foot else None))
         return [problem for problem, _ in cuts]
 
     def numbers(self, page):
@@ -65,8 +72,8 @@ class PageGrader:
             return text if whole else ''
         numbers = self.numbers(page)
         # 사진을 받은 순서가 달라도 결과가 같도록 이름 순서로 놓는다
-        shots = {number: sorted(self.shots[page, number], key=lambda shot: shot.name)
+        shots = {number: wipe_feet(sorted(self.shots[page, number], key=lambda shot: shot.name), self.config)
                  for number in numbers if (page, number) in self.shots}
-        graded = grade_page(shots, read, self.config)
+        graded = grade_page(shots, read, self.config, lambda part: self.read(part, 200), self.tell)
         missing = Reading('', None, MISSING), Grade('UNCERTAIN', '', MISSING)
         return {number: graded.get(number, missing) for number in numbers}

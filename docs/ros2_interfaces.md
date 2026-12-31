@@ -187,7 +187,7 @@ string[] cause_concept_ids
 string difficulty
 ```
 
-`page`는 교재에 인쇄된 쪽 번호(`130`)이고 읽지 못하면 비운다. `grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 채점할 때 미리 만드는 1~2문장이다. BLANK에는 핵심 개념과 첫 단계를, INCORRECT에는 마지막으로 맞은 곳과 그다음에 필요한 개념을 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념을 안내한다. UNCERTAIN은 인쇄된 문제를 믿을 수 있을 때만 같은 방법으로 만든다. 맞게 풀다가 답을 쓰지 않은 문항이 여기에 든다. CORRECT이거나 문제를 믿을 수 없거나 모르는 꼴이면 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
+`page`는 교재에 인쇄된 쪽 번호(`130`)이고 읽지 못하면 비운다. `grade_state`는 CORRECT / INCORRECT / BLANK / UNCERTAIN이다. 손글씨 판독이나 정답 검산이 불확실하면 UNCERTAIN을 쓰고 이유를 `feedback`에 적는다. `student_answer`는 학생이 쓴 최종 답이다. 객관식은 고른 번호(`③`)이고, 여러 개를 묻는 문장 문제는 `소 8, 닭 5`처럼 이름을 붙인다. 네모 칸을 채우는 문제는 칸에 쓴 것을 `2, 2, 12, 6`처럼 차례로 적고, 못 읽은 칸은 `?`로 둔다. `student_work`는 읽은 풀이 과정의 줄 목록이며 읽지 못하면 비운다. `feedback`과 `hint`에는 최종 답을 넣지 않는다. `hint`는 채점할 때 미리 만드는 1~2문장이다. BLANK에는 핵심 개념과 첫 단계를, INCORRECT에는 마지막으로 맞은 곳과 그다음에 필요한 개념을 안내한다. 오답은 확실하지만 풀이 과정을 읽지 못하면 관련 개념을 안내한다. UNCERTAIN은 인쇄된 문제를 믿을 수 있을 때만 같은 방법으로 만든다. 맞게 풀다가 답을 쓰지 않은 문항이 여기에 든다. CORRECT이거나 문제를 믿을 수 없거나 모르는 꼴이면 비운다. `concept_ids`는 문제에 쓰이는 개념, `cause_concept_ids`는 틀린 원인으로 보이는 개념이며 [개념 ID](#6-개념-id)에서만 고른다. 원인이 확실하지 않으면 비운다.
 
 **`concept_ids`의 첫 번째는 그 문제의 대표 개념이다.** HMI는 첫 번째를 가장 크게 세고, 원인이 비어 있으면 첫 번째 개념에서 틀린 것으로 본다. 예를 들어 괄호가 있는 방정식은 `solve_complex`가 첫 번째다. 나머지 순서에는 뜻을 두지 않는다. 문제 종류마다의 대표 개념은 [AI README](../src/assistant_ai/README.md#힌트-만들기)에 있다.
 

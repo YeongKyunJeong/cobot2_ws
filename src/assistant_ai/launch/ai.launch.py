@@ -3,7 +3,7 @@
 voice:=true를 주면 마이크·스피커·GPU를 쓰는 음성 노드도 함께 실행한다.
 log_heard:=true를 더하면 음성 노드가 들은 말을 모두 글자로 로그에 남긴다. 시험할 때만 쓴다.
 vision:=true를 주면 손목 카메라와 GPU를 쓰는 물건 찾기 노드도 함께 실행한다.
-grade:=true를 주면 로봇이 찍은 페이지를 GPU로 읽고 채점하는 노드도 함께 실행한다. 인터넷은 쓰지 않는다.
+grade:=true를 주면 로봇이 찍은 페이지를 GPU로 읽고 채점하는 노드도 함께 실행한다. 문장으로 된 문제를 풀 때만 인쇄된 글을 OpenAI에 보낸다.
 """
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription

@@ -1,6 +1,6 @@
 """인쇄된 문제만 보고 난이도(LOW, MID, HIGH)를 정한다. 학생의 답은 보지 않는다. ROS와 OCR 모델을 부르지 않는다.
 
-풀이 단계, 필요한 개념, 식의 형태를 0~2점으로 매겨 더한다. 학생 이해도를 계산하는 HMI 담당자가 제안한 기준이다(2026-12-31).
+풀이 단계, 필요한 개념, 식의 형태를 0~2점으로 매겨 더한다. 학생 이해도를 계산하는 HMI 담당자가 정한 기준이다(2026-12-31).
 """
 import re
 
@@ -10,7 +10,7 @@ from assistant_ai.expression import explain_box, explain_expression
 from assistant_ai.steps import find_plan
 
 LEVELS = ('LOW', 'MID', 'HIGH')
-MID_SCORE, HIGH_SCORE = 2, 4  # 세 점수의 합이 이 값부터 MID, HIGH다
+MID_SCORE, HIGH_SCORE = 2, 5  # 세 점수의 합이 이 값부터 MID, HIGH다
 # 안내문이 묻는 것(equation.ASKS)마다 정해 둔 단계 수. ○×문제는 정리하거나 넣기 → 판단하기, 자연수 문제는 소인수분해하기 → 고르기 → 곱하기다
 KNOWN_STEPS = {'true': 1, 'solution': 2, 'linear': 2, 'identity': 2, INVERSE: 1, OMIT: 2, 'power': 1, 'factor': 2, 'count': 3, 'gcd': 3, 'lcm': 3}
 SIGNED = re.compile(rf'\([-+]?(?:{NUMBER})\)')  # 계산을 묶지 않고 수 하나만 든 괄호

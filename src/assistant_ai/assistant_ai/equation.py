@@ -120,6 +120,16 @@ def put(value, letter, number):
     return total
 
 
+def evaluate(text, known=None):
+    """식의 문자 자리에 known {문자: 값}을 넣어 계산한 수를 반환한다. 값을 모르는 문자가 남으면 ValueError다. 예: 'a+b', {'a': 2, 'b': -3} → -1"""
+    value = parse(text)
+    for letter, number in (known or {}).items():
+        value = put(value, letter, number)
+    if not set(value) <= {''}:
+        raise ValueError('값을 모르는 문자가 있음')
+    return value.get('', Fraction(0))
+
+
 def root(value, letter):
     """value=0을 만족하는 letter의 값을 구한다. letter에 대한 일차식이 아니면 ValueError다."""
     if letter not in value or not set(value) <= {letter, ''}:

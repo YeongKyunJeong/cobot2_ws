@@ -36,16 +36,22 @@ def find_orange(image, digit, config):
     """주황색 번호를 (x0, y0, x1, y1) 목록으로 반환한다. 장식 상자에 붙거나 첫 숫자가 흐려도 찾는다.
 
     덩어리의 오른쪽 아래 끝만 믿고 두 숫자의 크기로 자리를 정한다. digit은 번호 글자의 높이(픽셀)다.
+    옅은 색 상자의 가장자리도 종이보다 주황색이므로, 글씨만큼 어둡지 않은 덩어리는 뺀다.
     """
     lab, paper, valid = compare_paper(image, config)
     light, red, yellow = cv2.split(cv2.GaussianBlur(lab, (0, 0), 1).astype(np.float32) - paper)
-    mask = (valid & (yellow + red / 2 > config['min_orange']) & (light < -5)).astype(np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 13), np.uint8))
+    spots = valid & (yellow + red / 2 > config['min_orange']) & (light < -5)
+    mask = cv2.morphologyEx(spots.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 13), np.uint8))
     height, width = mask.shape
-    return [(int(x + w - 1.3 * digit), int(y + h - digit), int(x + w), int(y + h))
-            for x, y, w, h, _ in cv2.connectedComponentsWithStats(mask)[2][1:]
-            if 0.6 * digit <= h <= 2.1 * digit and 0.6 <= w / h <= 2.8
-            and x + w > 1.3 * digit and x > 0 and y > 0 and x + w < width and y + h < height]
+    marks = []
+    for x, y, w, h, _ in cv2.connectedComponentsWithStats(mask)[2][1:]:
+        if not (0.6 * digit <= h <= 2.1 * digit and 0.6 <= w / h <= 2.8
+                and x + w > 1.3 * digit and x > 0 and y > 0 and x + w < width and y + h < height):
+            continue
+        part = slice(y, y + h), slice(x, x + w)
+        if np.percentile(light[part][spots[part]], 20) < -config['orange_dark']:
+            marks.append((int(x + w - 1.3 * digit), int(y + h - digit), int(x + w), int(y + h)))
+    return marks
 
 
 def find_marks(ink, config):
@@ -53,7 +59,7 @@ def find_marks(ink, config):
     boxes = np.array([(x, y, x + w, y + h) for x, y, w, h, area
                       in cv2.connectedComponentsWithStats(ink)[2][1:] if area >= 8]).reshape(-1, 4)
     low, high = config['digit_height']
-    narrow, wide = config['number_width']
+    narrow, widest = config['number_width']
     height, width = ink.shape
     marks = []
     for x0, y0, x1, y1 in boxes:
@@ -62,13 +68,13 @@ def find_marks(ink, config):
             continue
         line = boxes[(boxes[:, 1] < y1 - 0.2 * tall) & (boxes[:, 3] > y0 + 0.2 * tall)]
         before = (line[:, 2] <= x0 + 1) & (line[:, 2] > x0 - config['left_blank'] * tall)
-        size = line[:, 3] - line[:, 1]
-        if (before & (size > 0.25 * tall) & (size < 2.5 * tall)).any():  # 상자의 긴 테두리는 글씨가 아니다
+        size, long = line[:, 3] - line[:, 1], line[:, 2] - line[:, 0]
+        if (before & (size > 0.25 * tall) & (size < 2.5 * tall) & (long < config['line_width'] * tall)).any():  # 상자의 긴 테두리는 글씨가 아니다
             continue
         mark = (x0, y0, x1, y1) if x1 - x0 >= 0.95 * tall else None  # 두 숫자가 붙어서 찍힌 번호
         for a0, b0, a1, b1 in line if mark is None else ():
             if (-1 <= a0 - x1 <= config['digit_gap'] * tall and max(abs(b0 - y0), abs(b1 - y1)) <= 0.2 * tall
-                    and narrow * tall <= a1 - x0 <= wide * tall):
+                    and narrow * tall <= a1 - x0 <= widest * tall):
                 mark = x0, min(y0, b0), a1, max(y1, b1)
                 break
         if mark and mark[0] > 0 and mark[1] > 0 and mark[2] < width and mark[3] < height:

@@ -3,6 +3,7 @@
 
 입력: problems.yaml, 사진 파일들, 저장할 폴더. 출력: <쪽 순서>_<문제 번호>.png, 찾은 곳을 그린 view_<사진 이름>.jpg.
 --read를 주면 선명한 사진 여러 장을 읽어 투표한 문제, 학생 답, 채점 결과를 <쪽 순서>_<문제 번호>.txt로 저장한다.
+--story도 주면 문장으로 된 문제를 GPT-4o로 푼다. 인쇄된 글만 OpenAI로 보내며 환경 변수 OPENAI_API_KEY가 있어야 한다.
 같은 책을 펼쳐 찍은 사진끼리만 함께 넣는다. 사진을 외부로 보내지 않으며 로봇을 움직이지 않는다.
 """
 import argparse
@@ -17,6 +18,7 @@ STATES = {'CORRECT': '맞음', 'INCORRECT': '틀림', 'BLANK': '안 풂', 'UNCER
 sys.path.insert(0, str(HERE.parent))
 from assistant_ai.ocr import Reader  # noqa: E402
 from assistant_ai.page_grader import SIDES, PageGrader  # noqa: E402
+from assistant_ai.story import Teller  # noqa: E402
 from assistant_ai.vote import pick_shots  # noqa: E402
 
 
@@ -41,10 +43,12 @@ def main():
     parser.add_argument('--upright', action='store_true', help='글씨가 이미 바로 선 사진이면 준다. 없으면 180도 돌린다')
     parser.add_argument('--side', choices=tuple(SIDES), help='로봇이 찍는 쪽. 주면 0은 왼쪽 쪽, 1은 오른쪽 쪽이고 그 쪽의 문제만 저장한다')
     parser.add_argument('--read', action='store_true', help='자른 문제를 읽고 채점한 결과도 저장한다')
+    parser.add_argument('--story', action='store_true', help='문장으로 된 문제의 인쇄된 글을 OpenAI로 보내 푼다')
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=True)
     reader = Reader(config['ocr_model'])
-    grader = PageGrader(lambda image, length: reader.read(image, length=length)[0], config, args.side)
+    teller = Teller('gpt-4o', 10) if args.story else None
+    grader = PageGrader(lambda image, length: reader.read(image, length=length)[0], config, args.side, teller)
     for path in args.photos:
         image = cv2.imread(str(path))
         if image is None:
@@ -66,6 +70,8 @@ def main():
                 f'힌트: {grade.hint.text or "없음"}'])
             (args.folder / f'{page}_{number:02}.txt').write_text(text + '\n')
             print(f'{page}-{number:02} {text}', flush=True)
+    if teller and teller.error:
+        print(f'문장으로 된 문제를 풀다가 난 오류: {teller.error}')
 
 
 if __name__ == '__main__':

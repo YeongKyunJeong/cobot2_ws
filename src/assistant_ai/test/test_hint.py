@@ -48,7 +48,8 @@ def test_partly(text, lines, done, then):
 
 def test_causes():
     """남은 일이 하나일 때만 틀린 원인을 적고, 안 푼 문제에는 적지 않는지 확인한다."""
-    assert hint('5(x+4)=2x-1', 'INCORRECT', '3x=-21').causes == ('solve_equation',)
+    made = hint('5(x+4)=2x-1', 'INCORRECT', '3x=-21')
+    assert (made.concepts[0], made.causes) == ('solve_complex', ('solve_equation',))  # 대표 개념을 맨 앞에 두어도 원인은 남은 일의 개념이다
     assert hint('5(x+4)=2x-1', 'INCORRECT', '5x+20=2x-1').causes == hint('5(x+4)=2x-1', 'INCORRECT').causes == ()
     assert hint('5(x+4)=2x-1', 'UNCERTAIN', '3x=-21', reason=UNREAD).causes == ()
 
