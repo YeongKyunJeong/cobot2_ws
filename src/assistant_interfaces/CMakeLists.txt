@@ -24,6 +24,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SubmitTask.srv"
   "srv/AnswerPrompt.srv"
   "srv/CancelTask.srv"
+  "srv/RecoverTask.srv"
   "action/Observe.action"
   "action/GradePage.action"
   "action/Speak.action"

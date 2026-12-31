@@ -6,6 +6,7 @@
     submit_service: task/submit
     answer_service: task/answer
     cancel_service: task/cancel
+    recover_service: task/recover   # 로봇 연동(robot_mode sim, real)에서만 연다
     state_topic: task/state
     state_period_seconds: 1.0   # 같은 상태를 다시 발행하는 간격(초). 요청 만료 시간이 아니다
 

@@ -50,7 +50,11 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 ros2 service call /assistant/task/answer assistant_interfaces/srv/AnswerPrompt \
   "{task_id: '작업 ID', prompt_id: '질문 ID', choice_id: 'confirm'}"
 ros2 service call /assistant/task/cancel assistant_interfaces/srv/CancelTask "{task_id: '작업 ID'}"
+# BLOCKED인 작업의 복구. real이면 그리퍼가 열리고 로봇이 HOME으로 움직인다.
+ros2 service call /assistant/task/recover assistant_interfaces/srv/RecoverTask "{task_id: '작업 ID'}"
 ```
+
+`task/recover`는 `robot_mode`가 `sim`이나 `real`일 때만 열립니다. 끝나면 `FAILED`와 `stage=RECOVERED`가 되어 새 요청을 받고, 실패하면 `BLOCKED`에 `RECOVERY_FAILED`와 이유가 남습니다. 자동으로 다시 하지 않습니다.
 
 새 작업을 시작할 때는 `request_id`를 바꿉니다. `mock:=true`의 결과는 [manager.yaml](config/manager.yaml)의 `mock`에 있고 요청문이 정확히 같아야 합니다. 항목이 빠지거나 자료형이 다르면 노드가 시작하지 않고 잘못된 위치를 모두 알려 줍니다.
 
@@ -92,7 +96,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | `ai` | `true` | AI를 Docker 등에서 이미 실행 중이면 `false`로 둡니다. |
 | `robot_server` | `true` | 로봇 PC에서 서버를 따로 실행하면 `false`로 둡니다. |
 
-**음성 노드만 Docker로 분리할 때**는 [음성 Docker 실행 순서](../assistant_ai/README.md#도커에서-실행)를 따릅니다. 아래 작업 관리자 명령에 `ai:=false`를 추가하고 `voice:=true`를 유지합니다. 다른 터미널에서 `ros2 launch assistant_ai ai.launch.py voice:=false`로 해석 노드를 켜고, 음성은 `./scripts/cobot2-voice.sh run`으로 한 번만 실행합니다.
+**음성 노드만 Docker로 분리할 때**는 [음성 Docker 실행 순서](../assistant_ai/README.md#도커에서-실행)를 따릅니다. 아래 작업 관리자 명령에 `ai:=false`를 추가하고 `voice:=true`를 유지합니다. 다른 터미널에서 `ros2 launch assistant_ai ai.launch.py voice:=false`로 해석 노드를 켜고, 음성은 `./scripts/cobot2-voice.sh run`으로 한 번만 실행합니다. 웹을 켠 다른 PC의 마이크와 스피커를 쓰려면 뒤에 `사용자@웹PC주소`를 붙입니다.
 
 **실제 로봇으로 실행하기** — 움직이기 전마다 사람이 Enter를 눌러야 해서 로봇 서버는 launch에 넣지 않고 로봇 PC의 터미널에서 따로 켭니다. 로봇 실물로는 아직 확인하지 않았습니다. 확인·취소·정지 방법은 [로봇 README](../assistant_robot/README.md)를 먼저 읽으세요.
 
@@ -305,4 +309,4 @@ colcon test-result --test-result-base build/assistant_manager --verbose
 | 책 반납 지원 | `manager.yaml`의 `return_items`와 로봇 서버의 지원 품목 |
 | 그리퍼 상태와 현장 확인이 필요한 코드 | `robot_worker.py`의 `EMPTY_GRIPS`, `UNSAFE_CODES`, `judge_motion()` |
 
-미구현 범위는 풀이만을 위한 촬영, 판서 결과의 카메라 확인, `BLOCKED` 복구, 지우기, 학생 전환, 재시작 후 복구입니다.
+미구현 범위는 풀이만을 위한 촬영, 판서 결과의 카메라 확인, 지우기, 학생 전환, 재시작 후 복구입니다.

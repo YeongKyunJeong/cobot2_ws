@@ -10,7 +10,7 @@ from pathlib import Path
 import rclpy
 import yaml
 from assistant_interfaces.msg import TaskState
-from assistant_interfaces.srv import AnswerPrompt, CancelTask, SubmitTask
+from assistant_interfaces.srv import AnswerPrompt, CancelTask, RecoverTask, SubmitTask
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -52,7 +52,7 @@ class Client:
             TaskState, '/assistant/task/state', self.states.append, LATCHED)
         self.clients = {kind: self.node.create_client(kind, '/assistant/task/' + name)
                         for kind, name in ((SubmitTask, 'submit'), (AnswerPrompt, 'answer'),
-                                           (CancelTask, 'cancel'))}
+                                           (CancelTask, 'cancel'), (RecoverTask, 'recover'))}
         self.until(lambda: self.states)
 
     def until(self, done):

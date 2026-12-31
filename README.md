@@ -33,7 +33,7 @@ PM 담당 [assistant_manager](src/assistant_manager/README.md)는 작업 접수�
 ```bash
 ./scripts/cobot2-voice.sh build   # 이미지 생성 및 의존성 검사
 ./scripts/cobot2-voice.sh models  # 각 PC에서 최초 한 번 모델 다운로드
-./scripts/cobot2-voice.sh test    # 로봇과 연결하지 않고 마이크와 스피커 시험
+./scripts/cobot2-voice.sh test    # 로봇과 연결하지 않고 마이크와 스피커 시험. 뒤에 사용자@웹PC주소를 붙이면 그 PC의 것을 쓴다
 ```
 
 **`run`은 실제 로봇으로 명령을 보낼 수 있습니다.** 먼저 [음성 Docker 실행 순서](src/assistant_ai/README.md#도커에서-실행)에 따라 호스트의 작업 관리자와 명령 해석 노드를 각각 한 번씩 실행합니다. 이미지와 모델은 Git에 포함하지 않습니다.

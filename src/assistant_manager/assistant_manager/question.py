@@ -20,6 +20,7 @@ GRADE_FAILURES = {
     'SCAN_FAILED': '페이지를 찍지 못했어요. 책이 바로 놓여 있는지 확인하고 다시 말해 주세요.',
     'PAGE_UNREADABLE': '페이지가 잘 안 보여요. 책을 바로 놓고 다시 말해 주세요.'}
 
+RECOVERED = '로봇을 다시 쓸 수 있어요. 필요한 것을 다시 말해 주세요.'
 NOT_WRITTEN = '풀이를 끝까지 쓰지 못했어요. 관리자에게 알려 주세요.'
 # 풀이가 실패한 코드별로 말할 문장. 없는 코드는 상태의 설명을 읽는다
 SOLVE_FAILURES = {
@@ -101,6 +102,8 @@ def announcement(state):
     채점은 기다려 달라는 안내, AI가 만든 결과 요약, 실패 사유를 읽는다. 힌트는 줄 힌트가 없을 때만 읽는다. 힌트 자체는
     HintFlow가 단계로 말한다. 풀이는 판서를 시작할 때의 안내와 실패를, 나머지 작업은 실패만 읽는다.
     """
+    if state.phase == 'FAILED' and state.stage == 'RECOVERED':
+        return RECOVERED
     if state.intent == 'HINT':
         return state.detail if (state.phase, state.code) == ('FAILED', 'NO_HINT') else ''
     if state.intent == 'SOLVE':

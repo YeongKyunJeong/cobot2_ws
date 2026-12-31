@@ -1,6 +1,6 @@
 """품목 하나를 가져오거나 돌려놓고, 보드에 판서하는 ExecuteMotion 액션 서버. 로봇 상태도 발행한다.
 
-입력: robot/execute 액션(FETCH_ITEM, RETURN_ITEM, WRITE). 출력: 피드백, 결과, robot/state 토픽.
+입력: robot/execute 액션(FETCH_ITEM, RETURN_ITEM, WRITE, RECOVER). 출력: 피드백, 결과, robot/state 토픽.
 목표 검사와 ROS 응답만 맡고 장비는 시작할 때 고른 실행부(robot_runner) 하나만 다룬다.
 """
 import threading
@@ -152,10 +152,10 @@ class RobotServer(Node):
         about = f'{self.runner.mode} 방식 · {goal.operation} · {goal.class_id}'
         if goal.operation not in OPERATIONS:
             return refused('NOT_IMPLEMENTED', f'지원하지 않는 동작입니다. ({about})')
-        if goal.operation == 'WRITE':
+        if goal.operation in ('WRITE', 'RECOVER'):
             if not goal.task_id:
                 return refused('INVALID_GOAL', f'작업 ID가 없습니다. ({about})')
-            if problem := check_lines(goal.board_lines):
+            if goal.operation == 'WRITE' and (problem := check_lines(goal.board_lines)):
                 return refused(*problem)
             return self.refuse_job(goal, about)
         item = self.items.get(goal.class_id)
@@ -173,7 +173,7 @@ class RobotServer(Node):
         """형식이 맞는 목표를 지금 이 장비로 할 수 없으면 사유를 담은 Result를, 할 수 있으면 None을 반환한다."""
         if reason := self.runner.unsupported(self.job(goal)):
             return refused('NOT_IMPLEMENTED', f'{reason} ({about})')
-        problem = self.read().problem()
+        problem = self.read().problem(goal.operation == 'RECOVER')
         if self.locked or problem:
             return refused('ROBOT_NOT_READY', self.locked or problem[1])
         return None

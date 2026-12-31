@@ -21,7 +21,7 @@ import termios
 import threading
 
 STAGES = dict(observing='OBSERVING', grasping='GRASPING', held='MOVING', placing='PLACING', leaving='RETREATING',
-              writing='WRITING', answering='WRITING_ANSWER')
+              writing='WRITING', answering='WRITING_ANSWER', opening='RECOVER_OPEN', homing='RECOVER_HOME')
 
 
 class Bridge:
@@ -188,6 +188,12 @@ def connect_board(bridge, module):
     module.canceled = lambda: bridge.asked
 
 
+def connect_recover(bridge, module):
+    """복구 프로그램(recover_home)에 다리를 놓는다. 현장은 관리자가 복구를 요청하기 전에 확인했으므로 Enter를 기다리지 않는다."""
+    module.common.report = bridge.report
+    module.common.ask = lambda text: print(f'{text}\n관리자 화면에서 확인하고 요청했습니다. 바로 움직입니다', flush=True)
+
+
 def connect_grasp(bridge, _):
     """모드 2 프로그램(mode2)이 쓰는 assistant_grasp의 부품을 진행 상황을 알리는 것으로 바꾼다. 파일은 고치지 않는다."""
     from assistant_grasp import guide, logbook
@@ -291,7 +297,7 @@ def main():
     try:
         sys.argv = [program, *rest]
         module = importlib.import_module(Path(program).stem)
-        connect = {'mode2': connect_grasp, 'board_write': connect_board}
+        connect = {'mode2': connect_grasp, 'board_write': connect_board, 'recover_home': connect_recover}
         connect.get(module.__name__, connect_vision)(bridge, module)
         module.main()
         code = 0

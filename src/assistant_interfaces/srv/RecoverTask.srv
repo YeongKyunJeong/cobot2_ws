@@ -1,0 +1,6 @@
+# 보류(BLOCKED)된 작업의 복구 요청 접수. /assistant/task/recover에서 사용한다. 결과는 task/state로 알린다.
+string task_id
+---
+bool accepted
+string code
+string detail

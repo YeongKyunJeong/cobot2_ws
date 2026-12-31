@@ -45,6 +45,8 @@ COMMANDS = {
 
 def make_job(operation, item):
     """시험용 Job을 만든다."""
+    if operation == 'RECOVER':
+        return Job(operation, '', '', '', '', 'task-1', 'step-1')
     zones = ZONES[item] if operation == 'FETCH_ITEM' else ZONES[item][::-1]
     return Job(operation, item, f'{item}-1', *zones, 'task-1', 'step-1')
 
@@ -442,3 +444,31 @@ def test_script_checks_mode():
     """실행 스크립트가 제어 방식을 빠뜨리면 기본값으로 시작하지 않는지 확인한다."""
     done = subprocess.run(['bash', str(REPO / 'scripts/robot_server.bash')], capture_output=True)
     assert done.returncode == 2
+
+
+@pytest.mark.parametrize('mode', ['vision', 'grasp'])
+def test_recover(stage, mode):
+    """물건을 든 채 멈춘 뒤에도 Enter 없이 집게를 열고 홈으로 가며, 가져온 방식 기록은 그대로인지 확인한다."""
+    test = stage(mode)
+    (test.root / 'hand.json').write_text('[25.0, true]')
+    test.runner.held_id = 'pen-1'
+    before = test.runner.status()
+    assert before.problem()[0] == 'GRIP_UNCERTAIN' and before.problem(True) is None
+    result = test.run('RECOVER', '', key=b'')
+    assert (result.code, result.stopped) == ('OK', True), (result, test.log)
+    assert test.programs == ['recover_home.py run'] and test.stages == ['RECOVER_OPEN', 'RECOVER_HOME']
+    assert test.calls[1:] == ['open', 'move', 'home']
+    after = test.runner.status()
+    assert after.problem() is None and (after.gripper_state, after.held_object_id) == ('OPEN', '')
+    assert test.runner.programs.last_modes() == {}
+
+
+def test_recover_does_not_move_unless_opened(stage):
+    """집게가 열린 것을 확인하지 못하면 홈으로 가지 않고, 들고 있던 물건을 잊지 않는지 확인한다."""
+    test = stage(scene='stuck')
+    (test.root / 'hand.json').write_text('[25.0, true]')
+    test.runner.held_id = 'pen-1'
+    result = test.run('RECOVER', '', key=b'')
+    assert result.code == 'GRIP_UNCERTAIN' and 'not confirmed' in result.detail
+    assert 'move' not in test.calls and test.stages == ['RECOVER_OPEN']
+    assert test.runner.status().held_object_id == 'pen-1'

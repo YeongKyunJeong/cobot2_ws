@@ -4,7 +4,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from assistant_interfaces.srv import CancelTask
+from assistant_interfaces.srv import CancelTask, RecoverTask
+from assistant_robot.robot_runner import Result
 from assistant_robot.robot_server import RobotServer
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.parameter import Parameter
@@ -430,3 +431,69 @@ def test_launch_refuses(context, monkeypatch, capfd, arguments, changes):
     output = ''.join(capfd.readouterr())
     assert 'process started' not in output and ('control_mode' in output or 'robot_mode' in output
                                                 or 'sim은' in output)
+
+
+def recover(test, task):
+    """관리자 화면처럼 복구를 요청하고 응답을 반환한다."""
+    return test.client.call(RecoverTask, task_id=task)
+
+
+def test_recover(room):
+    """보류한 작업만 한 번 복구하고, 원인과 세션을 남긴 채 끝낸 뒤 새 요청을 받는지 확인한다."""
+    test = room()
+    assert recover(test, '').code == 'NOT_BLOCKED'
+    test.sim(fault='grip_unknown')
+    blocked = test.ask('FETCH', 'pen', 'eraser', phase='BLOCKED', code='GRIP_UNCERTAIN')
+    cause, session = blocked.detail, blocked.session_id
+    assert recover(test, 'other').code == 'NOT_BLOCKED'
+    test.sim(step_seconds=0.3)
+    count = len(test.client.states)
+    assert recover(test, blocked.task_id).accepted
+    assert recover(test, blocked.task_id).code == 'RECOVERING'
+    assert not test.client.call(CancelTask, task_id=blocked.task_id).accepted
+    state = test.client.reach(blocked.task_id, 'FAILED')
+    assert (state.stage, state.code, state.detail) == ('RECOVERED', 'GRIP_UNCERTAIN', cause)
+    assert list(state.unresolved_ids) == ['pen', 'eraser'] and state.session_id == session
+    seen = [item for item in test.client.states[count:-1] if item.phase == 'BLOCKED']
+    assert list(dict.fromkeys(item.stage for item in seen if item.stage)) == [
+        'RECOVER_OPEN', 'RECOVER_HOME']
+    assert [job.operation for job in test.server.runner.jobs] == ['FETCH_ITEM', 'RECOVER']
+    assert recover(test, blocked.task_id).code == 'NOT_BLOCKED'
+    test.sim(fault='none', step_seconds=0.02)
+    assert test.ask('FETCH', 'pen').session_id == session
+
+
+def test_recover_fails(room, monkeypatch):
+    """복구하지 못하면 이유를 알리고 보류를 지키며, 스스로 다시 하지 않는지 확인한다."""
+    test = room()
+    test.sim(fault='grip_unknown')
+    blocked = test.ask('FETCH', 'pen', phase='BLOCKED')
+    runner = test.server.runner
+    act, calls = runner.act, []
+
+    def broken(job, *_):
+        """그리퍼를 열지 못한 것을 흉내 낸다."""
+        calls.append(job.operation)
+        return Result('GRIP_UNCERTAIN', '열리지 않음')
+    monkeypatch.setattr(runner, 'act', broken)
+    assert recover(test, blocked.task_id).accepted
+    test.client.until(lambda: test.client.states[-1].code == 'RECOVERY_FAILED')
+    settle(test.client)
+    state = test.client.states[-1]
+    assert (state.phase, state.stage) == ('BLOCKED', '') and '열리지 않음' in state.detail
+    assert calls == ['RECOVER'] and list(state.unresolved_ids) == ['pen']
+    monkeypatch.setattr(runner, 'act', act)
+    assert recover(test, blocked.task_id).accepted  # 관리자가 다시 누르면 처음 원인으로 끝난다
+    assert test.client.reach(blocked.task_id, 'FAILED').code == 'GRIP_UNCERTAIN'
+
+
+@pytest.mark.parametrize('fault', ['protective_stop', 'disconnect', 'stop_unknown'])
+def test_recover_refused(room, fault):
+    """안전 정지, 연결 끊김, 정지 미확인이면 로봇에 복구를 보내지 않는지 확인한다."""
+    test = room()
+    test.sim(fault=fault)
+    blocked = test.ask('FETCH', 'pen', phase='BLOCKED')
+    settle(test.client)
+    answer = recover(test, blocked.task_id)
+    assert (answer.accepted, answer.code) == (False, 'NOT_READY') and answer.detail
+    assert len(test.server.runner.jobs) == 1

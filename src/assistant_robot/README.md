@@ -83,7 +83,7 @@ ros2 topic pub --once /assistant/test/write std_msgs/msg/String "{data: 'x^2 +3x
 
 # 물건 옮기기 액션 서버
 
-`robot_server`는 작업 관리자의 `FETCH_ITEM`, `RETURN_ITEM` 요청을 받아 품목 하나를 옮기고, `WRITE` 요청을 받아 보드에 수식을 쓴다. `RobotState`도 발행한다. 음성까지 포함한 전체 실행은 [작업 관리자 README](../assistant_manager/README.md)를 본다.
+`robot_server`는 작업 관리자의 `FETCH_ITEM`, `RETURN_ITEM` 요청을 받아 품목 하나를 옮기고, `WRITE` 요청을 받아 보드에 수식을 쓰고, `RECOVER` 요청을 받아 그리퍼를 열고 HOME으로 간다. `RobotState`도 발행한다. 음성까지 포함한 전체 실행은 [작업 관리자 README](../assistant_manager/README.md)를 본다.
 
 ## 모의 로봇으로 실행
 
@@ -111,9 +111,24 @@ ros2 topic echo /assistant/robot/state    # 다른 터미널. can_execute가 tru
 - **거절** — 확인을 거절하려면 Ctrl+D를 누른다. `OPERATOR_STOPPED`로 끝난다. 모드 2의 질문에는 화면에 나온 s, q도 쓸 수 있다.
 - **취소** — `/assistant/task/cancel`이 로봇 프로그램까지 전달된다. 물건을 들기 전이면 그 자리에서 멈춘다. **든 뒤에는 멈추지 않고 정해진 자리에 놓고 HOME까지 간 다음** `CANCELED`로 끝난다. 이때도 Enter 확인은 계속 필요하다.
 - **급할 때는 물리 비상정지를 누른다.** 작업 취소와 Ctrl+C는 비상정지가 아니다. Ctrl+C, 서버 종료, 터미널 닫기는 물건을 들었어도 그 자리에 멈추게 한다.
-- **멈춘 뒤** — 들기 전에 취소하면 HOME이 아닌 곳에 서 있을 수 있다. 그러면 다음 요청이 `ROBOT_NOT_READY`로 끝나므로 HOME으로 보낸 뒤 다시 요청한다. 정지나 보유 상태를 확인하지 못했으면 현장을 정리하고 서버와 작업 관리자를 다시 시작한다. 다시 켜도 이전 동작을 이어서 하지 않는다.
+- **멈춘 뒤** — 들기 전에 취소하면 HOME이 아닌 곳에 서 있을 수 있다. 그러면 다음 요청이 `ROBOT_NOT_READY`로 끝나므로 HOME으로 보낸 뒤 다시 요청한다. 작업이 `BLOCKED`면 관리자 앱의 복구 버튼을 쓴다. 정지를 확인하지 못해 재시작이 차단됐으면 현장을 확인하고 이 서버를 다시 시작한 뒤 복구한다. 다시 켜도 이전 동작을 이어서 하지 않는다.
 - **제어 방식** — 시작할 때 한 번 정하고 실패해도 바꾸지 않는다. 정리는 가져온 방식으로만 한다. 다르거나 `log/robot_mode.json`에 기록이 없으면 `RETURN_MODE_MISMATCH`로 끝난다.
 - 서버를 켠 동안 `scripts/`의 로봇 프로그램이나 `real_test.sh`를 따로 실행하지 않는다.
+
+## 멈춘 뒤 복구하기 (`RECOVER`)
+
+작업 관리자가 관리자 앱의 복구 요청을 받으면 보낸다. 제어 방식과 상관없이 [recover_home.py](../../scripts/recover_home.py)가 그리퍼 열기 → 열림 확인 → HOME 순서로 한 번 움직인다.
+
+- **Enter를 묻지 않는다.** 누르자마자 들고 있던 물건이 그 자리에서 떨어지고 팔이 움직이므로, 버튼을 누르기 전에 물건을 받치거나 치우고 주변에서 물러난다.
+- HOME보다 낮으면 먼저 곧게 올라간 뒤 관절로 간다. 저장한 자세들에서는 고정물에 닿지 않는 것을 계산으로 확인했다. **책상에 새로 놓인 물건은 피하지 못한다.**
+- 열린 것을 확인하지 못하면 움직이지 않는다. 비상·보호 정지, 연결 끊김, 수동 모드에서는 시작하지 않는다.
+
+```bash
+source scripts/pen_env.bash
+python3 scripts/recover_home.py plan   # 이동 없이 지금 자세에서 갈 수 있는지만 확인
+```
+
+**아직 실물로 확인하지 않았다.**
 
 ## 보드에 판서하기 (`WRITE`)
 
