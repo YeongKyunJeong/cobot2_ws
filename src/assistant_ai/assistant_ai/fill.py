@@ -327,6 +327,20 @@ def read_entries(ready, text, read, config):
     return entries
 
 
+def is_supported(text, wholes):
+    """인쇄된 글(text)의 물음에 나온 수들이 문제를 통째로 읽은 글들(wholes)에서도 가장 많이 읽혔는지 본다. 견줄 글이 없으면 참이다.
+
+    칸을 지운 사진에서 'b=3일 때'가 모두 'b=300'으로 읽혀, 맞은 답을 틀렸다고 한 일이 있다.
+    """
+    def take_numbers(whole):
+        """물음까지의 수를 차례대로 뽑는다. 맨 앞의 문제 번호('01')는 뺀다. 물음이 없으면 None이다."""
+        ends = list(ASK.finditer(whole.split(BOX)[0]))
+        return tuple(re.findall(r'\d+', re.sub(r'^\s*0\d', '', whole[:ends[-1].end()]))) if ends else None
+
+    numbers, counts = take_numbers(text), Counter(filter(None, map(take_numbers, wholes)))
+    return not numbers or not counts or counts[numbers] == max(counts.values())
+
+
 def split_statement(text, wholes):
     """인쇄된 글(text)에서 (문제, 문제가 빠지지 않은 글)을 구한다. 예: '72의 약수의 개수를 구하시오.\n72=2^3×3^2이므로 (□+1)×(□+1)=□' → '72의 약수의 개수를 구하시오.'
 
@@ -368,7 +382,10 @@ def read_fill(shots, number, reading, read, config):
         return None
     entries = read_entries([(shot, [boxes[index] for index in real]) for shot, boxes in ready], text, read, config)
     written = ', '.join('?' if entry.seen is None else entry.seen for entry in entries) if any(entry != EMPTY for entry in entries) else ''
-    statement, text = split_statement(text, [whole for whole, _ in reading.pairs])
+    wholes = [whole for whole, _ in reading.pairs]
+    supported, (statement, text) = is_supported(text, wholes), split_statement(text, wholes)
     pairs = () if written else reading.pairs  # 칸에도 썼으면 통째로 읽은 글의 답은 칸에 쓴 것이다. 밑줄의 답이 틀려도 맞는 답이 읽힌 것으로 보게 된다
     final = read_answer([shot for shot, _ in ready[:config['fill_photos']]], statement, pairs, read, config)
+    if (written or final) and not supported:  # 모두 비었으면 글을 잘못 읽었어도 안 푼 것이다
+        return None
     return Reading(statement, written, '', reading.pairs, fills=Fill(text, tuple(entries), final))

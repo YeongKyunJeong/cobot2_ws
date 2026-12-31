@@ -207,14 +207,15 @@ def mark_entries(text, rights, entries):
             blanks.append(Blank(right, None, None))
         else:
             blanks.append(Blank(right, alone, 'X'))
-    return forgive_order(text, blanks)
+    return forgive_order(text, blanks, [blank.value or entry.seen or entry.alone for blank, entry in zip(blanks, entries)])
 
 
-def forgive_order(text, blanks):
+def forgive_order(text, blanks, wrote):
     """차례를 바꿔 써도 되는 칸을 맞음으로 고친 목록을 반환한다. '절댓값이 7인 수는 □, □이다'처럼 쉼표나 '와'로만 이어진 칸이다.
 
     나란하지 않아도 들어갈 값들을 자리만 바꿔 썼고 식이 모두 맞으면 틀렸다고 하지 않는다. 예: '(2+1)×(3+1)=12'
-    다른 값을 썼어도 모든 칸이 계산으로 확인되면('12=□×□'에 2와 6) 마찬가지다.
+    다른 값을 썼어도 모든 칸이 계산으로 확인되면('12=□×□'에 2와 6) 마찬가지다. 인쇄된 문제의 수를 잘못 읽었을 때도 이것으로 막는다.
+    wrote는 칸마다 읽힌 값이다. 맞는지 정하지 못한 칸의 값도 있다.
     """
     parts, groups = text.split(BOX), [[0]]
     for index, between in enumerate(parts[1:-1], 1):
@@ -232,8 +233,8 @@ def forgive_order(text, blanks):
         if len(places) > 1 and moved(places):
             for place in places:
                 blanks[place] = blanks[place]._replace(mark='O')
-    if any(blank.mark == 'X' for blank in blanks) and all(blank.value for blank in blanks):
-        right, sure = check_values(text, [blank.value for blank in blanks])
+    if any(blank.mark == 'X' for blank in blanks) and all(wrote):
+        right, sure = check_values(text, wrote)
         if right and (moved(range(len(blanks))) or len(sure) == len(blanks)):
             blanks = [blank._replace(mark=None) if blank.mark == 'X' else blank for blank in blanks]
     return blanks

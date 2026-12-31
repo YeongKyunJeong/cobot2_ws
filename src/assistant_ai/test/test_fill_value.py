@@ -77,6 +77,13 @@ def test_no_teller():
     assert find_values(COUNT, None) == []
 
 
+def test_misread_question():
+    """문제의 수를 잘못 읽어(b=5를 b=500으로) 들어갈 값이 틀렸어도, 쓴 값들이 인쇄된 식과 맞으면 틀렸다고 하지 않는지 확인한다."""
+    entries = [read('-2'), Entry('5', '5', frozenset({'5'}), False, True), read('3')]
+    marks = [blank.mark for blank in mark_entries('a=-2, b=500, a+b\n구하시오.\na+b=(□)+□=□', ['-2', '500', '498'], entries)]
+    assert marks == ['O', None, None]
+
+
 def test_looks_like():
     """손으로 쓴 x가 2로 읽힌 것만 같은 것으로 보는지 확인한다."""
     assert looks_like('32', '3x') and not looks_like('33', '3x') and not looks_like('2', 'x') and not looks_like('32', '35')

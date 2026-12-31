@@ -8,7 +8,7 @@ import yaml
 
 from assistant_ai import fill
 from assistant_ai.boxes import Box, Writing
-from assistant_ai.fill import (EMPTY, Entry, Fill, draw_letters, find_answer, find_fills, find_tinted, has_fills, look_fills, measure_corner, mend_brackets, read_answer,
+from assistant_ai.fill import (EMPTY, Entry, Fill, draw_letters, find_answer, find_fills, find_tinted, has_fills, is_supported, look_fills, measure_corner, mend_brackets, read_answer,
                                read_entries, read_entry, read_fill, read_printed, settle_entry, split_statement, take_boxes)
 from assistant_ai.marking import measure_dark
 from assistant_ai.vote import Reading, Shot
@@ -203,6 +203,15 @@ def test_split_statement(text, wholes, statement, full):
     assert split_statement(text, wholes) == (statement, full or text)
 
 
+@pytest.mark.parametrize('text, wholes, right', [
+    ('a=2, b=500, a+b를\n0\n구하시오.\n□+□=□', ['01\na=2, b=5일 때, a+b를 구하시오.'] * 3, False), ('a=2, b=5일 때, a+b를 구하시오.\n□+□=□', ['01\na=2, b=5일 때, a+b를 구하시오.'] * 3, True),
+    ('01a=2, b=5일 때, a+b를 구하시오.\n□+□=□', ['a=2, b=5일 때, a+b를 구하시오.', 'a=2, b=51, a+b를 구하시오.'], True), ('84를 구하시오. 84=□', ['01', '84를'], True),
+    ('84를 구하시오. 84=□', ['84를 구하시오.', '34를 구하시오.', '34를 구하시오.'], False), ('2x=□', ['2x=6을 푸시오.'], True), ('역수를 구하시오.\n□', ['3의 역수를 구하시오.'], True)])
+def test_is_supported(text, wholes, right):
+    """물음의 수가 통째로 읽은 글과 다르면 믿지 않고, 견줄 것이 없으면 그대로 두는지 확인한다."""
+    assert is_supported(text, wholes) == right
+
+
 def test_read_answer(monkeypatch, config):
     """밑줄에 쓴 것이 절반 넘는 사진에서 보일 때만 읽고, 두 가지로 읽은 답을 따로 두는지 확인한다."""
     five = [(310, 62), (300, 62), (299, 70), (308, 72), (306, 80), (298, 80)]
@@ -237,5 +246,9 @@ def test_read_fill(monkeypatch, config):
     for bad in ('', '다음 □ 안에 알맞은 □ 안에', '□\n2x=□'):
         text[0] = bad
         assert run() is None
+    text[0], whole.pairs[:] = '84를 구하시오. 84=□', [('34를 구하시오.', None)] * 3
+    assert run() is None
+    entries[0] = EMPTY  # 물음을 잘못 읽었어도 아무것도 안 썼으면 안 푼 것이다
+    assert run().answer == ''
     boxes.clear()
     assert run() is None
