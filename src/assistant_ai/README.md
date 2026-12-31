@@ -692,38 +692,68 @@ ros2 launch assistant_ai ai.launch.py vision:=true   # 저장소 루트에서 �
 
 ## 도커에서 실행
 
-**ROS 2 노드가 어디에서 실행되는지 먼저 확인합니다.** 컨테이너에서 ROS 2로 직접 통신하면 이미지에 `ros-jazzy-rmw-cyclonedds-cpp`를 설치하고 호스트와 같은 버전의 `assistant_interfaces`를 컨테이너 안에서 빌드합니다. 컨테이너가 추론 API만 제공하고 호스트 노드가 ROS 2를 담당하면 DDS는 호스트에만 필요합니다. CUDA·PyTorch·YOLO는 컨테이너에서 독립적으로 관리합니다.
+[실행 스크립트](../../scripts/cobot2-voice.sh)는 **음성 노드 `/assistant/input_adapter`만** 컨테이너에서 실행합니다. 마이크와 스피커, Whisper, Supertonic을 담당합니다. 명령 해석과 풀이를 맡는 `ai_worker` 및 작업 관리자, 로봇 서버, HMI는 호스트에서 실행합니다. 호스트에 음성용 Python 라이브러리를 설치할 필요가 없습니다.
 
-[컨테이너 환경 전달 및 점검 예시](../../docs/cyclonedds.md#ai-컨테이너에서-dds가-필요한-경우)를 참고합니다. 아래 음성 노드 시험 기록과 비전 컨테이너의 팀 통합 결과는 구분합니다.
+### 처음 준비할 때
 
-프로젝트 공용 도커 이미지는 아직 없습니다. 2026-12-28에 `ros:jazzy-ros-base-noble`로 임시 이미지를 만들어 Whisper(GPU), 마이크, 스피커, Supertonic, `ai_node`와 `voice_node` 실행, 호스트와의 ROS 통신이 되는 것을 확인했습니다. 공용 이미지를 만들 때 아래를 넣습니다.
+Linux에서 Docker BuildKit을 사용합니다. `test`와 `run`에는 NVIDIA GPU 드라이버, NVIDIA Container Toolkit과 로그인한 사용자의 PulseAudio 또는 PipeWire-Pulse 소켓이 필요합니다. 마이크와 스피커는 호스트 기본 장치를 사용합니다. 저장소 루트에서 같은 사용자로 실행하세요.
 
-```dockerfile
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3-pip python3-yaml libportaudio2 libasound2-plugins ros-jazzy-rmw-cyclonedds-cpp
-COPY src/assistant_ai/requirements-voice.txt /tmp/
-RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r /tmp/requirements-voice.txt
+```bash
+./scripts/cobot2-voice.sh build
+./scripts/cobot2-voice.sh check
+./scripts/cobot2-voice.sh models
+./scripts/cobot2-voice.sh test
 ```
 
-| `docker run` 옵션 | 필요한 이유 |
+| 명령 | 동작 |
 | --- | --- |
-| `--gpus all` | Whisper가 GPU를 씁니다. 빼면 실행되지 않습니다 |
-| `-e PULSE_SERVER=unix:/tmp/pulse -v /run/user/$(id -u)/pulse/native:/tmp/pulse` | 마이크와 스피커. `--device /dev/snd`만 주면 호스트가 마이크를 쓰고 있어 열리지 않았습니다 |
-| `--user $(id -u):$(id -g) -e HOME=/tmp/home` | 소리 장치 접근 권한을 맞추고, root 소유 파일이 생기지 않게 합니다 |
-| `-e ROS_LOG_DIR=/tmp/ros_log` | 모델 폴더를 연결하면 홈 폴더가 root 소유가 되어 ROS 로그를 쓰지 못합니다 |
-| `-v ~/.cache/huggingface:/tmp/home/.cache/huggingface` | Whisper 모델(1.6 GB). 실행 중에는 내려받지 않으므로 미리 있어야 합니다 |
-| `-v ~/.cache/supertonic3:/tmp/home/.cache/supertonic3` | 음성 합성 모델 |
-| `--network host -e RMW_IMPLEMENTATION -e ROS_DOMAIN_ID -e ROS_AUTOMATIC_DISCOVERY_RANGE` | Linux 호스트에서 미리 설정한 RMW·도메인·탐색 범위를 전달합니다. |
-| `-e ROS_STATIC_PEERS` 또는 `-e CYCLONEDDS_URI=...` | 직접 탐색이나 사용자 XML을 쓸 때만 지정합니다. XML 파일을 읽기 전용으로 연결하고 컨테이너 내부 경로를 사용합니다. |
-| `--env-file .env` | API 키. `.env`를 이미지에 복사하지 않습니다 |
+| `build` | [Dockerfile](../../docker/voice/Dockerfile)로 `cobot2-voice:jazzy`를 만듭니다. [음성 패키지 목록](requirements-voice.txt)을 설치하고 현재 소스의 `assistant_interfaces`를 이미지 안에서 빌드한 뒤 `check`를 수행합니다. |
+| `check` | 모델·GPU·마이크·ROS 통신 없이 라이브러리와 메시지, 설정 및 안내 음성 파일을 다시 확인합니다. |
+| `models` | [ai.yaml](config/ai.yaml)의 Whisper 모델과 Supertonic 모델을 내려받습니다. 기본 캐시는 호스트의 `~/.cache/cobot2-voice/`입니다. `XDG_CACHE_HOME`을 설정했다면 그 아래에 저장합니다. |
+| `test` | 네트워크를 끄고 [마이크 시험](wakeword/live_test.py)을 실행합니다. “선생님”에 답하면 “펜 주세요”라고 말하고 화면에서 `FETCH`와 `pen`을 확인합니다. 로봇에 보내지 않습니다. `Ctrl+C`로 종료합니다. |
+| `run` | 호스트 네트워크로 팀 도메인 50에 연결합니다. 실제 작업 관리자에게 음성 요청을 보냅니다. |
 
-개발할 때 지킬 것:
+[빌드 대상 목록](../../docker/voice/Dockerfile.dockerignore)은 인터페이스, 음성 코드와 설정, 안내 음성 등 필요한 파일만 허용합니다. 로컬 `.env`, 개발 환경, 녹음, 비전 가중치, 호스트의 빌드 결과는 이미지에 들어가지 않습니다. 이 구성에서는 API 키를 전달하지 않고 외부 LLM 호출을 끕니다. 규칙으로 해석하는 요청은 그대로 사용할 수 있습니다.
 
-- Python 라이브러리를 추가하면 `requirements-voice.txt`에 버전과 함께 적고, apt 패키지는 위 목록에 적습니다. 이 PC에만 설치돼 있으면 도커에서 실패합니다.
-- 코드에 `/home/...` 같은 절대 경로를 쓰지 않습니다. 실행에 필요한 파일은 `setup.py`에 넣고 패키지 share 폴더에서 읽습니다.
-- 모델과 녹음은 이미지에 넣지 않고 볼륨으로 연결합니다. `.dockerignore`에 `.env`, `.venv-voice`, `wakeword_data`, `build`, `install`, `log`를 넣습니다.
-- `build/`와 `install/`은 호스트와 컨테이너가 따로 씁니다.
-- 마이크 음량(`wpctl`)은 호스트에서 맞춥니다.
+AI 코드나 설정, 안내 음성, 라이브러리, 공통 인터페이스가 바뀌면 다시 `build`합니다. 공통 인터페이스 변경 시 호스트도 같은 커밋으로 다시 빌드합니다. 모델이 바뀌었거나 캐시가 비어 있으면 `models`를 다시 실행합니다.
+
+### 실기 연결
+
+**실제 로봇이 움직일 수 있습니다.** 단독 시험을 종료하고 [로봇 서버](../assistant_robot/README.md)를 별도 터미널에서 준비하세요. 모드 1은 `vision`, 모드 2는 `grasp`입니다. 아래는 모드 1 예시입니다. [팀 통신 설정](../../docs/cyclonedds.md)에 따라 호스트의 두 터미널에서 각각 먼저 실행합니다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+unset CYCLONEDDS_URI ROS_LOCALHOST_ONLY
+export ROS_DOMAIN_ID=50 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+```
+
+**호스트 터미널 A**에서 작업 관리자만 켭니다. `ai:=false`는 AI 노드의 중복 실행을 막고 `voice:=true`는 작업 관리자가 음성 출력 액션을 사용하도록 합니다.
+
+```bash
+ros2 launch assistant_manager voice_robot.launch.py robot_mode:=real control_mode:=vision robot_server:=false ai:=false voice:=true
+```
+
+**호스트 터미널 B**에서 명령 해석과 풀이 노드를 켭니다. 호스트의 마이크 노드는 끕니다.
+
+```bash
+ros2 launch assistant_ai ai.launch.py voice:=false
+```
+
+**별도 터미널 C**에서 음성 노드를 켭니다. `run`은 `--network host`, Cyclone DDS, 도메인 50, `SUBNET`을 직접 설정합니다.
+
+```bash
+./scripts/cobot2-voice.sh run
+```
+
+“선생님”을 기다린다는 로그가 뜨면 먼저 “선생님, 지금 몇 시야?”로 확인합니다. 시각 안내는 로봇 작업을 요청하지 않습니다. 음성 노드만 종료하려면 이 터미널에서 `Ctrl+C`를 누릅니다. **음성 노드를 끄더라도 이미 접수된 로봇 작업은 취소되지 않습니다.** 로봇 동작 전 확인은 로봇 서버 터미널에서 진행하세요.
+
+### 환경 점검과 유지보수
+
+- 소켓을 찾지 못하면 로그인한 사용자로 `test -S "$XDG_RUNTIME_DIR/pulse/native"`를 확인합니다. 컨테이너는 호스트와 같은 UID·GID로 이 소켓을 사용합니다. 마이크 음량은 호스트에서 조정합니다.
+- CUDA 오류가 나면 호스트에서 `nvidia-smi`와 Docker의 NVIDIA Container Toolkit 설정을 확인합니다. GPU 없이 `check`가 성공해도 Whisper에는 GPU가 필요합니다.
+- Python 의존성은 `requirements-voice.txt`에 버전과 함께 적고, 시스템 패키지는 Dockerfile에 추가합니다. 새 리소스는 호스트의 `setup.py`와 컨테이너의 빌드 대상 목록을 함께 확인합니다.
+- 비전 컨테이너나 사용자 지정 DDS XML을 쓰는 경우 [팀 통신 가이드](../../docs/cyclonedds.md#ai-컨테이너에서-dds가-필요한-경우)를 참고합니다. 2026-12-28의 임시 이미지 시험은 이번 음성 전용 이미지와 별개입니다.
 
 ## 설정값을 정한 이유
 

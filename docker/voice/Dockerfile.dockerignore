@@ -1,0 +1,16 @@
+# 저장소 루트에서 음성 실행에 필요한 파일만 빌드 컨텍스트로 보낸다.
+**
+!docker/voice/entrypoint.sh
+!src/assistant_interfaces/CMakeLists.txt
+!src/assistant_interfaces/package.xml
+!src/assistant_interfaces/action/*.action
+!src/assistant_interfaces/msg/*.msg
+!src/assistant_interfaces/srv/*.srv
+!src/assistant_ai/requirements-voice.txt
+!src/assistant_ai/assistant_ai/*.py
+!src/assistant_ai/package.xml
+!src/assistant_ai/resource/assistant_ai
+!src/assistant_ai/config/ai.yaml
+!src/assistant_ai/sounds/sounds.yaml
+!src/assistant_ai/sounds/*.wav
+!src/assistant_ai/wakeword/live_test.py

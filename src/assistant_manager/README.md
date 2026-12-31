@@ -92,7 +92,7 @@ ros2 service call /assistant/task/submit assistant_interfaces/srv/SubmitTask \
 | `ai` | `true` | AI를 Docker 등에서 이미 실행 중이면 `false`로 둡니다. |
 | `robot_server` | `true` | 로봇 PC에서 서버를 따로 실행하면 `false`로 둡니다. |
 
-AI가 Docker에 있으면 컨테이너에 같은 RMW·도메인·탐색 범위를 넘기고 `ros2 launch assistant_ai ai.launch.py voice:=true`를 실행합니다. 호스트에서는 `ai:=false voice:=true`로 켭니다. 컨테이너 설정은 [AI 실행법](../assistant_ai/README.md)과 [Cyclone DDS 가이드](../../docs/cyclonedds.md)를 따릅니다.
+**음성 노드만 Docker로 분리할 때**는 [음성 Docker 실행 순서](../assistant_ai/README.md#도커에서-실행)를 따릅니다. 아래 작업 관리자 명령에 `ai:=false`를 추가하고 `voice:=true`를 유지합니다. 다른 터미널에서 `ros2 launch assistant_ai ai.launch.py voice:=false`로 해석 노드를 켜고, 음성은 `./scripts/cobot2-voice.sh run`으로 한 번만 실행합니다.
 
 **실제 로봇으로 실행하기** — 움직이기 전마다 사람이 Enter를 눌러야 해서 로봇 서버는 launch에 넣지 않고 로봇 PC의 터미널에서 따로 켭니다. 로봇 실물로는 아직 확인하지 않았습니다. 확인·취소·정지 방법은 [로봇 README](../assistant_robot/README.md)를 먼저 읽으세요.
 
