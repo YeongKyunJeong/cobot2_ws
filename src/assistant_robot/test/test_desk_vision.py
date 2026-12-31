@@ -385,3 +385,67 @@ def test_no_fast_descent_when_tilting_into_the_cup_or_short():
     assert dv.pen_pick.slow_from(a, [320, -90, 137, 0, 165, 0]) is None
     assert dv.pen_pick.slow_from(a, [320, -90, 200, 0, 180, 0]) is None
     assert dv.pen_pick.slow_from(a, [320, -90, 137, 0, 180, 0])[2] == 197
+
+
+def test_eraser_left_on_the_desk_goes_home_around_the_cup(monkeypatch):
+    """보던 자리에서 출발한 돌려놓기도, 못 잡으면 연필꽂이를 피하는 위치 2를 거쳐 HOME으로 간다."""
+    ran = []
+
+    def run(arm, hand, cfg, points, first, steps, **options):
+        ran.append([s[:3] for s in steps])
+        if options:
+            raise dv.pen_pick.EmptyHand('남음', 'carry')
+    monkeypatch.setattr(dv.pen_pick, 'run', run)
+    begin = (('open', 'view', 'view', False, ''), ('J', 'view', 'carry', False, ''), *ev.BACK_STEPS[3:])
+    with pytest.raises(RuntimeError, match='지우개을\\(를\\) 못 잡았음'):
+        dv.carry_pen(None, None, {}, {}, begin, lambda: False, least=0., label='지우개', usual=ev.BACK_STEPS)
+    assert ran[1] == [('open', 'carry', 'carry'), ('L', 'carry', 'lift'), ('J', 'lift', 'home')]
+
+
+@pytest.mark.parametrize('steps, at, route', [
+    (ev.STEPS, 'carry', [('L', 'carry', 'lift'), ('J', 'lift', 'home')]),
+    (ev.BACK_STEPS, 'lift', [('J', 'lift', 'home')]),
+    (dv.pen_pick.STEPS, 'carry', [('J', 'carry', 'lift'), ('J', 'lift', 'home')]),
+    (dv.TURN_STEPS, 'carry', [('J', 'carry', 'carry_half'), ('J', 'carry_half', 'lift'), ('J', 'lift', 'home')]),
+    (dv.pen_pick.BACK_STEPS, 'holder_above', [('J', 'holder_above', 'desk_lift'), ('J', 'desk_lift', 'home')]),
+    (dv.TURN_BACK_STEPS, 'desk_grasp', [('S', 'desk_grasp', 'desk_lift'), ('J', 'desk_lift', 'desk_half'), ('J', 'desk_half', 'home')]),
+])
+def test_way_back_uses_only_checked_moves(monkeypatch, steps, at, route):
+    """옮기던 중에 빈손인 것을 알아도, 이미 검사한 구간만 거꾸로 지나 HOME으로 간다."""
+    ran = []
+
+    def run(arm, hand, cfg, points, first, steps, **options):
+        ran.append([s[:3] for s in steps])
+        if options:
+            raise dv.pen_pick.EmptyHand('남음', at)
+    monkeypatch.setattr(dv.pen_pick, 'run', run)
+    with pytest.raises(RuntimeError, match='못 잡았음'):
+        dv.carry_pen(None, None, {}, {}, steps)
+    assert ran[1] == [('open', at, at), *route]
+
+
+@pytest.mark.parametrize('ready, left, ends', [(True, False, None), (True, True, 'carry'), (False, True, 'lift'), (False, False, None)])
+def test_photo_while_rising_is_judged_before_going_down(monkeypatch, ready, left, ends):
+    monkeypatch.setattr(dv.pen_pick.common, 'ask', lambda text: None)
+    points = {k: (np.array([x, 0, z, 0, 180, 0], float), np.zeros(6)) for k, x, z in
+              (('home', 0, 400), ('lift', 300, 300), ('grasp', 300, 100), ('carry', 600, 300), ('place', 600, 100))}
+    log = []
+    arm = SimpleNamespace(cfg={}, ready=lambda _: None, check_pose=lambda _: None, check_joints=lambda _: None,
+                          joint=lambda q, p, **_: log.append('J'), line=lambda p, _, **__: log.append(f'{p[0]:.0f},{p[2]:.0f}'))
+    hand = SimpleNamespace(shut=False, verify_idle=lambda: None)
+    hand.command = lambda shut, close_only=False: setattr(hand, 'shut', shut)
+    hand.read = lambda: (0, 1, 6.) if hand.shut else (0, 0, 96.)
+    watch = SimpleNamespace(sure=True, start=lambda: log.append('start'), stop=lambda: log.append('stop') or ready,
+                            left=lambda: log.append('left') or left, fallback=lambda: log.append('fallback') or not left)
+
+    def go():
+        dv.pen_pick.run(arm, hand, dict(tcp='t'), points, 0, dv.pen_pick.STEPS, least=4.2, watch=watch)
+    if ends:
+        with pytest.raises(dv.pen_pick.EmptyHand) as caught:
+            go()
+        assert caught.value.at == ends and '600,100' not in log
+    else:
+        go()
+        assert log.index('600,100') > log.index('left' if ready else 'fallback')
+    begin = log.index('start')
+    assert log[begin:begin+3] == ['start', '300,300', 'stop'] and ('fallback' in log) is not ready

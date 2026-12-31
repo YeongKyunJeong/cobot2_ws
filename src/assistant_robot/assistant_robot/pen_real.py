@@ -61,6 +61,23 @@ class Arm:
         require(np.linalg.norm(now[:3]-target[:3]) < .5 and angle(now, target) < .3,
                 'unexpected TCP pose')
 
+    def arrive(self, target, limit=3.):
+        """이동이 끝난 뒤 target에 자리 잡았는지 본다. 어긋남의 한도는 check_pose와 같고 기다리는 시간만 준다.
+
+        빨리 도착하면 1~2초 동안 조금씩 움직이며 자리를 잡는다(2026-12-30 책 앞에서 0.5 mm를 넘어 멈췄다).
+        limit초가 지나도 한도 밖이면 얼마나 어긋났는지 알리며 멈춘다.
+        """
+        end = time.monotonic()+limit
+        while True:
+            try:
+                return self.check_pose(target)
+            except ValueError as error:
+                if time.monotonic() >= end:
+                    now = self.pose()
+                    gap = np.linalg.norm(now[:3]-target[:3])
+                    raise ValueError(f'{error}: {gap:.2f} mm, {angle(now, target):.2f}도 어긋남') from None
+            time.sleep(.1)
+
     def check_home(self, home):
         joints = self.call('aux_control/get_current_posj', srv.GetCurrentPosj).pos
         require(np.max(abs(vector(joints, 6)-vector(home['home_joints_deg'], 6))) < .5,
@@ -79,7 +96,7 @@ class Arm:
         if radius:
             return
         self.check_joints(joints)
-        self.check_pose(target)
+        self.arrive(target)
 
     def line(self, target, slow, radius=0.):
         # slow는 펜촉이 보드로 내려가는 구간에만 쓴다. 단위는 mm/s, 회전은 deg/s다.
@@ -94,7 +111,7 @@ class Arm:
                     acc=[float(self.cfg.get('touch_acc_mm_s2', 20.)), 10.] if slow else [acc, 60.],
                     radius=float(radius), ref=0, mode=0, sync_type=0)
         if not radius:
-            self.check_pose(target)
+            self.arrive(target)
 
     def curve(self, targets):
         """현재 위치에서 targets(N x 6, mm와 도)를 멈추지 않고 지나 마지막 점에 선다."""

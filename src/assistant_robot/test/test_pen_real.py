@@ -484,3 +484,21 @@ def test_hop_travel_and_touch_speed():
     assert [sent(fast, z) for z in ('hop', 'travel', 'write', 'line')] == [[150, 500], [100, 200], [80, 200], [50, 100]]
     assert [sent(cfg, z) for z in ('hop', 'travel')] == [[80, 200], [50, 100]]
     assert sent(fast, 'write', True) == [12, 80] and sent(cfg, 'write', True) == [12, 20]
+
+
+def test_waits_until_the_arm_settles(monkeypatch):
+    """빨리 도착해 잠깐 어긋나 있으면 기다리고, 끝내 한도 밖이면 얼마나 어긋났는지 알리며 멈춘다."""
+    import numpy as np
+    import pytest
+    from assistant_robot import pen_real
+    clock = [0.]
+    monkeypatch.setattr(pen_real.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(pen_real.time, 'sleep', lambda s: clock.__setitem__(0, clock[0]+s))
+    arm, target = pen_real.Arm(None, {}), np.array([750., -58., 363., 0., 140., 0.])
+    gaps = iter([.9, .6, .3])
+    arm.pose = lambda: target+[next(gaps), 0, 0, 0, 0, 0]
+    arm.arrive(target)
+    assert clock[0] == pytest.approx(.2)
+    arm.pose = lambda: target+[.8, 0, 0, 0, 0, 0]
+    with pytest.raises(ValueError, match='0.80 mm'):
+        arm.arrive(target)

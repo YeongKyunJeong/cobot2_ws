@@ -252,3 +252,96 @@ def test_only_low_part_of_the_way_must_avoid_the_holder():
     assert ev.cup_gap(arm, [0, 0], at(-100, 0, 240), at(100, 0, 240)) == np.inf
     assert ev.cup_gap(arm, [0, 0], at(-100, 0, 150), at(100, 0, 150)) < 1
     assert ev.cup_gap(arm, [0, 0], at(0, 0, 290), at(200, 0, 90)) == pytest.approx(105, abs=3)
+
+
+def lifted(where, seen=True, noise=.8):
+    """지우개를 집고 166 mm 들어 올린 자리에서 찍은 사진. where: 'held' 집게에, 'left' 제자리에, 'pushed' 4 cm 밀림, 'hidden' 온통 가려짐."""
+    now = dict(xy=TAUGHT[:2].tolist(), yaw=20., floor=1., size=[76., 28., 19.])
+    tcp = np.r_[TAUGHT[:2], TAUGHT[2]+166, TAUGHT[3:]]
+    put = TAUGHT[:2]+([40, 0] if where == 'pushed' else [0, 0])
+    depths, eye, finder = photo(put, 20., floor=1. if where in ('left', 'pushed') else 1., tcp=tcp)
+    depths = depths.astype(float)
+    mask = finder(None)[0].mask
+    if where in ('held', 'hidden'):
+        depths, eye, _ = photo([900, 900], 20., tcp=tcp)      # 책상은 비어 있다.
+        depths = depths.astype(float)
+        mask = np.zeros((720, 1280), bool)
+        mask[560:720, 730:872] = True                         # 집게 끝에 달린 지우개. 가까워서 깊이가 빈다.
+        depths[:, mask] = 0
+        if where == 'hidden':
+            depths[:] = 0
+    found = [SimpleNamespace(name='eraser', score=.9, mask=mask)] if seen else []
+    return ev.still_there(None, depths.astype(np.uint16), LENS, eye, lambda _: found, now)
+
+
+@pytest.mark.parametrize('seen', [True, False])
+def test_camera_tells_held_eraser_from_the_one_left_behind(seen):
+    """모델이 지우개를 놓쳐도(seen=False) 집던 자리의 높이로 안다."""
+    assert lifted('left', seen) is True
+    assert lifted('held', seen) is False
+
+
+def test_pushed_eraser_is_not_held_and_hidden_spot_is_unknown():
+    assert lifted('pushed') is True
+    with pytest.raises(ValueError, match='안 보임'):
+        lifted('hidden')
+
+
+@pytest.mark.parametrize('answer', [True, False, None])
+def test_unknown_photo_goes_on_and_left_eraser_stops(monkeypatch, answer):
+    def look(*_):
+        if answer is None:
+            raise ValueError('가려짐')
+        return answer
+    monkeypatch.setattr(ev, 'still_there', look)
+    monkeypatch.setattr(ev, 'keep', lambda *_, **__: None)
+    eye = SimpleNamespace(shoot=lambda _: (None, None, LENS, TAUGHT))
+    assert ev.hold_checker(None, eye, None, CAMERA, {})() is (answer is not True)
+
+
+def rising(monkeypatch, *, moving=True, late=0., left=(True, True, True)):
+    """올라가면서 사진과 관절값을 받은 RiseWatch를 만든다."""
+    def stamp(t):
+        return SimpleNamespace(stamp=SimpleNamespace(sec=int(t), nanosec=int((t % 1)*1e9)))
+    monkeypatch.setattr(ev, 'to_array', lambda message: message.photo)
+    monkeypatch.setattr(ev, 'keep', lambda *_, **__: None)
+    arm = SimpleNamespace(call=lambda name, kind, pos, ref: SimpleNamespace(conv_posx=[*pos]))
+    eye = SimpleNamespace(name='c', node=SimpleNamespace(destroy_subscription=lambda _: None))
+    answers = iter(left)
+
+    def judge(color, found, lens, tcp):
+        answer = next(answers)
+        if answer is None:
+            raise ValueError('가려짐')
+        watch.seen.append(tcp[0])
+        return answer
+    watch = ev.RiseWatch(arm, eye, lambda color: [], judge, None, '지우개', None)
+    names = [f'joint_{k}' for k in (2, 1, 3, 4, 5, 6)]  # 순서가 달라도 이름으로 읽는다.
+    watch.seen, watch.subs, watch.info = [], [], [SimpleNamespace(k=LENS.ravel())]
+    watch.joints = [SimpleNamespace(name=names, position=[0, np.radians(t*10 if moving else 5), 0, 0, 0, 0], header=stamp(100+t))
+                    for t in np.arange(0, 2, .01)]
+    watch.photos = [SimpleNamespace(photo=i, header=stamp(100+late+t)) for i, t in enumerate(np.arange(1.5, 1.9, 1/30))]
+    return watch
+
+
+@pytest.mark.parametrize('left, answer', [((True, True, False), True), ((False, True, False), False),
+                                          ((None, None, True), True), ((None, None, None), False)])
+def test_rising_photos_vote_with_the_pose_of_their_own_time(monkeypatch, left, answer):
+    watch = rising(monkeypatch, left=left)
+    assert watch.stop() and watch.left() is answer
+    if None not in left:
+        assert np.allclose(watch.seen, [18.7, 17.7, 16.7], atol=.2)
+
+
+@pytest.mark.parametrize('bad', [dict(moving=False), dict(late=5.)])
+def test_rising_photos_without_a_known_pose_are_not_used(monkeypatch, bad):
+    assert rising(monkeypatch, **bad).stop() is False
+
+
+def test_held_eraser_is_told_by_its_width_without_depth():
+    now = dict(xy=TAUGHT[:2].tolist(), yaw=20., floor=1., size=[76., 28., 19.])
+    _, eye, finder = photo(TAUGHT[:2], 20., tcp=np.r_[TAUGHT[:2], TAUGHT[2]+166, TAUGHT[3:]])
+    color, held = np.zeros((720, 1280, 3), np.uint8), np.zeros((720, 1280), bool)
+    held[500:720, 730:872] = True
+    assert ev.still_there(color, None, LENS, eye, finder, now) is True
+    assert ev.still_there(color, None, LENS, eye, lambda _: [SimpleNamespace(name='eraser', score=.9, mask=held)], now) is False

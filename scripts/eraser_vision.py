@@ -14,6 +14,8 @@ look을 뺀 나머지는 HOME에서 시작하며 로봇이 움직인다. 움직�
 카메라 위치 값에 남은 오차가 기준과 새 측정에서 똑같이 생겨 서로 지워진다.
 """
 import argparse
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import fcntl
 import importlib.util
@@ -81,6 +83,12 @@ FAST = dict(joint_speed_deg_s=60., joint_acc_deg_s2=80., rise_speed_mm_s=80., fr
             free_acc_mm_s2=250., blend_mm=30., down_speed_mm_s=120.)
 ONCE_MM = 40.          # 처음 본 자리가 화면 가운데에서 이 안이면 다시 재지 않는다. 책상의 펜과 보드 지우개는 두 번 잰 차이가 0.3~1.1 mm였다(2026-12-30).
 CUP_SAFE_Z_MM = 190.   # TCP가 이보다 높으면 닫은 손끝(약 28 mm 아래)이 꽂이에 꽂힌 펜 끝(약 141)보다 20 mm 넘게 위다.
+LEFT_ABOVE_MM = 20.    # 들어 올린 뒤, 물건 윗면보다 이만큼 넘게 높이 있는 것은 책상이 아니라 집게에 있는 것으로 본다.
+LEFT_NEAR_MM = 100.    # 집으려다 밀려도 이 안에 있으면 못 잡은 것으로 본다.
+LEFT_WIDER = 1.4       # 책상에 있을 때보다 이만큼 굵게 보이면 집게에 잡힌 것이다. 계산으로는 지우개와 펜이 약 1.9배다.
+LEFT_SEEN = .12        # 집던 자리가 이만큼은 보여야 비었다고 믿는다.
+JOINTS = '/dsr01/joint_states'  # 1초에 100번 온다(2026-12-30 실측). 단위 rad
+RISE_PHOTOS, RISE_EVERY = 3, 3  # 올라가면서 찍은 것 가운데 끝에서 세 장마다 하나씩, 모두 세 장을 본다.
 AGREE_MM = 15.         # 두 번 잰 위치가 이보다 다르면 믿지 않는다.
 HOVER_MM = 100.
 SAFE_Z_MM = 200.       # 카메라로 보러 다닐 때 TCP가 이보다 낮아지면 안 된다.
@@ -462,6 +470,145 @@ def keep(color, depths, lens, tcp, most=30, folder=PHOTOS):
             old.unlink()
 
 
+def still_there(color, depths, lens, camera, finder, now, kind=ERASER):
+    """들어 올린 자리에서 찍은 사진으로 물건이 집던 자리에 남아 있는지 본다. now는 집기 전에 잰 값이다. 알 수 없으면 ValueError.
+
+    depths가 None이면 모델이 찾은 것의 자리와 굵기만으로 본다.
+    집게에 잡힌 물건도 사진에 보이므로 높이로 구분한다. 책상에 있는 것은 바닥 가까이에, 잡힌 것은 훨씬 높이 있다.
+    모델이 물건을 놓칠 수 있어, 집던 자리의 높이가 바닥인지 물건인지도 따로 본다.
+    """
+    import cv2
+    from assistant_grasp.locate import cloud, steady
+    floor, top = now['floor'], now['size'][2]
+    low = np.ones(color.shape[:2], bool) if depths is None else None
+    if low is None:
+        height = cloud(steady(np.asarray(depths)), lens, camera)[..., 2]-floor
+        low = np.isfinite(height) & (height < top+LEFT_ABOVE_MM)  # 깊이가 비었거나 높이 있는 점은 뺀다.
+
+    def pixels(spots):
+        seen = (np.c_[spots, np.full(len(spots), floor+top)]-camera[:3, 3])@camera[:3, :3]
+        return seen[:, :2]/seen[:, 2:]*lens[[0, 1], [0, 1]]+lens[:2, 2]
+    spot = np.array(now['xy'], float)
+    middle = pixels(spot[None])[0]
+    scale = lens[0, 0]/((np.r_[spot, floor+top]-camera[:3, 3])@camera[:3, 2])  # 책상에 있는 물건의 1 mm가 몇 픽셀인지
+    for one in finder(color):
+        mask = np.asarray(one.mask, bool)
+        if one.name != kind['name'] or not mask.any():
+            continue
+        (center, sides, _) = cv2.minAreaRect(np.argwhere(mask)[:, ::-1].astype(np.float32))
+        near = np.linalg.norm(np.subtract(center, middle)) < LEFT_NEAR_MM*scale
+        # 잡힌 물건은 카메라에 가까워 굵게 보인다. 가는 펜은 깊이에 뒤의 책상이 섞일 수 있어 굵기도 본다.
+        if near and low[mask].mean() > .4 and min(sides) < LEFT_WIDER*kind['size'][1]*scale:
+            return True
+    if depths is None:
+        return False
+    turn = np.radians(now['yaw'])
+    along, side = np.array([np.cos(turn), np.sin(turn)]), np.array([-np.sin(turn), np.cos(turn)])
+    corners = [spot+a*along*now['size'][0]*.4+b*side*now['size'][1]*.4 for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+    place = np.zeros(height.shape, np.uint8)
+    cv2.fillConvexPoly(place, pixels(np.array(corners)).round().astype(np.int32), 1)
+    known = low & (place > 0)
+    if known.sum() < max(LEFT_SEEN*place.sum(), 50):
+        raise ValueError('집던 자리가 집게나 물건에 가려 안 보임')
+    return bool(top > 10 and (height[known] > top/2).mean() > .5)  # 얇은 펜은 깊이로 바닥과 구분되지 않는다.
+
+
+class RiseWatch:
+    """들어 올리는 동안 컬러 사진을 받아 두고, 옮기는 동안 물건이 남아 있는지 판단한다. 로봇을 세우지 않는다.
+
+    start는 올라가기 직전, stop은 다 올라간 직후, left는 내려놓으러 가기 직전에 부른다. judge(사진, 찾은 것, 렌즈, TCP)는
+    남아 있으면 True를 반환한다. fallback은 올라가면서 찍지 못했을 때 멈춰서 보는 함수다(잡았으면 True).
+    깊이를 함께 받으면 느려져(Eye.collect) 컬러만 받는다. TCP는 사진과 같은 때의 관절값으로 구한다.
+    """
+
+    def __init__(self, arm, eye, finder, judge, fallback, label, folder):
+        self.arm, self.eye, self.finder, self.judge = arm, eye, finder, judge
+        self.fallback, self.label, self.folder = fallback, label, folder
+        self.worker = ThreadPoolExecutor(1)
+        self.sure = False                      # 사진으로 확인했는지. 로봇 서버에 알린다.
+
+    def start(self):
+        from sensor_msgs.msg import CameraInfo, Image, JointState
+        self.photos, self.info, self.joints = deque(maxlen=12), deque(maxlen=1), deque(maxlen=600)
+        node, name = self.eye.node, self.eye.name
+        self.subs = [node.create_subscription(Image, name+'/color/image_raw', lambda m: self.photos.append(m), 1),
+                     node.create_subscription(CameraInfo, name+'/color/camera_info', lambda m: self.info.append(m), 1),
+                     node.create_subscription(JointState, JOINTS, lambda m: self.joints.append(m), 50)]
+
+    def shots(self):
+        """받은 사진 가운데 끝에서 몇 장을 (사진 메시지, 그때의 관절 도)로 고른다. 자세를 모르는 사진은 뺀다."""
+        def when(message):
+            return message.header.stamp.sec+message.header.stamp.nanosec*1e-9
+        moves = [(when(m), np.degrees([m.position[m.name.index(f'joint_{k}')] for k in range(1, 7)])) for m in self.joints]
+        if not moves or abs(moves[-1][1]-moves[0][1]).max() < 1:  # 올라가는 동안 관절값이 그대로면 믿을 수 없다.
+            return []
+        chosen = []
+        for photo in list(self.photos)[::-RISE_EVERY][:RISE_PHOTOS]:
+            at, joints = min(moves, key=lambda move: abs(move[0]-when(photo)))
+            if abs(at-when(photo)) < .03:
+                chosen.append((photo, joints))
+        return chosen
+
+    def stop(self):
+        """그만 받고 판단을 뒤에서 시작한다. 쓸 사진이 모자라면 False."""
+        for sub in self.subs:
+            self.eye.node.destroy_subscription(sub)
+        chosen = self.shots() if self.info else []
+        if len(chosen) < 2:
+            print(f'올라가면서 찍은 사진이 {len(chosen)}장뿐이라 멈춰서 다시 봅니다', flush=True)
+            return False
+        self.lens = np.array(self.info[0].k, float).reshape(3, 3)
+
+        def look():
+            colors = [to_array(photo) for photo, _ in chosen]
+            return [(color, self.finder(color), joints) for color, (_, joints) in zip(colors, chosen)]
+        self.job = self.worker.submit(look)
+        return True
+
+    def left(self):
+        """물건이 제자리에 남아 있으면 True. 사진마다 본 답 가운데 많은 쪽이다. 알 수 없으면 알리고 False."""
+        from dsr_msgs2 import srv
+        answers, why = [], None
+        for i, (color, found, joints) in enumerate(self.job.result()):
+            tcp = np.array(self.arm.call('motion/fkin', srv.Fkin, pos=[float(v) for v in joints], ref=0).conv_posx, float)
+            if not i:
+                self.worker.submit(keep, color, np.zeros((0, 1, 1), np.uint16), self.lens, tcp, folder=self.folder)
+            try:
+                answers.append(bool(self.judge(color, found, self.lens, tcp)))
+            except ValueError as error:
+                why = error
+        if not answers:
+            print(f'⚠ 카메라로 {self.label}을(를) 잡았는지 확인하지 못함. 이어서 갑니다: {why}', flush=True)
+            return False
+        self.sure, left = True, sum(answers)*2 > len(answers)
+        print(f'카메라 확인(올라가면서 {len(answers)}장, 남아 있음 {sum(answers)}장): '
+              +('제자리에 남아 있음 -> 못 잡았음' if left else '집던 자리에 없음 -> 잡았음'), flush=True)
+        return left
+
+
+def rise_watch(arm, eye, finder, camera, now, kind=ERASER):
+    """책상에서 집는 물건의 RiseWatch를 만든다."""
+    def judge(color, found, lens, tcp):
+        return still_there(color, None, lens, matrix(tcp)@camera, lambda _: found, now, kind)
+    return RiseWatch(arm, eye, finder, judge, hold_checker(arm, eye, finder, camera, now, kind), kind['label'],
+                     ROOT/'datasets/desk_vision'/(kind['name']+'_held'))
+
+
+def hold_checker(arm, eye, finder, camera, now, kind=ERASER):
+    """들어 올린 직후 물건을 잡았는지 카메라로 보는 함수를 만든다. 사진으로 알 수 없으면 알리고 이어 간다."""
+    def seen():
+        try:
+            color, depths, lens, tcp = eye.shoot(arm)
+            keep(color, depths, lens, tcp, folder=ROOT/'datasets/desk_vision'/(kind['name']+'_held'))
+            left = still_there(color, depths, lens, matrix(tcp)@camera, finder, now, kind)
+        except ValueError as error:
+            print(f'⚠ 카메라로 {kind["label"]}을(를) 잡았는지 확인하지 못함. 이어서 갑니다: {error}', flush=True)
+            return True
+        print(f'카메라 확인: {kind["label"]}이(가) '+('제자리에 남아 있음 -> 못 잡았음' if left else '집던 자리에 없음 -> 잡았음'), flush=True)
+        return not left
+    return seen
+
+
 def measured(arm, eye, finder, camera):
     color, depths, lens, tcp = eye.shoot(arm)
     keep(color, depths, lens, tcp)
@@ -543,7 +690,10 @@ def main():
             at, points, steps = from_here(arm, home, here, make)
             if args.stage in ('cycle', 'return'):
                 print(f'중간에 멈추면: python3 ~/cobot2_fixed_pose/scripts/eraser_{"return" if back else "give"}.py resume --at {at[0]:.3f} {at[1]:.3f} {at[2]:.3f}')
-                common.run(arm, hand, cfg, points, 0, steps, check_grip=False)
+                from desk_vision import carry_pen
+                # 폭으로는 빈손을 구분할 수 없어(잡아도 목표보다 좁게 닫힘) 카메라로만 본다. 못 잡으면 연필꽂이를 피하는 원래 길로 돌아간다.
+                carry_pen(arm, hand, cfg, points, steps, least=0., label='지우개',
+                          watch=rise_watch(arm, eye, finder, camera, now), usual=BACK_STEPS if back else STEPS)
                 return
             # 잡는 자세에서 10 cm 위. 그 위의 자세(위치 2나 3)보다 낮고 책상보다 높다.
             over = points[low][0]+[0, 0, HOVER_MM, 0, 0, 0]

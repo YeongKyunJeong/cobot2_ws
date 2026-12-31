@@ -128,3 +128,61 @@ def test_pen_settings_are_not_changed():
     new = book.settings(cfg)
     assert (new['open_mm'], new['close_mm'], new['held_mm']) == (96., 3., None)
     assert cfg['close_mm'] == 13.
+
+
+class Quick(Fake):
+    """멈추지 않고 이어 가는지 보려고 속도와 radius도 적는다."""
+
+    def __init__(self, cfg, **more):
+        super().__init__(**more)
+        self.cfg, self.moves = cfg, []
+
+    def read(self):
+        done = [v for n, v in self.log if n == 'command']
+        return self.state if done and done[-1] else (0, 0, 96.)
+
+    def joint(self, joints, pose, radius=0.):
+        self.log.append(('joint', joints))
+        self.moves.append(('J', self.cfg['joint_speed_deg_s'], radius, pose))
+
+    def line(self, pose, slow, radius=0.):
+        self.log.append(('line', pose))
+        self.moves.append(('L', self.cfg['line_speed_mm_s'], radius, pose))
+
+
+def test_fast_cycle_stops_only_where_it_must(monkeypatch):
+    """책을 잡기 전후, 내려놓기 전후에는 멈추고 나머지는 이어 간다. 닿기 직전 속도는 전과 같다."""
+    monkeypatch.setattr('builtins.input', lambda _: '')
+    cfg = book.settings(dict(tcp='t'))
+    fake = Quick(cfg)
+    poses = book.targets({k: dict(tcp_base_mm_deg=v) for k, v in (
+        ('book_grasp_rough', GRASP), ('book_carry', CARRY), ('book_place', PLACE))})
+    points = {k: (v, np.zeros(6)) for k, v in poses.items()}
+    points['home'] = points['view2'] = np.zeros(6), np.zeros(6)
+    book.cycle(fake, fake, cfg, points, 'view2')
+    book.return_home(fake, fake, cfg, points)
+    assert [(k, v, r) for k, v, r, _ in fake.moves] == [
+        ('J', 60., 0.),                                   # 사진 찍은 자리 -> 책 앞
+        ('L', 60., 15.), ('L', 25., 0.),                  # 책으로 들어가기
+        ('L', 25., 3.), ('L', 80., 10.), ('J', 30., 0.),  # 들고, 빼고, 옮기기
+        ('L', 80., 15.), ('L', 25., 0.),                  # 내려놓기
+        ('L', 60., 30.), ('L', 120., 30.), ('J', 60., 0.)]
+    assert [v for n, v in fake.log if n == 'command'] == [True, False]  # 이미 열려 있으면 다시 열지 않는다.
+    near = fake.moves[1][3]
+    assert np.linalg.norm(near[:3]-GRASP[:3]) == pytest.approx(40)
+
+
+def test_near_end_stays_on_the_line():
+    from scipy.spatial.transform import Rotation, Slerp
+    near = book.near_end(CARRY, PLACE, 40.)
+    line = PLACE[:3]-CARRY[:3]
+    t = 1-40/np.linalg.norm(line)
+    assert np.allclose(near[:3], CARRY[:3]+t*line)
+    turn = Slerp([0, 1], Rotation.from_euler('ZYZ', [CARRY[3:], PLACE[3:]], degrees=True))
+    assert (turn(t).inv()*Rotation.from_euler('ZYZ', near[3:], degrees=True)).magnitude() < 1e-6
+    assert book.near_end(GRASP, GRASP+[0, 0, 50, 0, 0, 0], 40.) is None
+
+
+def test_never_cuts_the_corner_next_to_the_book():
+    cfg = book.settings(dict(tcp='t'))
+    assert book.groups(cfg, ('grasp', 'front', 'home')) == [['grasp', 'front'], ['front', 'home']]

@@ -34,6 +34,9 @@ def test_adding_twice_and_removing_keeps_real_records(store, pre):
             add(store, student, login, pages, 'middle-1-1:')
             rows = store.get_attempts(student)
             assert len(rows) == 22 and {row['help'] for row in rows} == {'', 'HINT'}
+        # 시연용이므로 실제 실행의 기록과 실력 화면에도 나온다.
+        assert len(store.get_attempts(student, 'REAL')) == 22 and store.get_problem_results(student, 'REAL')
+        assert not any(row['task_id'].startswith('demo-') for row in store.list_tasks('REAL'))
         assert min(row['submitted_at'] for row in rows).astimezone(KOREA).day == 14
     finally:
         remove(store, login)

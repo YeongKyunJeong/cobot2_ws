@@ -125,3 +125,25 @@ def test_object_in_finger_way():
     bv.check_fingers(TAUGHT, book()[0])
     with pytest.raises(ValueError, match='손가락'):
         bv.check_fingers(TAUGHT, spot@way[:3, :3].T+way[:3, 3])
+
+
+@pytest.mark.parametrize('trouble,log', [(None, [1, 2]), ('measure', [1, 2, 0]), ('check', [1, 2, 0])])
+def test_goes_to_the_book_without_passing_home(monkeypatch, trouble, log):
+    """책을 찾으면 마지막으로 찍은 자리에 머물고, 재지 못했거나 갈 수 없으면 HOME으로 돌아온다."""
+    def fail(name):
+        if trouble == name:
+            raise ValueError(name)
+        return name
+    monkeypatch.setattr(bv.common.common, 'AUTO', True)
+    monkeypatch.setattr(bv, 'keep', lambda *_, folder: None)
+    monkeypatch.setattr(bv, 'measure', lambda *_: fail('measure'))
+    monkeypatch.setattr(bv, 'decide', lambda taught, refs, seen: sorted(seen))
+    fake, points = Fake(), {'home': (0, 0), 'view1': (1, 1), 'view2': (2, 2)}
+    fake.shoot = lambda _: (0, 0, 0, np.zeros(6))
+    find = lambda: bv.find_book(fake, fake, points, np.eye(4), None, None, dict(covers={}), lambda grasp: fail('check'))  # noqa: E731
+    if trouble:
+        with pytest.raises(ValueError, match=trouble):
+            find()
+    else:
+        assert find() == (['view1', 'view2'], 'check')
+    assert fake.log == log

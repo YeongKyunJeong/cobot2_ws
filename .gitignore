@@ -235,7 +235,6 @@ datasets/
 runs/
 *.pt
 !src/assistant_ai/models/*.pt
-*.onnx
 *.engine
 
 .venv-rg2/

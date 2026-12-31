@@ -14,6 +14,7 @@
 사진, 깊이, 로봇 자세는 datasets/book_vision에 남는다. 움직이기 전마다 Enter를 기다리고, --auto면 기다리지 않는다.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import os
 import sys
@@ -185,8 +186,20 @@ def make_ref(poses, camera, finder, folder=PHOTOS):
     print('저장됨:', REF)
 
 
-def shoot(arm, eye, points, names):
-    """자세마다 멈춰 찍고 HOME으로 와서 {이름: 찍은 것}을 반환한다. 사진을 못 받아도 HOME으로 돌아온 뒤 이유를 알린다."""
+def go_home(arm, points, here):
+    """보는 자세 here에서 HOME으로 온다. 이 길은 plan에서 검사했다."""
+    common.common.ask('HOME으로 돌아갑니다')
+    arm.ready(arm.cfg['tcp'])
+    arm.check_joints(points[here][1])
+    arm.joint(points['home'][1], points['home'][0])
+    print('HOME 도착', flush=True)
+
+
+def shoot(arm, eye, points, names, done=None, stay=False):
+    """자세마다 멈춰 찍고 HOME으로 와서 {이름: 찍은 것}을 반환한다. 사진을 못 받아도 HOME으로 돌아온 뒤 이유를 알린다.
+
+    done(이름, 찍은 것)을 주면 찍을 때마다 부른다. stay면 다 찍은 뒤 HOME으로 오지 않고 마지막 자세에 머문다.
+    """
     here, shots = 'home', {}
     try:
         for name in names:
@@ -198,20 +211,39 @@ def shoot(arm, eye, points, names):
             shots[name] = eye.shoot(arm)
             keep(*shots[name], folder=PHOTOS)
             print(f'{name} 찍음', flush=True)
+            if done:
+                done(name, shots[name])
     finally:
-        if here != 'home' and sys.exc_info()[0] in (None, ValueError):
-            common.common.ask('HOME으로 돌아갑니다')
-            arm.ready(arm.cfg['tcp'])
-            arm.check_joints(points[here][1])
-            arm.joint(points['home'][1], points['home'][0])
-            print('HOME 도착')
+        error = sys.exc_info()[0]
+        if here != 'home' and (error is ValueError or error is None and not stay):
+            go_home(arm, points, here)
     return shots
 
 
-def grasp_plan(arm, cfg, home, poses, grasp):
-    """새 잡는 자세로 한 사이클의 모든 구간을 검사한다. 이동 없음."""
+def find_book(arm, eye, views, camera, finder, taught, ref, check):
+    """두 자세에서 찍어 책을 재고 (잡는 자세, check(잡는 자세))를 반환한다. 로봇은 마지막으로 찍은 자리에 있다.
+
+    첫 사진은 다음 자세로 가는 동안 잰다. 재지 못했거나 갈 수 없는 자리면 HOME으로 돌아온 뒤 이유를 알린다.
+    """
+    jobs = {}
+    with ThreadPoolExecutor(1) as pool:
+        def work(name, shot):
+            """찍은 것 하나를 재는 일을 맡긴다."""
+            color, depths, lens, tcp = shot
+            jobs[name] = pool.submit(measure, color, depths, lens, matrix(tcp)@camera, finder)
+        shoot(arm, eye, views, USED, work, stay=True)
+        try:
+            grasp = decide(taught, ref['covers'], {name: job.result() for name, job in jobs.items()})
+            return grasp, check(grasp)
+        except ValueError:
+            go_home(arm, views, USED[-1])
+            raise
+
+
+def grasp_plan(arm, cfg, home, poses, grasp, start=None):
+    """새 잡는 자세로 한 사이클의 모든 구간을 검사한다. start는 책 앞으로 출발하는 (이름, (TCP, 관절))이다. 이동 없음."""
     changed = dict(poses, book_new=dict(tcp_base_mm_deg=[float(v) for v in grasp]))
-    return book_pick.plan(arm, cfg, home, book_pick.targets(changed, 'book_new'))
+    return book_pick.plan(arm, cfg, home, book_pick.targets(changed, 'book_new'), start)
 
 
 def main():
@@ -252,7 +284,8 @@ def main():
     from assistant_robot.pen_path import require
     from assistant_robot.pen_real import RG2, Arm
     book = book_pick.settings(yaml.safe_load((CONFIG/'pen_real.yaml').read_text()))
-    cfg = dict(book, joint_speed_deg_s=20., joint_acc_deg_s2=20.)
+    speed, acc = book_pick.EMPTY_JOINT
+    cfg = dict(book, joint_speed_deg_s=speed, joint_acc_deg_s2=acc)
     home = yaml.safe_load((CONFIG/'m0609_home.yaml').read_text())
     with (ROOT/'build/pen_real.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -285,24 +318,26 @@ def main():
                 shoot(arm, Eye(node, args.camera), views, names)
                 return
             if args.stage in ('hover', 'cycle'):
-                shots = shoot(arm, Eye(node, args.camera), views, USED)
-                seen = {k: measure(c, d, lens, matrix(tcp)@camera, finder) for k, (c, d, lens, tcp) in shots.items()}
-                grasp = decide(taught, ref['covers'], seen)
-                points = grasp_plan(arm, cfg, home, poses, grasp)
+                spot = USED[-1]  # 다 찍은 자리. HOME에 들르지 않고 여기서 바로 책 앞으로 간다.
+                grasp, points = find_book(arm, Eye(node, args.camera), views, camera, finder, taught, ref,
+                                          lambda new: grasp_plan(arm, cfg, home, poses, new, (spot, views[spot])))
                 LAST.write_text(yaml.safe_dump(dict(grasp=[float(v) for v in grasp])))
-            arm.cfg = book  # 책을 다룰 때는 book_pick과 같은 느린 속도를 쓴다.
+            arm.cfg = book  # 책을 다룰 때는 book_pick이 구간마다 속도를 정한다.
             if args.stage == 'hover':
                 common.common.ask('그리퍼를 96 mm로 엽니다')
                 hand.command(False)
                 common.common.ask('책 앞 100 mm까지 갑니다. 잡지 않습니다')
-                book_pick.go(arm, hand, book, points, 'home', 'front', False)
+                book_pick.go(arm, hand, book, points, (spot, 'front'), False)
                 print('두 손가락 사이에 책 윗부분이 오는 방향인지 보세요', flush=True)
                 time.sleep(3)
                 book_pick.leave(arm, hand, book, points, ('front', 'home'))
             elif args.stage == 'back':
                 book_pick.back(arm, hand, book, points)
             else:
-                dict(cycle=book_pick.cycle, resume=book_pick.resume)[args.stage](arm, hand, book, points)
+                if args.stage == 'cycle':
+                    book_pick.cycle(arm, hand, book, points, spot)
+                else:
+                    book_pick.resume(arm, hand, book, points)
                 book_pick.return_home(arm, hand, book, points)
         except (KeyboardInterrupt, EOFError):
             print('작업자가 멈춤')

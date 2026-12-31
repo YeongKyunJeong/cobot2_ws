@@ -169,20 +169,27 @@ def slow_from(start, end):
     return np.r_[end[:3]+(start[:3]-end[:3])*SLOW_MM/down, start[3:]]
 
 
-def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=None, seen=None):
+def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=None, seen=None, watch=None):
     """steps를 first부터 차례로 실행한다. check_grip이 False면 물건을 잡았는지, 놓쳤는지 보지 않는다.
 
     least(mm)를 주면 잡음 신호 대신 폭이 그보다 큰지로 잡았는지 판단하고, 닫았을 때 빈손이면 EmptyHand를 낸다.
     seen을 주면 들어 올린 직후 불러, False를 반환하면 EmptyHand를 낸다. 카메라로 확인할 때 쓴다.
+    watch(eraser_vision.RiseWatch)를 주면 들어 올리는 동안 찍고, 판단은 옮기는 동안 해서 내려놓으러 가기 전에 확인한다.
     cfg에 blend_mm이 있으면 이어도 되는 구간(blend)은 멈추지 않고 지나간다. 확인은 이어진 움직임의 처음과 끝에서 한다.
     """
     _, grip, width = hand.read()
     grabbed = (grip, width) if width <= 90 else None
     if 'close' in [step[0] for step in steps]:
         common.report('grasping')
-    radius = [blend(points, steps, i, cfg.get('blend_mm', 0.), bool(seen and i and steps[i-1][0] == 'close')) for i in range(len(steps))]
+    radius = [blend(points, steps, i, cfg.get('blend_mm', 0.), bool((seen or watch) and i and steps[i-1][0] == 'close')) for i in range(len(steps))]
+    waiting = False                            # 찍어 둔 사진의 판단을 아직 안 봤다.
     for i, (action, a, b, held, text) in enumerate(steps[first:], first):
         going = i > first and radius[i-1] > 0  # 앞 구간에서 멈추지 않고 넘어온 것이다. 늦으면 멈추므로 바로 명령한다.
+        if waiting and (action == 'open' or points[b][0][2] < points[a][0][2]-20):  # 내려놓으러 가기 직전. 여기서는 항상 멈춰 있다.
+            waiting = False
+            if watch.left():
+                raise EmptyHand('카메라로 보니 물건이 그대로 있음', a)
+            common.report('held', checked=watch.sure)
         if not going:
             last = i
             while radius[last]:
@@ -211,7 +218,7 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
                     raise RuntimeError('잡음 신호가 없음. --auto 없이 실행해 눈으로 확인하세요')
                 common.ask('잡음 신호가 없습니다. 물건이 꽉 잡혔을 때만 이어 가세요')
             grabbed = grip, width
-            if not seen:
+            if not (seen or watch):
                 common.report('held', checked=bool(grip) or least is not None)
         else:
             if held and steps[i+1][0] == 'open':
@@ -222,6 +229,9 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
             if look and not going:
                 check_hand(hand, grabbed if held else None, least)
             extra = {'radius': radius[i]} if radius[i] else {}
+            lifting = watch and i and steps[i-1][0] == 'close'
+            if lifting:
+                watch.start()
             if action == 'J':
                 arm.joint(points[b][1], points[b][0], **extra)
             else:
@@ -238,8 +248,14 @@ def run(arm, hand, cfg, points, first=0, steps=STEPS, check_grip=True, least=Non
                     arm.check_joints(points[b][1])
             if extra:
                 continue
+            if lifting:
+                waiting = watch.stop()
+                if not waiting:                # 올라오면서 못 찍었으면 멈춘 김에 찍는다.
+                    if not watch.fallback():
+                        raise EmptyHand('카메라로 보니 물건이 그대로 있음', b)
+                    common.report('held', checked=False)
             if seen and steps[i-1][0] == 'close' and not seen():
-                raise EmptyHand('카메라로 보니 펜이 그대로 있음', b)
+                raise EmptyHand('카메라로 보니 물건이 그대로 있음', b)
             if seen and steps[i-1][0] == 'close':
                 common.report('held', checked=True)
             try:
