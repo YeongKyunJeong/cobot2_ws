@@ -53,6 +53,20 @@ def find_problem(tx, owner, page, number, text, unique=True):
     return problem_id
 
 
+def find_saved_text(store, student, mode, page, number):
+    """이 학생이 예전에 채점한 문제의 (글, 결과 코드)를 반환한다. 못 찾으면 글은 비어 있다.
+
+    글은 마지막 채점에서 받은 그대로다. 같은 쪽에 같은 번호가 여럿이면 짐작하지 않고 AMBIGUOUS로 알린다.
+    """
+    rows = store._read('''
+        MATCH (:Student {student_id: $student})-[:SUBMITTED]->(:Attempt)
+              -[:ON]->(p:Problem {mode: $mode, page: $page, number: $number})
+        RETURN DISTINCT p.problem_id AS id, p.text AS text
+        ''', student=student, mode=mode, page=page, number=number)
+    texts = [row['text'] for row in rows if row['text'].strip()]
+    return (texts[0], 'OK') if len(texts) == 1 else ('', 'AMBIGUOUS' if texts else 'NOT_FOUND')
+
+
 def find_owner(tx, task_id):
     """작업을 요청한 학생·세션·실행 환경을 반환한다. 학생을 모르면 예외를 낸다."""
     row = tx.run('MATCH (u:Student)-[:STARTED]->(s)-[:HAS_TASK]->(t:Task {task_id: $id}) '

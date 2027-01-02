@@ -8,6 +8,7 @@ import pytest
 from neo4j.exceptions import ServiceUnavailable
 
 from assistant_hmi.accounts import hash_password
+from assistant_hmi.textbook import save_grades
 
 CONFIG = Path(__file__).parents[1] / 'config' / 'database.yaml'
 SOCKET = 'ws://localhost/ws'
@@ -16,6 +17,7 @@ PASSWORD = '시험 비밀번호'
 HASH = hash_password(PASSWORD)
 OPERATOR = {'Authorization': 'Bearer ' + KEY}
 NOW = datetime(2026, 12, 28, 14, 0, tzinfo=timezone.utc)
+DONE = '다 풀었어요'
 
 
 class BreakableStore:
@@ -88,3 +90,21 @@ def begin(store, pre, task='t1', student='a', minutes=0):
     store.save_request(pre + task, pre + 'req-' + task, pre + 's-' + student,
                        '3번 문제 풀이를 써 줘', 'TEXT', 'MOCK', NOW + timedelta(minutes=minutes))
     return pre + task
+
+
+def grades(store, pre, name, *rows, page='', session='a', at=NOW):
+    """(번호, 식, 결과) 문항들을 채점한 작업 하나를 저장하고 저장 함수에 넣은 상태를 반환한다."""
+    task = begin(store, pre, name) if session == 'a' else None
+    if not task:
+        task = pre + name
+        store.start_session(pre + 's-' + session, pre + 'a', 'math', NOW)
+        store.save_request(task, pre + 'req-' + name, pre + 's-' + session, DONE, 'VOICE',
+                           'MOCK', NOW)
+    state = {'task_id': task, 'page': page, 'stamp': at, 'observation_id': str(uuid4()),
+             'grades': [{'candidate_id': str(i), 'problem_number': number, 'problem_text': text,
+                         'student_answer': '', 'student_work': [], 'grade_state': result,
+                         'feedback': '', 'hint': '', 'concept_ids': ['no-such-concept'],
+                         'cause_concept_ids': []}
+                        for i, (number, text, result) in enumerate(rows)]}
+    save_grades(store, state, 'test:', 3)
+    return state

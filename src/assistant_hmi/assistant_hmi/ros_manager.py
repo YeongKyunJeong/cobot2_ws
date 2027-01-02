@@ -1,9 +1,10 @@
 """팀의 작업 관리자(assistant_manager)와 ROS 2로 통신한다.
 
-입력은 요청·답변·취소, 출력은 task/state를 바꾼 dict다. MockTaskManager와 같은 방법으로 쓴다.
+입력은 요청·답변·취소, 출력은 task/state를 바꾼 dict다. 작업 관리자가 예전에 채점한 문제를 물으면 DB에서 찾아 준다. MockTaskManager와 같은 방법으로 쓴다.
 로봇에 직접 명령하지 않는다. 통신 범위는 ros_node.py가 정한다. 작업을 스스로 다시 보내지 않는다.
 """
 import asyncio
+import logging
 import threading
 import time
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from .records import FINAL_PHASES
 from .recovery import HOMING, OPENING, conditions
 from .ros_node import latest_only, open_node
 from .sensors import Sensors
+from .textbook import find_saved_text
 
 HISTORY = 20    # 잠깐 바빠도 짧게 지나간 상태를 놓치지 않게 받아 두는 수
 # 상태를 받지 못할 때 관리자 화면에 보일 값. 정상처럼 보이지 않게 모두 모름으로 둔다.
@@ -65,6 +67,11 @@ class RosTaskManager:
             self.services['recover'] = self.node.create_client(RecoverTask, settings['recover_service'])
         except ImportError:
             pass    # 팀 인터페이스가 옛 빌드다. 화면에는 복구 서비스 미연결로 표시한다.
+        try:
+            from assistant_interfaces.srv import FindProblem
+            self.node.create_service(FindProblem, settings['find_service'], self._on_find)
+        except ImportError:
+            logging.warning('팀 인터페이스가 옛 빌드라 예전에 채점한 문제를 찾아 줄 수 없습니다. 다시 빌드하세요.')
         for kind, topic, receive in (
                 (TaskState, 'state_topic', self._on_task),
                 (RobotState, 'robot_topic', lambda state: self._on_equipment('robot', state)),
@@ -229,6 +236,36 @@ class RosTaskManager:
             client.remove_pending_request(waiting)
             return {'accepted': False, 'code': 'MANAGER_TIMEOUT'}
         return {key: getattr(response, key) for key in response.get_fields_and_field_types()}
+
+    # 예전 문제 찾기 ----------------------------------------------------------
+
+    async def _on_find(self, request, response):
+        """작업 관리자의 물음에 답한다. 답을 기다리는 동안에도 다른 상태를 계속 받는다."""
+        from rclpy.task import Future
+        found = Future(executor=self.executor)
+        try:
+            asyncio.run_coroutine_threadsafe(self._find(request.page.strip(), request.problem_number.strip()),
+                                             self.loop).add_done_callback(lambda done: found.set_result(
+                                                 ('', 'BACKEND_ERROR') if done.cancelled() else done.result()))
+        except RuntimeError:
+            found.set_result(('', 'BACKEND_ERROR'))    # 백엔드가 꺼지는 중이다.
+        response.problem_text, response.code = await found
+        response.found = bool(response.problem_text)
+        return response
+
+    async def _find(self, page, number):
+        """지금 로그인한 학생의 문제를 (글, 결과 코드)로 반환한다. DB가 꺼졌거나 늦어도 예외를 내지 않는다."""
+        student = self.service.desk_student
+        if not (page and number):
+            return '', 'INVALID_REQUEST'
+        if not student:
+            return '', 'NO_STUDENT'
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(
+                find_saved_text, self.service.store, student, self.mode, page, number), self.wait)
+        except Exception:
+            logging.exception('예전에 채점한 문제를 찾지 못했습니다: %s쪽 %s번', page, number)
+            return '', 'DB_ERROR'
 
     # 수신 ------------------------------------------------------------------
 

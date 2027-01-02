@@ -11,6 +11,7 @@ manager:
   answer_service: /assistant/task/answer
   cancel_service: /assistant/task/cancel
   recover_service: /assistant/task/recover   # 작업 관리자가 로봇과 연결됐을 때(robot_mode sim, real)만 열린다.
+  find_service: /assistant/problem/find      # 백엔드가 연다. 작업 관리자가 예전에 채점한 문제를 물어본다.
   state_topic: /assistant/task/state
   robot_topic: /assistant/robot/state   # 로봇 서버(assistant_robot)가 보낸다.
   ai_topic: /assistant/ai/state         # 뒤에 ai_parts의 이름을 붙여 기능마다 하나씩 받는다. 1초마다 온다.

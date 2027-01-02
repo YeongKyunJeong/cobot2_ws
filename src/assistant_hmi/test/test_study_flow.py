@@ -11,9 +11,7 @@ import yaml
 from assistant_hmi.mock_manager import read_intent
 from assistant_hmi.server import load_yaml
 from assistant_hmi.textbook import save_grades, save_hint
-from helpers import NOW, OPERATOR, SOCKET, ask, begin, login, reply, solve, wait
-
-DONE = '다 풀었어요'
+from helpers import DONE, NOW, OPERATOR, SOCKET, ask, begin, grades, login, reply, solve, wait
 
 
 def run(client, text=DONE):
@@ -187,24 +185,6 @@ def test_outage_keeps_grades_until_database_returns(env):
     wait(client, 'SUCCEEDED', storage='SAVED')
     tries = by_number(client)
     assert {len(rows) for rows in tries.values()} == {1} and tries['3'][0]['hint']
-
-
-def grades(store, pre, name, *rows, page='', session='a', at=NOW):
-    """(번호, 식, 결과) 문항들을 채점한 작업 하나를 저장하고 저장 함수에 넣은 상태를 반환한다."""
-    task = begin(store, pre, name) if session == 'a' else None
-    if not task:
-        task = pre + name
-        store.start_session(pre + 's-' + session, pre + 'a', 'math', NOW)
-        store.save_request(task, pre + 'req-' + name, pre + 's-' + session, DONE, 'VOICE',
-                           'MOCK', NOW)
-    state = {'task_id': task, 'page': page, 'stamp': at, 'observation_id': str(uuid4()),
-             'grades': [{'candidate_id': str(i), 'problem_number': number, 'problem_text': text,
-                         'student_answer': '', 'student_work': [], 'grade_state': result,
-                         'feedback': '', 'hint': '', 'concept_ids': ['no-such-concept'],
-                         'cause_concept_ids': []}
-                        for i, (number, text, result) in enumerate(rows)]}
-    save_grades(store, state, 'test:', 3)
-    return state
 
 
 def problem_of(store, pre):
